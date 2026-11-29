@@ -37,6 +37,8 @@ const draft = reactive<SettingsDraft>({
   wechatAccountName: '仰恩大学指南',
   wechatQrUrl: '',
   wechatBiz: '',
+  wechatGhId: '',
+  wechatArticleUrl: '',
   autoQuarantine: true,
   aiAutoModerate: true
 })
@@ -103,6 +105,8 @@ function sync(): void {
     wechatAccountName: settings.wechatAccountName ?? '仰恩大学指南',
     wechatQrUrl: settings.wechatQrUrl ?? '',
     wechatBiz: settings.wechatBiz ?? '',
+    wechatGhId: settings.wechatGhId ?? '',
+    wechatArticleUrl: settings.wechatArticleUrl ?? '',
     autoQuarantine: settings.autoQuarantine ?? true,
     aiAutoModerate: settings.aiAutoModerate ?? true
   })
@@ -173,6 +177,8 @@ async function saveSettings(): Promise<void> {
         wechatAccountName: draft.wechatAccountName.trim() || '仰恩大学指南',
         wechatQrUrl: draft.wechatQrUrl.trim(),
         wechatBiz: draft.wechatBiz.trim(),
+        wechatGhId: draft.wechatGhId.trim(),
+        wechatArticleUrl: draft.wechatArticleUrl.trim(),
         autoQuarantine: draft.autoQuarantine,
         aiAutoModerate: draft.aiAutoModerate
       }
@@ -511,7 +517,41 @@ async function copyDisplayUrl(): Promise<void> {
                 maxlength="300"
               />
               <p class="mt-1 text-[11px] leading-relaxed text-zinc-500">
-                微信里点「关注再得票」会直接打开公众号主页；没填或非微信环境仍显示上方二维码。
+                微信里点「关注再得票」优先弹官方名片，其次打开下方文章落地页；没填或非微信环境仍显示上方二维码。
+              </p>
+            </div>
+            <div>
+              <label
+                class="block text-xs text-zinc-600 dark:text-zinc-400"
+                for="popularity-wechat-gh-id"
+              >公众号原始 ID（gh_ 开头，选填）</label>
+              <UInput
+                id="popularity-wechat-gh-id"
+                v-model="draft.wechatGhId"
+                size="sm"
+                placeholder="gh_9a760444aa4b"
+                class="mt-1 w-full"
+                maxlength="60"
+              />
+              <p class="mt-1 text-[11px] leading-relaxed text-zinc-500">
+                用于微信原生名片组件；填了它，页面里能直接点名片关注，不必跳转。
+              </p>
+            </div>
+            <div>
+              <label
+                class="block text-xs text-zinc-600 dark:text-zinc-400"
+                for="popularity-wechat-article"
+              >公众号文章落地页（选填）</label>
+              <UInput
+                id="popularity-wechat-article"
+                v-model="draft.wechatArticleUrl"
+                size="sm"
+                placeholder="https://mp.weixin.qq.com/s/..."
+                class="mt-1 w-full"
+                maxlength="400"
+              />
+              <p class="mt-1 text-[11px] leading-relaxed text-zinc-500">
+                主页链接被微信拦时改开后这篇文章，用户点文章顶部号名即可关注。只接受 mp.weixin.qq.com。
               </p>
             </div>
           </div>

@@ -38,6 +38,9 @@ import {
   getPopularityPublicState,
   getRoundByKey,
   listPopularityCandidates,
+  normalizeWechatArticleUrl,
+  normalizeWechatBiz,
+  normalizeWechatGhId,
   recordPopularityBallot,
   updatePopularitySettings,
   updateRound
@@ -1048,4 +1051,33 @@ test('人气奖：页面无访问记录直投只加 25 分弱信号，不构成�
   assert.equal(crowd.quarantined, 0)
 
   cleanup(client, path)
+})
+
+test('公众号配置规范化：__biz / gh 原始 ID / 文章链接只放行合法形态', () => {
+  // __biz：支持直接粘贴文章链接、带 query 的 ID 或裸 base64；query 里的 %3D 会先解码。
+  assert.equal(normalizeWechatBiz('MzkyNDYwMDkxMA=='), 'MzkyNDYwMDkxMA==')
+  assert.equal(
+    normalizeWechatBiz('https://mp.weixin.qq.com/s/BXfDkCD7Oy4DewH34LBVQA?__biz=MzkyNDYwMDkxMA%3D%3D&mid=1'),
+    'MzkyNDYwMDkxMA=='
+  )
+  assert.equal(normalizeWechatBiz('  '), '')
+  assert.equal(normalizeWechatBiz('not a biz'), '')
+  assert.equal(normalizeWechatBiz(null), '')
+
+  // gh 原始 ID：必须是 gh_ 前缀加 6–32 位字母数字，不能混入名片组件注入字符。
+  assert.equal(normalizeWechatGhId('gh_9a760444aa4b'), 'gh_9a760444aa4b')
+  assert.equal(normalizeWechatGhId(' gh_9a760444aa4b '), 'gh_9a760444aa4b')
+  assert.equal(normalizeWechatGhId('gh_9a760444aa4b"><img src=x>'), '')
+  assert.equal(normalizeWechatGhId('gh_9a'), '')
+  assert.equal(normalizeWechatGhId(undefined), '')
+
+  // 文章链接：只认 http/https 且 hostname 精确等于 mp.weixin.qq.com，防止后台被填成外链跳板。
+  assert.equal(
+    normalizeWechatArticleUrl('https://mp.weixin.qq.com/s/BXfDkCD7Oy4DewH34LBVQA'),
+    'https://mp.weixin.qq.com/s/BXfDkCD7Oy4DewH34LBVQA'
+  )
+  assert.equal(normalizeWechatArticleUrl('https://mp.weixin.qq.com.evil.com/s/x'), '')
+  assert.equal(normalizeWechatArticleUrl('javascript:alert(1)'), '')
+  assert.equal(normalizeWechatArticleUrl('http://127.0.0.1:8080/s/x'), '')
+  assert.equal(normalizeWechatArticleUrl(''), '')
 })

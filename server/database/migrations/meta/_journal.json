@@ -715,6 +715,20 @@
                         "when":  1797000000000,
                         "tag":  "0101_popularity_wechat_biz",
                         "breakpoints":  true
+                    },
+                    {
+                        "idx":  102,
+                        "version":  "6",
+                        "when":  1798000000000,
+                        "tag":  "0102_popularity_wechat_gh_id",
+                        "breakpoints":  true
+                    },
+                    {
+                        "idx":  103,
+                        "version":  "6",
+                        "when":  1798100000000,
+                        "tag":  "0103_popularity_wechat_article_url",
+                        "breakpoints":  true
                     }
                 ]
 }

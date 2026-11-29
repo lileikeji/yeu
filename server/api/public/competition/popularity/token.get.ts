@@ -95,6 +95,8 @@ export default defineEventHandler(async (event) => {
     wechatAccountName: settings.wechatAccountName,
     wechatQrUrl: settings.wechatQrUrl,
     wechatBiz: settings.wechatBiz,
+    wechatGhId: settings.wechatGhId,
+    wechatArticleUrl: settings.wechatArticleUrl,
     wechatPasscode: passcodeRequired
       ? computePopularityWechatPasscode(security.secret, eventRow.id, Date.now())
       : '',

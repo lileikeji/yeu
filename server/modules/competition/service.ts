@@ -2410,6 +2410,8 @@ export interface CompetitionPopularitySettingsInput {
   wechatAccountName?: string
   wechatQrUrl?: string
   wechatBiz?: string
+  wechatGhId?: string
+  wechatArticleUrl?: string
   autoQuarantine?: boolean
   aiAutoModerate?: boolean
 }
@@ -2429,6 +2431,26 @@ export function normalizeWechatBiz(raw: string | null | undefined): string {
   const fromQuery = text.match(/[?&#]__biz=([A-Za-z0-9+/=%]+)/)
   const candidate = fromQuery?.[1] ? decodeURIComponent(fromQuery[1]) : text
   return /^[A-Za-z0-9+/]{8,}={0,2}$/.test(candidate) ? candidate : ''
+}
+
+/** 公众号原始 ID：只收 `gh_` 开头，其余一律归零（名片组件传错会静默不渲染）。 */
+export function normalizeWechatGhId(raw: string | null | undefined): string {
+  const text = String(raw ?? '').trim()
+  return /^gh_[A-Za-z0-9]{6,32}$/.test(text) ? text : ''
+}
+
+/** 文章落地页只接受 mp.weixin.qq.com 的 http(s) 链接，避免后台被填成任意外链。 */
+export function normalizeWechatArticleUrl(raw: string | null | undefined): string {
+  const text = String(raw ?? '').trim()
+  if (!text) return ''
+  try {
+    const url = new URL(text)
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') return ''
+    if (url.hostname !== 'mp.weixin.qq.com') return ''
+    return url.toString()
+  } catch {
+    return ''
+  }
 }
 
 function clampPopularityBonusVotes(value: unknown): number {
@@ -2469,6 +2491,8 @@ function popularitySettingsView(row: PopularitySettingsRow): CompetitionPopulari
     wechatAccountName: row.wechatAccountName || '仰恩大学指南',
     wechatQrUrl: row.wechatQrUrl || '',
     wechatBiz: normalizeWechatBiz(row.wechatBiz),
+    wechatGhId: normalizeWechatGhId(row.wechatGhId),
+    wechatArticleUrl: normalizeWechatArticleUrl(row.wechatArticleUrl),
     autoQuarantine: Boolean(row.autoQuarantine ?? true),
     aiAutoModerate: Boolean(row.aiAutoModerate ?? true),
     updatedAt: Number(row.updatedAt ?? 0)
@@ -2509,6 +2533,8 @@ export function ensurePopularitySettings(
     wechatAccountName: '仰恩大学指南',
     wechatQrUrl: '',
     wechatBiz: '',
+    wechatGhId: '',
+    wechatArticleUrl: '',
     autoQuarantine: true,
     aiAutoModerate: true,
     displaySessionHash: null,
@@ -2706,6 +2732,8 @@ export function getPopularityPublicState(
     wechatAccountName: settings.wechatAccountName || '仰恩大学指南',
     wechatQrUrl: settings.wechatQrUrl || '',
     wechatBiz: normalizeWechatBiz(settings.wechatBiz),
+    wechatGhId: normalizeWechatGhId(settings.wechatGhId),
+    wechatArticleUrl: normalizeWechatArticleUrl(settings.wechatArticleUrl),
     results: settings.showResults ? results : null,
     standings: (settings.showResults || showRankGap)
       ? toPopularityStandingHints(candidates, results)
@@ -3459,6 +3487,12 @@ export function updatePopularitySettings(
     wechatBiz: input.wechatBiz !== undefined
       ? input.wechatBiz.trim()
       : existing.wechatBiz,
+    wechatGhId: input.wechatGhId !== undefined
+      ? normalizeWechatGhId(input.wechatGhId)
+      : existing.wechatGhId,
+    wechatArticleUrl: input.wechatArticleUrl !== undefined
+      ? normalizeWechatArticleUrl(input.wechatArticleUrl)
+      : existing.wechatArticleUrl,
     autoQuarantine: input.autoQuarantine ?? existing.autoQuarantine,
     aiAutoModerate: input.aiAutoModerate ?? existing.aiAutoModerate,
     updatedAt: Date.now()

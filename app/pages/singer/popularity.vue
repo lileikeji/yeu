@@ -273,17 +273,38 @@ function resolveWechatProfileUrl(): string {
   return `https://mp.weixin.qq.com/mp/profile_ext?action=home&__biz=${encodeURIComponent(biz)}&scene=124#wechat_redirect`
 }
 
-/** 微信内配置了 __biz 就直接进公众号主页；返回 false 表示需要退回二维码引导。 */
-function openWechatProfile(): boolean {
+const wechatClientReady = ref(false)
+onMounted(() => {
+  wechatClientReady.value = true
+})
+
+const wechatGhId = computed(() => String(activeState.value?.wechatGhId ?? '').trim())
+
+/**
+ * 微信原生名片组件：`mp-common-profile` 由客户端 WebView 解析，Vue 编译器不认这个标签，
+ * 所以拼字符串用 v-html 注入，昵称统一转义，避免后台文案带尖括号破坏结构。
+ */
+const wechatProfileCardHtml = computed(() => {
+  if (!wechatClientReady.value) return ''
+  if (!/^gh_[A-Za-z0-9]{6,32}$/.test(wechatGhId.value)) return ''
+  const nickname = String(state.value?.wechatAccountName || '公众号')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+  return `<mp-common-profile data-id="${wechatGhId.value}" data-nickname="${nickname}"></mp-common-profile>`
+})
+
+/** 微信内打开该号任意一篇图文：文章顶部点号名即可关注，主页链接被拦时靠它落地。 */
+function openWechatArticle(): boolean {
   if (!import.meta.client) return false
-  const url = resolveWechatProfileUrl()
+  const url = String(activeState.value?.wechatArticleUrl ?? '').trim()
   if (!url || !/MicroMessenger/i.test(navigator.userAgent)) return false
   window.location.href = url
   return true
 }
 
 function focusWechatGuide(): void {
-  if (openWechatProfile()) return
   wechatGuideRef.value?.scrollIntoView({ behavior: 'smooth', block: 'center' })
   toast.add({
     title: `普通票已投满，向公众号「${state.value?.wechatAccountName || '仰恩大学指南'}」发送「投票」可再领 ${bonusVotes.value} 票`,
@@ -294,7 +315,7 @@ function focusWechatGuide(): void {
 async function vote(singerId: string, anchorEl?: HTMLElement | null): Promise<void> {
   if (!state.value || savingId.value) return
   if (state.value.requiresWechatTicket) {
-    if (openWechatProfile()) return
+    if (openWechatArticle()) return
     toast.add({
       title: `请先向公众号「${state.value.wechatAccountName || '仰恩大学指南'}」发送大屏口令领专属链接`,
       color: 'warning'
@@ -824,32 +845,49 @@ onBeforeUnmount(() => {
               3. {{ allowRepeatVote ? '全部票都可自由投给同一位选手，也可分投多人。' : '每位选手最多可投 1 票。' }}
             </p>
           </div>
-          <div class="flex shrink-0 items-end gap-2 self-center">
-            <div
-              v-if="state.wechatQrUrl"
-              class="flex flex-col items-center gap-1"
-            >
-              <img
-                :src="state.wechatQrUrl"
-                :alt="state.wechatAccountName || '公众号二维码'"
-                class="size-24 rounded-xl border border-[var(--line)] bg-[var(--surface-sunken)] object-contain p-1"
-              >
-              <span class="text-[11px] font-semibold text-[var(--muted-ink)]">长按识别加 {{ bonusVotes }} 票</span>
-            </div>
+          <div class="flex shrink-0 flex-col items-center gap-2 self-center">
+            <ClientOnly>
+              <div
+                v-if="wechatProfileCardHtml"
+                class="w-full max-w-[240px] overflow-hidden rounded-xl"
+                v-html="wechatProfileCardHtml"
+              />
+            </ClientOnly>
             <button
+              v-if="state.wechatArticleUrl"
               type="button"
-              aria-label="优公牛牛为你点赞"
-              class="shrink-0 cursor-pointer rounded-xl p-0.5 transition active:scale-95"
-              :class="state.wechatQrUrl ? 'mb-4' : ''"
-              @click="triggerCowCheer($event.currentTarget as HTMLElement | null)"
+              class="w-full cursor-pointer rounded-xl bg-[var(--color-green-600)] px-3 py-2 text-xs font-bold text-white transition active:scale-95"
+              @click="openWechatArticle()"
             >
-              <img
-                src="/brand/yougong-cow.png"
-                alt="优公牛牛"
-                class="h-16 w-auto select-none sm:h-20"
-                :class="{ 'cow-cheer-anim': cowCheering }"
-              >
+              打开公众号文章关注
             </button>
+            <div class="flex shrink-0 items-end gap-2">
+              <div
+                v-if="state.wechatQrUrl"
+                class="flex flex-col items-center gap-1"
+              >
+                <img
+                  :src="state.wechatQrUrl"
+                  :alt="state.wechatAccountName || '公众号二维码'"
+                  class="size-24 rounded-xl border border-[var(--line)] bg-[var(--surface-sunken)] object-contain p-1"
+                >
+                <span class="text-[11px] font-semibold text-[var(--muted-ink)]">长按识别加 {{ bonusVotes }} 票</span>
+              </div>
+              <button
+                type="button"
+                aria-label="优公牛牛为你点赞"
+                class="shrink-0 cursor-pointer rounded-xl p-0.5 transition active:scale-95"
+                :class="state.wechatQrUrl ? 'mb-4' : ''"
+                @click="triggerCowCheer($event.currentTarget as HTMLElement | null)"
+              >
+                <img
+                  src="/brand/yougong-cow.png"
+                  alt="优公牛牛"
+                  class="h-16 w-auto select-none sm:h-20"
+                  :class="{ 'cow-cheer-anim': cowCheering }"
+                >
+              </button>
+            </div>
           </div>
         </div>
 

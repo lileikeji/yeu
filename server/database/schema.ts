@@ -1438,8 +1438,12 @@ export const competitionPopularitySettings = sqliteTable('competition_popularity
   /** 现场引导关注的公众号名称与二维码 URL（留空则展示内置默认二维码）。 */
   wechatAccountName: text('wechat_account_name').notNull().default('仰恩大学指南'),
   wechatQrUrl: text('wechat_qr_url').notNull().default(''),
-  /** 公众号 __biz（或任意一篇文章链接），微信内可直接跳到公众号主页。 */
+  /** 公众号 __biz（或任意一篇文章链接），用于拼官方名片组件与文章落地页。 */
   wechatBiz: text('wechat_biz').notNull().default(''),
+  /** 公众号原始 ID（gh_ 开头），供微信原生名片组件 mp-common-profile 使用。 */
+  wechatGhId: text('wechat_gh_id').notNull().default(''),
+  /** 该号任意一篇可公开打开的图文链接，微信内打不开主页时用它落地。 */
+  wechatArticleUrl: text('wechat_article_url').notNull().default(''),
   /** 实时规则命中高危分值时是否自动进入冻结隔离池（不计入公开与大屏票数）。 */
   autoQuarantine: integer('auto_quarantine', { mode: 'boolean' }).notNull().default(true),
   /** AI 巡检是否直接将确认刷票作废、将复核正常冻结票放行。 */
