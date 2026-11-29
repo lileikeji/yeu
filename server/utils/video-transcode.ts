@@ -56,7 +56,9 @@ function transcodeArgs(encoder: string, source: string, target: string): string[
     '0:a:0?',
     // 现场是投影/电视，宽度超过 1920 没有意义，还会把 4 核服务器拖到几分钟以上。
     '-vf',
-    'scale=trunc(min(1920,iw)/2)*2:-2',
+    // 注意：滤镜串里的逗号是 ffmpeg 的分隔符，表达式里的逗号必须转义，否则 ffmpeg 报
+    // No such filter: 'iw)/2)*2:-2'。spawn 传 argv 时这个反斜杠也要原样带着。
+    'scale=trunc(min(1920\\,iw)/2)*2:-2',
     ...encoderArgs(encoder),
     '-c:a',
     'aac',
