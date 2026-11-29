@@ -305,6 +305,8 @@ function openWechatArticle(): boolean {
 }
 
 function focusWechatGuide(): void {
+  // 微信内点了就直接落到公众号，不再把用户滚回顶部卡片（滚过去看起来像"回到顶部"）。
+  if (openWechatArticle()) return
   wechatGuideRef.value?.scrollIntoView({ behavior: 'smooth', block: 'center' })
   toast.add({
     title: `普通票已投满，向公众号「${state.value?.wechatAccountName || '仰恩大学指南'}」发送「投票」可再领 ${bonusVotes.value} 票`,
