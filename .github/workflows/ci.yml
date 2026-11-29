@@ -48,6 +48,15 @@ jobs:
           rm -f /tmp/gitleaks.tar.gz
           gitleaks version
 
+      # 宿主镜像不再自带 ffmpeg，media-probe 的三个用例走真实 ffprobe/ffmpeg，
+      # 缺二进制会稳定红（scripts/media-probe.test.ts:9/28/…）；生产机也确实装着它。
+      - name: Install ffmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          ffmpeg -version | head -1
+          ffprobe -version | head -1
+
       - name: Install pnpm
         uses: pnpm/action-setup@v6
 
