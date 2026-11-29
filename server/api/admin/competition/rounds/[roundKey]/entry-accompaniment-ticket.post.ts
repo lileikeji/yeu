@@ -9,6 +9,7 @@ import {
   resolveCompetitionContentId
 } from '../../../../../utils/competition-admin'
 import { cosConfig, newAccompanimentKey, presignCosPut } from '../../../../../utils/cos-storage'
+import { VIDEO_FILE_EXTENSIONS, VIDEO_MIME_BY_EXTENSION } from '../../../../../../shared/video-formats'
 import { useAdminRequest } from '../../../../../utils/http'
 import { parseBody } from '../../../../../utils/validation'
 
@@ -18,16 +19,16 @@ const schema = z.object({
 }).strict()
 
 const AUDIO_EXTENSIONS = ['mp3', 'm4a', 'wav', 'aac', 'ogg', 'flac'] as const
-const VIDEO_EXTENSIONS = ['mp4'] as const
+const VIDEO_EXTENSIONS: readonly string[] = VIDEO_FILE_EXTENSIONS
 
 /**
  * 以扩展名定 MIME：预签名 PUT 的 content-type 与浏览器 PUT 的必须一致，
  * 浏览器自报的 file.type 不可信（m4a 有时报 video/mp4）。
  */
 const MIME_BY_EXTENSION: Record<string, string> = {
+  ...VIDEO_MIME_BY_EXTENSION,
   mp3: 'audio/mpeg',
   m4a: 'audio/mp4',
-  mp4: 'video/mp4',
   wav: 'audio/wav',
   aac: 'audio/aac',
   ogg: 'audio/ogg',
@@ -71,7 +72,7 @@ export default defineEventHandler(async (event) => {
       statusCode: 422,
       statusMessage: 'Unsupported upload type',
       data: videoRound
-        ? { code: 'FINAL_VIDEO_REQUIRED', message: '背景视频只收 MP4' }
+        ? { code: 'FINAL_VIDEO_REQUIRED', message: '背景收视频文件（MP4 / MOV / MKV / AVI / WEBM 等都能传）' }
         : { code: 'UNSUPPORTED_AUDIO', message: '只收 mp3 / m4a / wav / aac / ogg / flac 这些音频格式' }
     })
   }

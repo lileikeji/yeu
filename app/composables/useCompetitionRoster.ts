@@ -11,6 +11,7 @@ import type {
 } from '~~/shared/types'
 import { adminFetch } from '~~/app/utils/admin-request'
 import { plainSortName } from '~~/shared/utils/competition'
+import { isFinalSongMediaFileName, isVideoFileName, videoMimeOf } from '~~/shared/video-formats'
 import type { SettingsDraft } from './useCompetitionPayload'
 
 function putObjectWithProgress(
@@ -573,9 +574,12 @@ export function useCompetitionRoster(options: UseCompetitionRosterOptions) {
       return
     }
     const extension = fileExtension(file.name)
-    if (videoRound ? extension !== 'mp4' : !ACCOMPANIMENT_AUDIO_EXTENSIONS.includes(extension)) {
+    const videoOk = isVideoFileName(file.name) || fileExtension(file.name) === 'zip'
+    if (videoRound ? !videoOk : !ACCOMPANIMENT_AUDIO_EXTENSIONS.includes(extension)) {
       toast.add({
-        title: videoRound ? '背景视频只收 MP4' : '只收 mp3 / m4a / wav / aac / ogg / flac',
+        title: videoRound
+          ? '背景收任意视频（MP4 / MOV / MKV / AVI / WEBM 等）或 ZIP'
+          : '只收 mp3 / m4a / wav / aac / ogg / flac',
         color: 'warning'
       })
       return
@@ -637,14 +641,14 @@ export function useCompetitionRoster(options: UseCompetitionRosterOptions) {
   }
 
   /**
-   * 后台代传决赛第二首背景视频（MP4 / ZIP，1GB 内）：字节直接进对象存储，
+   * 后台代传决赛第二首背景视频（任意视频容器 / ZIP，1GB 内，服务端转 H.264 MP4）：字节直接进对象存储，
    * 落点与选手自传相同，所以后台不需要等第二轮名单生成就能补。
    */
   async function uploadFinalSongVideo(entry: CompetitionRoundEntry, file: File): Promise<void> {
     if (finalVideoBusyId.value) return
     const extension = file.name.toLowerCase().split('.').pop() ?? ''
-    if (extension !== 'mp4' && extension !== 'zip') {
-      toast.add({ title: '只收 MP4 视频或 ZIP 压缩包', color: 'warning' })
+    if (!isFinalSongMediaFileName(file.name)) {
+      toast.add({ title: '收任意视频（MP4 / MOV / MKV / AVI / WEBM 等）或 ZIP 压缩包', color: 'warning' })
       return
     }
     if (file.size > 1024 * 1024 * 1024) {
@@ -661,7 +665,7 @@ export function useCompetitionRoster(options: UseCompetitionRosterOptions) {
       await putObjectWithProgress(
         ticket.uploadUrl,
         file,
-        extension === 'zip' ? 'application/zip' : 'video/mp4',
+        extension === 'zip' ? 'application/zip' : videoMimeOf(file.name),
         (percent) => { finalVideoPercent.value = percent }
       )
       const result = await adminFetch<{ payload: CompetitionAdminPayload }>(
