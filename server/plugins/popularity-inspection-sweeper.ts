@@ -12,12 +12,16 @@ import { useAppDatabase } from '../utils/database'
  * 积压只会越滚越大；脚本一停，最后不足 20 条的尾巴就再没有任何人触发巡检 —— 2026-11-28 线上
  * 327 票里就有 80 票（seq 248-327）从未进入任何批次，风控页上自然一票也没扣。
  *
- * 这里在进程内每 15 秒看一次：哪个赛事还有水位之后的日志、且最后一条已经静止 10 秒以上，
- * 就串行补扫，单次最多 2 批，AI 返回失败立刻停手等下一轮。默认开启，
- * NUXT_POPULARITY_INSPECTION_SWEEP=0 可关（本地无 AI 配置时 insightConfigFromValues 返回 null，自动跳过）。
+ * 这里在进程内每 60 秒看一次：哪个赛事还有水位之后的日志、且最后一条已经静止超过
+ * POPULARITY_TAIL_IDLE_MS（2 分钟），就串行补扫，单次最多 2 批，AI 返回失败立刻停手等下一轮。
+ *
+ * 轮询与静止阈值都不能太小：15 秒轮询 × 10 秒静止时，40–60 秒一票的慢速脚本会让补扫
+ * 每轮都抓到 1 条新尾巴去问模型（2026-11-29 线上连续 106 次 `inspected=1`，把 Nuxt 事件循环
+ * 压到假死）。现在投票进行中的慢速单票由投票请求里的票龄兜底负责，补扫只负责「投完了、
+ * 尾巴还烂在库里」这一种情况。默认开启，NUXT_POPULARITY_INSPECTION_SWEEP=0 可关。
  */
 const STARTUP_DELAY_MS = 30 * 1000
-const INTERVAL_MS = 15 * 1000
+const INTERVAL_MS = 60 * 1000
 const MAX_EVENTS_PER_TICK = 2
 const MAX_BATCHES_PER_TICK = 2
 
@@ -41,7 +45,14 @@ function sweepEnabled(): boolean {
 }
 
 export default defineNitroPlugin((nitroApp) => {
-  if (!sweepEnabled()) return
+  if (!sweepEnabled()) {
+    // 关掉补扫不再等于「没有巡检」：投票请求里的票龄兜底（POPULARITY_MAX_PENDING_AGE_MS）
+    // 仍会把超过 2 分钟没进过巡检的日志推上去。这里必须留一条明确告警，避免静默关停没人发现。
+    console.warn(
+      '[popularity-inspection-sweeper] 已按 NUXT_POPULARITY_INSPECTION_SWEEP 关闭：尾巴改由投票请求的票龄兜底接管，AI 巡检频率会显著下降'
+    )
+    return
+  }
 
   let running = false
   const tick = () => {
