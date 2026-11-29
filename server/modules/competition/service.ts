@@ -7543,10 +7543,11 @@ export async function commitAccompanimentKey(
   round: RoundRow,
   entryId: string,
   file: { key: string, name: string, size: number },
-  song?: string
+  song?: string,
+  options: { allowFinalVideo?: boolean } = {}
 ): Promise<CompetitionEntryAccompaniment> {
   if (round.status === 'closed') conflictError('ROUND_CLOSED', '本轮已结束，不能再改伴奏')
-  if (round.key === 'final2') {
+  if (round.key === 'final2' && !options.allowFinalVideo) {
     conflictError('COMPETITION_FINAL_VIDEO_DEDICATED', '决赛第二首的背景视频，请到「决赛两首歌」页面由选手上传')
   }
   const entry = listRoundEntryRows(client, round.id).find(item => item.id === entryId)

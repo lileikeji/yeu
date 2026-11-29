@@ -37,6 +37,28 @@ function putObjectWithProgress(
   })
 }
 
+const ACCOMPANIMENT_AUDIO_EXTENSIONS = ['mp3', 'm4a', 'wav', 'aac', 'ogg', 'flac']
+const ACCOMPANIMENT_MIME: Record<string, string> = {
+  mp3: 'audio/mpeg',
+  m4a: 'audio/mp4',
+  mp4: 'video/mp4',
+  wav: 'audio/wav',
+  aac: 'audio/aac',
+  ogg: 'audio/ogg',
+  flac: 'audio/flac'
+}
+/** 对象存储没配好时的兜底上限：再大就别往 JSON 里塞 base64 了。 */
+const MAX_INLINE_ACCOMPANIMENT_BYTES = 100 * 1024 * 1024
+
+function fileExtension(name: string): string {
+  return name.toLowerCase().split('.').pop() ?? ''
+}
+
+function errorCodeOf(error: unknown): string {
+  const code = (error as { data?: { data?: { code?: string } } })?.data?.data?.code
+  return typeof code === 'string' ? code : ''
+}
+
 function readFileAsBase64(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader()
@@ -411,6 +433,7 @@ export function useCompetitionRoster(options: UseCompetitionRosterOptions) {
   /** 各轮曲目草稿：初赛/复赛/决赛分开存，改哪轮只写哪轮条目的 song。 */
   const entrySongBusyId = ref('')
   const accompanimentBusyId = ref('')
+  const accompanimentPercent = ref<number | null>(null)
   const finalVideoBusyId = ref('')
   const finalVideoPercent = ref<number | null>(null)
   const photoBusyId = ref('')
@@ -549,50 +572,67 @@ export function useCompetitionRoster(options: UseCompetitionRosterOptions) {
       toast.add({ title: videoRound ? '背景视频不能超过 1GB' : '伴奏不能超过 400MB', color: 'warning' })
       return
     }
-    if (videoRound && !file.name.toLowerCase().endsWith('.mp4')) {
-      toast.add({ title: '背景视频只收 MP4', color: 'warning' })
-      return
-    }
-    accompanimentBusyId.value = entry.id
-    try {
-      if (videoRound) {
-        // 视频不走 JSON base64：先要直传地址，字节直接进对象存储。
-        const ticket = await adminFetch<{ key: string, uploadUrl: string }>(
-          `/api/admin/competition/rounds/${round.key}/entry-accompaniment-ticket`,
-          { method: 'POST', body: { entryId: entry.id, filename: file.name } }
-        )
-        const upload = await fetch(ticket.uploadUrl, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'video/mp4' },
-          body: file
-        })
-        if (!upload.ok) throw new Error(`视频上传失败（${upload.status}）`)
-        const result = await adminFetch<{ payload: CompetitionAdminPayload }>(
-          `/api/admin/competition/rounds/${round.key}/entry-accompaniment`,
-          {
-            method: 'POST',
-            body: { entryId: entry.id, filename: file.name, key: ticket.key, size: file.size }
-          }
-        )
-        payload.value = result.payload
-        toast.add({ title: `${entry.singer.name} 的背景视频已上传`, description: file.name, color: 'success' })
-        return
-      }
-      const data = await readFileAsBase64(file)
-      const result = await adminFetch<{ payload: CompetitionAdminPayload }>(
-        `/api/admin/competition/rounds/${round.key}/entry-accompaniment`,
-        { method: 'POST', body: { entryId: entry.id, filename: file.name, data } }
-      )
-      payload.value = result.payload
-      toast.add({ title: `${entry.singer.name} 的伴奏已上传`, description: file.name, color: 'success' })
-    } catch (error) {
+    const extension = fileExtension(file.name)
+    if (videoRound ? extension !== 'mp4' : !ACCOMPANIMENT_AUDIO_EXTENSIONS.includes(extension)) {
       toast.add({
-        title: videoRound ? '上传背景视频失败' : '上传伴奏失败',
-        description: apiErrorMessage(error, '请重试。'),
+        title: videoRound ? '背景视频只收 MP4' : '只收 mp3 / m4a / wav / aac / ogg / flac',
         color: 'warning'
       })
+      return
+    }
+    const endpoint = `/api/admin/competition/rounds/${round.key}/entry-accompaniment`
+    const failTitle = videoRound ? '上传背景视频失败' : '上传伴奏失败'
+    accompanimentBusyId.value = entry.id
+    accompanimentPercent.value = null
+    try {
+      // 字节直接进对象存储：几百 MB 的伴奏走 base64 JSON 会把服务端进程顶死。
+      const ticket = await adminFetch<{ key: string, uploadUrl: string, contentType?: string }>(
+        `/api/admin/competition/rounds/${round.key}/entry-accompaniment-ticket`,
+        { method: 'POST', body: { entryId: entry.id, filename: file.name } }
+      )
+      accompanimentPercent.value = 0
+      await putObjectWithProgress(
+        ticket.uploadUrl,
+        file,
+        ticket.contentType || ACCOMPANIMENT_MIME[extension] || 'application/octet-stream',
+        (percent) => { accompanimentPercent.value = percent }
+      )
+      accompanimentPercent.value = null
+      const result = await adminFetch<{ payload: CompetitionAdminPayload }>(endpoint, {
+        method: 'POST',
+        body: { entryId: entry.id, filename: file.name, key: ticket.key, size: file.size }
+      })
+      payload.value = result.payload
+      toast.add({
+        title: videoRound ? `${entry.singer.name} 的背景视频已上传` : `${entry.singer.name} 的伴奏已上传`,
+        description: file.name,
+        color: 'success'
+      })
+    } catch (error) {
+      // 对象存储没配好时退回老通道，但只放小文件，大文件老老实实报错让人转码。
+      if (errorCodeOf(error) === 'STORAGE_NOT_CONFIGURED' && file.size <= MAX_INLINE_ACCOMPANIMENT_BYTES) {
+        try {
+          const data = await readFileAsBase64(file)
+          const result = await adminFetch<{ payload: CompetitionAdminPayload }>(endpoint, {
+            method: 'POST',
+            body: { entryId: entry.id, filename: file.name, data }
+          })
+          payload.value = result.payload
+          toast.add({
+            title: videoRound ? `${entry.singer.name} 的背景视频已上传` : `${entry.singer.name} 的伴奏已上传`,
+            description: file.name,
+            color: 'success'
+          })
+          return
+        } catch (fallbackError) {
+          toast.add({ title: failTitle, description: apiErrorMessage(fallbackError, '请重试。'), color: 'warning' })
+          return
+        }
+      }
+      toast.add({ title: failTitle, description: apiErrorMessage(error, '请重试。'), color: 'warning' })
     } finally {
       accompanimentBusyId.value = ''
+      accompanimentPercent.value = null
     }
   }
 
@@ -858,6 +898,7 @@ export function useCompetitionRoster(options: UseCompetitionRosterOptions) {
     toggleEntryCheckIn,
     entrySongBusyId,
     accompanimentBusyId,
+    accompanimentPercent,
     finalVideoBusyId,
     finalVideoPercent,
     uploadFinalSongVideo,

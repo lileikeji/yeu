@@ -17,32 +17,34 @@ const schema = z.object({
   filename: z.string().trim().min(1).max(120)
 }).strict()
 
-/** 后台代传决赛第二首背景视频：先拿直传地址，字节不经过应用服务器。 */
+const AUDIO_EXTENSIONS = ['mp3', 'm4a', 'wav', 'aac', 'ogg', 'flac'] as const
+const VIDEO_EXTENSIONS = ['mp4'] as const
+
+/**
+ * 以扩展名定 MIME：预签名 PUT 的 content-type 与浏览器 PUT 的必须一致，
+ * 浏览器自报的 file.type 不可信（m4a 有时报 video/mp4）。
+ */
+const MIME_BY_EXTENSION: Record<string, string> = {
+  mp3: 'audio/mpeg',
+  m4a: 'audio/mp4',
+  mp4: 'video/mp4',
+  wav: 'audio/wav',
+  aac: 'audio/aac',
+  ogg: 'audio/ogg',
+  flac: 'audio/flac'
+}
+
+/**
+ * 后台代传伴奏（以及决赛第二首背景视频）：先拿直传地址，字节直接进对象存储。
+ * 以前音频走 base64 JSON，几百 MB 的伴奏会把 Node 进程顶到 cgroup 上限后假死，
+ * 让整站 API 一起超时，所以统一改成直传。
+ */
 export default defineEventHandler(async (event) => {
   const { client, session } = useAdminRequest(event)
   const contentId = resolveCompetitionContentId(client, session)
   const roundKey = requireCompetitionRoundKey(event)
   const input = await parseBody(event, schema)
 
-  if (roundKey !== 'final2') {
-    throw createError({
-      statusCode: 422,
-      statusMessage: 'Final round only',
-      data: {
-        code: 'FINAL_VIDEO_REQUIRED',
-        message: roundKey === 'final'
-          ? '决赛第一首是音频伴奏，直接选音频文件上传就行'
-          : '只有决赛第二首背景视频走直传'
-      }
-    })
-  }
-  if (!input.filename.toLowerCase().endsWith('.mp4')) {
-    throw createError({
-      statusCode: 422,
-      statusMessage: 'Final video required',
-      data: { code: 'FINAL_VIDEO_REQUIRED', message: '背景视频只收 MP4' }
-    })
-  }
   const competition = ensureCompetitionEvent(client, contentId)
   const round = getRoundByKey(client, competition.id, roundKey)
   if (!listRoundEntryRows(client, round.id).some(entry => entry.id === input.entryId)) {
@@ -57,13 +59,28 @@ export default defineEventHandler(async (event) => {
     throw createError({
       statusCode: 503,
       statusMessage: 'Storage not configured',
-      data: { code: 'STORAGE_NOT_CONFIGURED', message: '还没配对象存储，决赛视频暂时传不了' }
+      data: { code: 'STORAGE_NOT_CONFIGURED', message: '还没配对象存储，走普通上传' }
     })
   }
-  const key = newAccompanimentKey(config, 'mp4')
+
+  const videoRound = roundKey === 'final2'
+  const extension = input.filename.split('.').at(-1)?.toLowerCase() || ''
+  const allowed: readonly string[] = videoRound ? VIDEO_EXTENSIONS : AUDIO_EXTENSIONS
+  if (!allowed.includes(extension)) {
+    throw createError({
+      statusCode: 422,
+      statusMessage: 'Unsupported upload type',
+      data: videoRound
+        ? { code: 'FINAL_VIDEO_REQUIRED', message: '背景视频只收 MP4' }
+        : { code: 'UNSUPPORTED_AUDIO', message: '只收 mp3 / m4a / wav / aac / ogg / flac 这些音频格式' }
+    })
+  }
+  const mime = MIME_BY_EXTENSION[extension] ?? (videoRound ? 'video/mp4' : 'audio/mpeg')
+  const key = newAccompanimentKey(config, extension)
   return {
     key,
-    uploadUrl: presignCosPut(config, key, 'video/mp4', 900),
+    uploadUrl: presignCosPut(config, key, mime, 900),
+    contentType: mime,
     expiresIn: 900
   }
 })

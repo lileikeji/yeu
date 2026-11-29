@@ -312,6 +312,16 @@ test('决赛第一首收伴奏、第二首背景视频统一走两首歌页', as
     () => commitAccompanimentKey(client, final2Round, entry.id, { key: 'uploads/背景.mp4', name: '背景.mp4', size: 3 }),
     (error: unknown) => codeOf(error) === 'COMPETITION_FINAL_VIDEO_DEDICATED'
   )
+  // 后台代传通道（直传 COS 后只传 key）显式放开 final2，视频才能落到第二首。
+  const videoSaved = await commitAccompanimentKey(
+    client,
+    final2Round,
+    entry.id,
+    { key: 'uploads/背景.mp4', name: '背景.mp4', size: 3 },
+    undefined,
+    { allowFinalVideo: true }
+  )
+  assert.ok(videoSaved.name.includes('背景'))
 
   closeDatabase(path)
   rmSync(join(path, '..'), { recursive: true, force: true })

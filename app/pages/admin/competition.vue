@@ -220,7 +220,7 @@ const {
   changeRoundDay, changeEntryDay, checkInBusyId, toggleEntryCheckIn,
   entrySongBusyId, entrySongValue, setEntrySongDraft, saveEntrySong,
   finalSongsBusyId, finalSongsValue, setFinalSongsDraft, saveFinalSongs,
-  accompanimentBusyId, uploadEntryAccompaniment,
+  accompanimentBusyId, accompanimentPercent, uploadEntryAccompaniment,
   finalVideoBusyId, finalVideoPercent, uploadFinalSongVideo,
   photoBusyId, uploadEntryPhoto, changeJudgeDay, redrawRound, clearRoster,
   draggingEntryId, dragOverEntryId, startDragEntry, dragOverEntry, dropOnEntry, endDragEntry,
@@ -2159,13 +2159,15 @@ onBeforeUnmount(stopLiveRefresh)
                           <input
                             type="file"
                             class="hidden"
-                            accept="audio/*,.mp3,.m4a,.wav,.aac,.ogg,.flac,video/mp4,.mp4"
+                            accept="audio/*,.mp3,.m4a,.wav,.aac,.ogg,.flac"
                             :disabled="accompanimentBusyId === entry.id || activeRound?.status === 'closed'"
                             @change="onPickAccompaniment(activeRound!, entry, $event)"
                           >
-                          {{ entry.accompaniment
-                            ? (accompanimentKind(entry.accompaniment.name) === 'audio' ? '换伴奏' : '换视频/压缩包')
-                            : (activeRound?.key === 'final' ? '传第一首伴奏' : '传伴奏') }}
+                          {{ accompanimentBusyId === entry.id
+                            ? `上传中 ${accompanimentPercent ?? 0}%`
+                            : (entry.accompaniment
+                              ? (accompanimentKind(entry.accompaniment.name) === 'audio' ? '换伴奏' : '换视频/压缩包')
+                              : (activeRound?.key === 'final' ? '传第一首伴奏' : '传伴奏')) }}
                         </label>
                         <label
                           v-if="activeRound?.key === 'final'"

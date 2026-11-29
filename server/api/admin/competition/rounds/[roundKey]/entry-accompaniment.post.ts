@@ -1,4 +1,5 @@
 import { setCompetitionEntryAccompanimentSchema } from '../../../../../../shared/schemas/server'
+import type { CompetitionEntryAccompaniment } from '../../../../../../shared/types'
 import {
   commitAccompanimentKey,
   ensureCompetitionEvent,
@@ -12,10 +13,37 @@ import {
   resolveCompetitionContentId
 } from '../../../../../utils/competition-admin'
 import { cosConfig, headCosObject } from '../../../../../utils/cos-storage'
-import type { CompetitionEntryAccompaniment } from '../../../../../../shared/types'
 import { useAdminRequest } from '../../../../../utils/http'
 import { MAX_UPLOAD_JSON_BODY_BYTES, parseBody } from '../../../../../utils/validation'
-import { audioUploadBusyError, beginAudioUpload, endAudioUpload } from '../../../../../utils/uploaded-audio'
+import {
+  MAX_UPLOADED_AUDIO_BYTES,
+  audioUploadBusyError,
+  beginAudioUpload,
+  endAudioUpload
+} from '../../../../../utils/uploaded-audio'
+
+const MAX_VIDEO_BYTES = 1024 * 1024 * 1024
+/** 对象存储没配好时的兜底通道：再大就让进程替几百兆 base64 赔内存，不如直接报错让人转码。 */
+const MAX_FALLBACK_INLINE_BYTES = 100 * 1024 * 1024
+
+/**
+ * 扩展名定 MIME：预签名 PUT 与浏览器 PUT 用的是同一套 content-type，
+ * 浏览器自报的 file.type 不可信（m4a 有时报 video/mp4）。
+ */
+const MIME_BY_EXTENSION: Record<string, string> = {
+  mp3: 'audio/mpeg',
+  m4a: 'audio/mp4',
+  mp4: 'video/mp4',
+  wav: 'audio/wav',
+  aac: 'audio/aac',
+  ogg: 'audio/ogg',
+  flac: 'audio/flac'
+}
+
+function mimeFor(name: string): string {
+  const extension = name.split('.').at(-1)?.toLowerCase() || ''
+  return MIME_BY_EXTENSION[extension] ?? ''
+}
 
 /** 后台代传伴奏：选手不会传（比如 iOS 选不到微信文件）时，工作人员在这里补。 */
 export default defineEventHandler(async (event) => {
@@ -29,18 +57,7 @@ export default defineEventHandler(async (event) => {
     input = await parseBody(event, setCompetitionEntryAccompanimentSchema, { maxBytes: MAX_UPLOAD_JSON_BODY_BYTES })
     const competition = ensureCompetitionEvent(client, contentId)
     const round = getRoundByKey(client, competition.id, roundKey)
-    if (input.key && roundKey !== 'final2') {
-      throw createError({
-        statusCode: 422,
-        statusMessage: 'Validation failed',
-        data: {
-          code: 'ACCOMPANIMENT_BYTES_REQUIRED',
-          message: roundKey === 'final'
-            ? '决赛第一首是音频伴奏，请直接选音频文件上传'
-            : '这一轮伴奏请直接选音频文件上传'
-        }
-      })
-    }
+    const videoRound = roundKey === 'final2'
     if (input.key) {
       if (!input.size || input.size <= 0) {
         throw createError({
@@ -49,12 +66,22 @@ export default defineEventHandler(async (event) => {
           data: { code: 'VALIDATION_ERROR', message: '缺少文件大小', field: 'size' }
         })
       }
+      const limit = videoRound ? MAX_VIDEO_BYTES : MAX_UPLOADED_AUDIO_BYTES
+      if (input.size > limit) {
+        throw createError({
+          statusCode: 413,
+          statusMessage: 'Payload too large',
+          data: videoRound
+            ? { code: 'PAYLOAD_TOO_LARGE', message: '决赛背景视频不能超过 1GB' }
+            : { code: 'PAYLOAD_TOO_LARGE', message: '伴奏不能超过 400MB，请先转成 128kbps 的 mp3 再传' }
+        })
+      }
       const config = cosConfig()
       if (!config) {
         throw createError({
           statusCode: 503,
           statusMessage: 'Storage not configured',
-          data: { code: 'STORAGE_NOT_CONFIGURED', message: '还没配对象存储，决赛视频暂时传不了' }
+          data: { code: 'STORAGE_NOT_CONFIGURED', message: '还没配对象存储，先用小文件直传' }
         })
       }
       if (!input.key.startsWith(`${config.prefix}/`)) {
@@ -72,29 +99,37 @@ export default defineEventHandler(async (event) => {
           data: { code: 'OBJECT_MISSING', message: '没在存储里找到这个文件，重传一次' }
         })
       }
-      if (head.size <= 0 || head.size > 1024 * 1024 * 1024) {
+      if (head.size <= 0 || head.size > limit) {
         throw createError({
           statusCode: 413,
-          statusMessage: 'Video is too large',
-          data: { code: 'PAYLOAD_TOO_LARGE', message: '决赛背景视频不能超过 1GB' }
+          statusMessage: 'Payload too large',
+          data: { code: 'PAYLOAD_TOO_LARGE', message: '文件太大，请压缩后再传' }
         })
       }
-      const videoTypeOk = !head.contentType
-        || head.contentType.startsWith('video/mp4')
-        || head.contentType === 'application/octet-stream'
-      if (!videoTypeOk) {
+      const name = input.filename?.trim() || input.key.split('/').at(-1) || (videoRound ? '决赛背景视频.mp4' : '伴奏.mp3')
+      const expectedMime = mimeFor(name)
+      const contentType = head.contentType
+      const typeOk = !expectedMime
+        || contentType === expectedMime
+        || contentType === 'application/octet-stream'
+        || (expectedMime === 'audio/mp4' && contentType === 'video/mp4')
+      if (!typeOk) {
         throw createError({
           statusCode: 422,
-          statusMessage: 'Unsupported video type',
-          data: { code: 'UNSUPPORTED_VIDEO', message: '决赛背景只收 MP4 视频' }
+          statusMessage: 'Unsupported type',
+          data: videoRound
+            ? { code: 'UNSUPPORTED_VIDEO', message: '决赛背景只收 MP4 视频' }
+            : { code: 'UNSUPPORTED_AUDIO', message: '只收 mp3 / m4a / wav / aac / ogg / flac 这些音频格式' }
         })
       }
-      const name = input.filename?.trim() || input.key.split('/').at(-1) || '决赛背景视频'
-      saved = await commitAccompanimentKey(client, round, input.entryId, {
-        key: input.key,
-        name,
-        size: head.size
-      })
+      saved = await commitAccompanimentKey(
+        client,
+        round,
+        input.entryId,
+        { key: input.key, name, size: head.size },
+        undefined,
+        { allowFinalVideo: videoRound }
+      )
     } else {
       if (!input.data) {
         throw createError({
@@ -103,9 +138,20 @@ export default defineEventHandler(async (event) => {
           data: { code: 'VALIDATION_ERROR', message: '缺少上传内容', field: 'data' }
         })
       }
+      const bytes = Buffer.from(input.data, 'base64')
+      if (bytes.byteLength > MAX_FALLBACK_INLINE_BYTES) {
+        throw createError({
+          statusCode: 413,
+          statusMessage: 'Payload too large',
+          data: {
+            code: 'INLINE_UPLOAD_TOO_LARGE',
+            message: `超过 ${Math.floor(MAX_FALLBACK_INLINE_BYTES / 1024 / 1024)}MB 的伴奏要走对象存储直传，请先把文件压到 128kbps 的 mp3 再传`
+          }
+        })
+      }
       saved = await setEntryAccompaniment(client, round, input.entryId, {
         filename: input.filename ?? '',
-        data: Buffer.from(input.data, 'base64')
+        data: bytes
       })
     }
   } finally {
