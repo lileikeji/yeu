@@ -110,6 +110,7 @@ export async function handlePopularityVote(
       blockCode,
       deviceHash: logDeviceHash,
       ipHash,
+      ip,
       envHash,
       qrNonce,
       singerId: input.singerId,
@@ -275,6 +276,7 @@ export async function handlePopularityVote(
       noPageVisit,
       voterOpenidHash,
       webdriver: input.env?.wd === true,
+      ipAddress: ip,
       now
     }
   )

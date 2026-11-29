@@ -868,6 +868,8 @@ export interface CompetitionPopularityVoteLogItem {
   blockCode: string | null
   deviceTag: string
   ipTag: string | null
+  /** 明文来源 IP；历史日志没有明文时回退为 null，界面用 ipTag 兜底。 */
+  ip: string | null
   envTag: string | null
   qrNonceTag: string | null
   uaSummary: string

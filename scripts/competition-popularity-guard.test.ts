@@ -883,6 +883,13 @@ test('混合模式第一票防刷与单人多票免误伤：无PoW/短停留/缺
     assert.ok(fpBallot, '投票成功应把指纹按小写归一化后落库')
     assert.equal(fpBallot.singerId, singerB.id)
     assert.equal(typeof fpBallot.envHash, 'string', '指纹不应改变实时 envHash 的写入')
+
+    // 0104：HTTP 入口写入的拦截/投票流水都要带明文 IP（本测试没有 TCP peer，按实现回退为 unknown）
+    const httpLogs = client.sqlite.prepare(
+      `SELECT action, ip FROM competition_popularity_vote_logs WHERE event_id = ? AND device_hash = ? ORDER BY seq`
+    ).all(event.id, deviceHash) as Array<{ action: string, ip: string }>
+    assert.ok(httpLogs.length >= 3, `HTTP 入口应留下拦截与成功投票流水，实际 ${httpLogs.length} 条`)
+    assert.ok(httpLogs.every(row => row.ip === 'unknown'), `流水明文 IP 应取 getClientIpAddress 结果，实际 ${JSON.stringify(httpLogs)}`)
   } finally {
     g.useRuntimeConfig = prevRuntimeConfig
     g.getHeader = prevGetHeader
@@ -1356,6 +1363,49 @@ test('巡检水位：尾巴静止超过阈值才补扫，投票进行中不打�
   await tail
   assert.equal(readPopularityInspectionBacklog(client, event.id).pendingCount, 0)
   assert.equal(getPopularityAdminState(client, event.id).voidedVotes, 7)
+
+  cleanup(client, path)
+})
+
+test('0104：投票与拦截流水都落明文 IP，后台投影与搜索都能直接读到', () => {
+  const { client, path } = tempDb()
+  runMigrations(client)
+  const { event, singers } = createEventWithSingers(client)
+  const [singerA] = singers as [typeof singers[number], typeof singers[number], typeof singers[number]]
+  const plainIp = '203.0.113.77'
+  const ipHash = popularityIpHash('secret-plain-ip', plainIp)
+
+  recordPopularityBallot(client, event.id, 'plain-ip-device-1', singerA.id, 0, ipHash, {
+    uaSummary: 'iOS/WeChat',
+    envHash: 'env-plain-ip',
+    dwellMs: 9_000,
+    cookiePresent: true,
+    ipAddress: plainIp
+  })
+  recordBlockedPopularityAttempt(client, event.id, {
+    blockCode: 'BOT_USER_AGENT',
+    deviceHash: 'plain-ip-device-2',
+    ipHash,
+    ip: plainIp,
+    envHash: null,
+    qrNonce: null,
+    singerId: singerA.id,
+    uaSummary: 'python-requests/2.31.0',
+    cookiePresent: false,
+    dwellMs: null
+  })
+
+  const rows = client.sqlite.prepare(
+    `SELECT action, ip FROM competition_popularity_vote_logs WHERE event_id = ? ORDER BY seq`
+  ).all(event.id) as Array<{ action: string, ip: string }>
+  assert.deepEqual(rows.map(row => [row.action, row.ip]), [['cast', plainIp], ['blocked', plainIp]])
+
+  const report = computePopularityGuardReport(client, event.id, { aiConfigured: false })
+  assert.deepEqual(report.logs.map(log => log.ip), [plainIp, plainIp])
+  assert.ok(report.logs.every(log => log.ipTag?.startsWith('ip_')), '短标签仍保留，供历史日志兜底')
+
+  const searched = computePopularityGuardReport(client, event.id, { aiConfigured: false, q: plainIp })
+  assert.equal(searched.logs.length, 2, '搜索框输入明文 IP 应命中两条日志')
 
   cleanup(client, path)
 })

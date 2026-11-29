@@ -840,7 +840,7 @@ onBeforeUnmount(() => {
             <UInput
               v-model="logQuery"
               size="xs"
-              placeholder="搜序号 / ip_ / env_ / 原因"
+              placeholder="搜序号 / IP / ip_ / 原因"
               @keyup.enter="loadAudit()"
             />
             <UButton
@@ -971,7 +971,7 @@ onBeforeUnmount(() => {
                     >已绑微信</span>
                   </p>
                   <p class="tabular-nums text-zinc-400">
-                    {{ log.ipTag ?? 'ip_none' }} · {{ log.envTag ?? 'env_none' }} · {{ log.qrNonceTag ?? 'qr_none' }}
+                    {{ log.ip ?? log.ipTag ?? 'ip_none' }} · {{ log.envTag ?? 'env_none' }} · {{ log.qrNonceTag ?? 'qr_none' }}
                   </p>
                 </td>
                 <td class="py-2 pr-2 tabular-nums">

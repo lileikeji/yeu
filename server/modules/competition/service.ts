@@ -2757,6 +2757,8 @@ export interface PopularityVoteTelemetry {
   voterOpenidHash?: string | null
   webdriver?: boolean
   autoQuarantineOverride?: boolean
+  /** 请求来源明文 IP，只写进投票流水日志供后台核对；风控判定仍只用 ipHash。 */
+  ipAddress?: string | null
   now?: number
 }
 
@@ -3114,6 +3116,7 @@ export function recordPopularityBallot(
   }
 
   const normalizedIpHash = ipHash ?? null
+  const plainIp = (telemetry?.ipAddress ?? '').trim().slice(0, 64)
   const uaSummary = (telemetry?.uaSummary || 'unknown').slice(0, 64)
   const envHash = telemetry?.envHash ?? null
   const clientFp = telemetry?.clientFp ? telemetry.clientFp.slice(0, 64) : null
@@ -3227,6 +3230,7 @@ export function recordPopularityBallot(
         blockCode: null,
         deviceHash,
         ipHash: normalizedIpHash,
+        ip: plainIp,
         envHash,
         qrNonce,
         uaSummary,
@@ -3370,6 +3374,7 @@ export function recordPopularityBallot(
       blockCode: null,
       deviceHash: existing.deviceHash,
       ipHash: normalizedIpHash ?? existing.ipHash,
+      ip: plainIp,
       envHash: envHash ?? existing.envHash,
       qrNonce,
       uaSummary,

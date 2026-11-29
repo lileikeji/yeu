@@ -1576,6 +1576,8 @@ export const competitionPopularityVoteLogs = sqliteTable('competition_popularity
   blockCode: text('block_code'),
   deviceHash: text('device_hash').notNull(),
   ipHash: text('ip_hash'),
+  /** 后台核对用明文 IP（投票/拦截当时的真实来源）；风控判定与聚类仍只看 ipHash。 */
+  ip: text('ip').notNull().default(''),
   envHash: text('env_hash'),
   qrNonce: text('qr_nonce'),
   uaSummary: text('ua_summary').notNull().default('unknown'),

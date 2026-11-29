@@ -212,6 +212,8 @@ export function recordBlockedPopularityAttempt(
     blockCode: string
     deviceHash: string
     ipHash: string | null
+    /** 明文 IP，仅用于后台日志核对；聚类与限流仍用 ipHash。 */
+    ip?: string | null
     envHash: string | null
     qrNonce: string | null
     singerId: string | null
@@ -245,6 +247,7 @@ export function recordBlockedPopularityAttempt(
       blockCode: input.blockCode,
       deviceHash: input.deviceHash,
       ipHash: input.ipHash,
+      ip: (input.ip ?? '').trim().slice(0, 64),
       envHash: input.envHash,
       qrNonce: input.qrNonce,
       uaSummary: input.uaSummary.slice(0, 64),
@@ -557,6 +560,7 @@ export function computePopularityGuardReport(
     const prevSingerName = log.prevSingerId ? (candidateNameById.get(log.prevSingerId) ?? '未知选手') : null
     const deviceTag = shortTag('dev', log.deviceHash)
     const ipTag = log.ipHash ? shortTag('ip', log.ipHash) : null
+    const ipText = log.ip?.trim() ? log.ip.trim() : null
     const envTag = log.envHash ? shortTag('env', log.envHash) : null
     const qrNonceTag = log.qrNonce ? shortTag('qr', log.qrNonce) : null
 
@@ -566,6 +570,7 @@ export function computePopularityGuardReport(
         singerName,
         deviceTag,
         ipTag ?? '',
+        ipText ?? '',
         envTag ?? '',
         qrNonceTag ?? '',
         log.uaSummary,
@@ -587,6 +592,7 @@ export function computePopularityGuardReport(
       blockCode: log.blockCode,
       deviceTag,
       ipTag,
+      ip: ipText,
       envTag,
       qrNonceTag,
       uaSummary: log.uaSummary,
