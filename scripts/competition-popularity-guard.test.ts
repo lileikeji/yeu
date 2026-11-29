@@ -19,6 +19,7 @@ import {
 import {
   maybeTriggerAutoPopularityInspection,
   isPopularitySoloVoteSafe,
+  POPULARITY_MAX_PENDING_AGE_MS,
   POPULARITY_TAIL_IDLE_MS,
   preparePopularityInspection,
   readPopularityInspectionBacklog,
@@ -1114,6 +1115,19 @@ test('巡检水位：脚本停止后不足一批的尾巴必须由补扫作废�
 
   const config = { baseUrl: 'http://127.0.0.1:18080', apiKey: 'k', model: 'm', timeoutMs: 10_000 }
   const mock = tailSweepFetch([[1, 2, 3], [21, 22, 23]])
+  // 拉票团节奏忽长忽短：不为命中的是「批级模式执法」，这条用例只测分批水位与补扫。
+  const restampLog = client.sqlite.prepare(
+    'UPDATE competition_popularity_vote_logs SET created_at = ? WHERE event_id = ? AND seq = ?'
+  )
+  const scatter = [5_000, 47_000, 3_000, 120_000, 8_000, 61_000, 15_000]
+  let witness = Date.now() - 30 * 60_000
+  const restampRange = (from: number, to: number) => {
+    for (let seq = from; seq <= to; seq += 1) {
+      witness += scatter[seq % scatter.length]!
+      restampLog.run(witness, event.id, seq)
+    }
+  }
+  restampRange(1, 20)
 
   const firstBatch = maybeTriggerAutoPopularityInspection(client, event.id, config, { fetchImpl: mock.fetchImpl })
   assert.ok(firstBatch, '满 20 条应照常触发第一批自动巡检')
@@ -1130,6 +1144,7 @@ test('巡检水位：脚本停止后不足一批的尾巴必须由补扫作废�
     })
   }
 
+  restampRange(21, 27)
   const backlog = readPopularityInspectionBacklog(client, event.id)
   assert.equal(backlog.latestSeq, 27)
   assert.equal(backlog.lastToSeq, 20)
@@ -1319,6 +1334,303 @@ test('孤立票判据单测：同出口无邻居、同选手无簇才算孤立',
     false,
     '分数到 80 以上直接可作废'
   )
+})
+
+test('出口漂移判据：本批只有一条干净日志，也按出口画像否决孤立票豁免', () => {
+  const base = 1_795_891_000_000
+  const clean = {
+    seq: 1,
+    at: '00:00:00',
+    atMs: base,
+    action: 'cast' as const,
+    blockCode: null,
+    singer: '林敬凯',
+    prevSinger: null,
+    dwellMs: 3_400,
+    cookiePresent: true,
+    ua: 'iOS/WeChat',
+    device: 'dev-clean',
+    ip: 'ip_7f3a91',
+    env: 'env-clean',
+    fp: 'fp-clean',
+    qr: null,
+    score: 30,
+    status: 'valid' as const,
+    wechatVerified: false,
+    adminProtected: false,
+    ipBurst: 1,
+    ipGapMs: null,
+    reasons: [] as string[]
+  }
+
+  assert.equal(
+    isPopularitySoloVoteSafe(clean, [clean]),
+    true,
+    '单条干净日志、同出口无邻居、同选手无簇时保持豁免'
+  )
+
+  assert.equal(
+    isPopularitySoloVoteSafe(clean, [clean], [{
+      ip: 'ip_7f3a91',
+      logs: 1,
+      distinctFps: 1,
+      windowLogs: 300,
+      windowDistinctFps: 300,
+      windowIntervalCv: 0.04,
+      windowTopSingerShare: 1,
+      driftSuspected: true
+    }]),
+    false,
+    '同一出口两小时 300 票、每票换指纹、间隔等距且全喂一人，跨批证据必须否决豁免'
+  )
+
+  assert.equal(
+    isPopularitySoloVoteSafe(clean, [clean], [{
+      ip: 'ip_7f3a91',
+      logs: 1,
+      distinctFps: 1,
+      windowLogs: 320,
+      windowDistinctFps: 260,
+      windowIntervalCv: 1.72,
+      windowTopSingerShare: 0.31,
+      driftSuspected: false
+    }]),
+    true,
+    '校园网高峰条数同样多，但间隔散乱、票分散给多个选手，不能连坐'
+  )
+})
+
+test('票龄兜底：不足一批的慢速单票超时后也必须由投票路径拉起巡检', async () => {
+  const { client, path } = tempDb()
+  runMigrations(client)
+  const { event, singers } = createEventWithSingers(client)
+  const singerA = singers[0]!
+  const sharedIp = popularityIpHash('secret-slow-egress', '203.0.113.9')
+
+  for (let i = 0; i < 3; i += 1) {
+    recordPopularityBallot(client, event.id, `slow-dev-${i}`, singerA.id, 0, sharedIp, {
+      uaSummary: 'iPhone/WeChat',
+      envHash: `slow-env-${i}`,
+      clientFp: `slow-fp-${i}`,
+      dwellMs: 3_200,
+      cookiePresent: true,
+      missingFetchMeta: false
+    })
+  }
+
+  const config = { baseUrl: 'http://127.0.0.1:18080', apiKey: 'k', model: 'm', timeoutMs: 10_000 }
+  const mock = tailSweepFetch([[1, 2, 3]])
+  const backlog = readPopularityInspectionBacklog(client, event.id)
+  assert.equal(backlog.pendingCount, 3, '三条日志远不到一批')
+  assert.ok(backlog.oldestPendingAt > 0, '必须能读到最早未巡检日志的时间')
+
+  assert.equal(
+    maybeTriggerAutoPopularityInspection(client, event.id, config, {
+      fetchImpl: mock.fetchImpl,
+      now: backlog.oldestPendingAt + POPULARITY_MAX_PENDING_AGE_MS - 1
+    }),
+    null,
+    '票龄没到阈值前，请求路径不应额外烧 AI 额度'
+  )
+
+  const stale = maybeTriggerAutoPopularityInspection(client, event.id, config, {
+    fetchImpl: mock.fetchImpl,
+    now: backlog.oldestPendingAt + POPULARITY_MAX_PENDING_AGE_MS + 1
+  })
+  assert.ok(stale, 'pendingCount 不足一批但票龄超时，必须兜底拉起巡检')
+  await stale
+  assert.equal(readPopularityInspectionBacklog(client, event.id).pendingCount, 0)
+  assert.equal(getPopularityAdminState(client, event.id).voidedVotes, 3)
+
+  cleanup(client, path)
+})
+
+test('出口画像：等距换指纹灌同一个人会被标出，人多且分散的校园网不会被误标', () => {
+  const buildEgress = (spreadSingers: boolean) => {
+    const { client, path: dbPath } = tempDb()
+    runMigrations(client)
+    const { event, singers } = createEventWithSingers(client)
+    const egressHash = popularityIpHash('secret-profile', '203.0.113.20')
+    const base = Date.now() - 60 * 60_000
+
+    for (let i = 0; i < 45; i += 1) {
+      const singer = spreadSingers ? singers[i % singers.length]! : singers[0]!
+      recordPopularityBallot(client, event.id, `prof-dev-${i}`, singer.id, 0, egressHash, {
+        uaSummary: 'iPhone/WeChat',
+        envHash: `prof-env-${i}`,
+        clientFp: `prof-fp-${i}`,
+        dwellMs: 3_400,
+        cookiePresent: true,
+        missingFetchMeta: false
+      })
+    }
+
+    const restamp = client.sqlite.prepare(
+      'UPDATE competition_popularity_vote_logs SET created_at = ? WHERE event_id = ? AND seq = ?'
+    )
+    let cursor = base
+    for (let i = 0; i < 45; i += 1) {
+      cursor += spreadSingers ? 2_000 + ((i * 7919) % 90_000) : 50_000
+      restamp.run(cursor, event.id, i + 1)
+    }
+
+    const prepared = preparePopularityInspection(client, event.id, { fromSeq: 1, toSeq: 45 })
+    const entry = prepared?.digest.egress?.[0]
+    cleanup(client, dbPath)
+    return entry
+  }
+
+  const drifting = buildEgress(false)
+  assert.ok(drifting, '必须产出出口画像')
+  assert.equal(drifting.windowLogs, 45, '窗口条数按整段算，而不是本批')
+  assert.equal(drifting.windowDistinctFps, 45, '每票一套新指纹')
+  assert.ok(drifting.windowIntervalCv != null && drifting.windowIntervalCv <= 0.01, '等距节奏的变异系数应接近 0')
+  assert.equal(drifting.windowTopSingerShare, 1)
+  assert.equal(drifting.driftSuspected, true, '等距 + 换指纹 + 全喂一人必须标为出口漂移')
+
+  const organic = buildEgress(true)
+  assert.ok(organic, '必须产出出口画像')
+  assert.equal(organic.windowLogs, 45)
+  assert.ok(organic.windowIntervalCv != null && organic.windowIntervalCv > 0.2, '真人投票节奏散乱')
+  assert.ok(organic.windowTopSingerShare < 0.8, '票分散给多个选手')
+  assert.equal(organic.driftSuspected, false, '校园网高峰不能因为出口人多就被标成注水')
+})
+
+test('出口漂移直接执法：模型一条 seq 都没标，等距换指纹的整段仍被作废', async () => {
+  const { client, path: dbPath } = tempDb()
+  runMigrations(client)
+  const { event, singers } = createEventWithSingers(client)
+  const singerA = singers[0]!
+  const egressHash = popularityIpHash('secret-drift-enforce', '203.0.113.31')
+  const base = Date.now() - 60 * 60_000
+
+  for (let i = 0; i < 45; i += 1) {
+    recordPopularityBallot(client, event.id, `drift-dev-${i}`, singerA.id, 0, egressHash, {
+      uaSummary: 'iPhone/WeChat',
+      envHash: `drift-env-${i}`,
+      clientFp: `drift-fp-${i}`,
+      dwellMs: 3_400,
+      cookiePresent: true,
+      missingFetchMeta: false
+    })
+  }
+  const restamp = client.sqlite.prepare(
+    'UPDATE competition_popularity_vote_logs SET created_at = ? WHERE event_id = ? AND seq = ?'
+  )
+  let cursor = base
+  for (let i = 0; i < 45; i += 1) {
+    cursor += 50_000
+    restamp.run(cursor, event.id, i + 1)
+  }
+
+  const config = { baseUrl: 'http://127.0.0.1:18080', apiKey: 'k', model: 'm', timeoutMs: 10_000 }
+  const mock = tailSweepFetch([[]])
+  const item = await runPopularityInspectionNow(
+    client,
+    event.id,
+    config,
+    { mode: 'auto-batch', fromSeq: 1, toSeq: 20 },
+    { fetchImpl: mock.fetchImpl }
+  )
+  assert.ok(item, '巡检结果必须落库')
+
+  const voided = client.sqlite.prepare(
+    'SELECT COUNT(*) AS total, MAX(voided_reason) AS reason FROM competition_popularity_ballots WHERE event_id = ? AND voided = 1'
+  ).get(event.id) as { total: number, reason: string | null }
+  assert.ok(voided.total >= 20, `模型没标任何 seq 也要按出口漂移作废本批，实际作废 ${voided.total}`)
+  assert.match(String(voided.reason), /出口漂移/, '作废原因必须写清是出口漂移证据')
+
+  cleanup(client, dbPath)
+})
+
+test('批级模式直接执法：模型只标了 1 条，同出口等距灌同一人的整批也全被作废', async () => {
+  const { client, path: dbPath } = tempDb()
+  runMigrations(client)
+  const { event, singers } = createEventWithSingers(client)
+  const singerA = singers[0]!
+  const egressHash = popularityIpHash('secret-batch-mode', '203.0.113.44')
+  const base = Date.now() - 40 * 60_000
+
+  for (let i = 0; i < 20; i += 1) {
+    recordPopularityBallot(client, event.id, `batch-dev-${randomUUID()}`, singerA.id, 0, egressHash, {
+      uaSummary: 'iPhone/WeChat',
+      envHash: `batch-env-${randomUUID()}`,
+      clientFp: randomUUID(),
+      dwellMs: 3_400,
+      cookiePresent: true,
+      missingFetchMeta: false
+    })
+  }
+  const restamp = client.sqlite.prepare(
+    'UPDATE competition_popularity_vote_logs SET created_at = ? WHERE event_id = ? AND seq = ?'
+  )
+  let cursor = base
+  for (let i = 0; i < 20; i += 1) {
+    cursor += 50_000
+    restamp.run(cursor, event.id, i + 1)
+  }
+
+  const config = { baseUrl: 'http://127.0.0.1:18080', apiKey: 'k', model: 'm', timeoutMs: 10_000 }
+  const mock = tailSweepFetch([[1]])
+  await runPopularityInspectionNow(
+    client,
+    event.id,
+    config,
+    { mode: 'auto-batch', fromSeq: 1, toSeq: 20 },
+    { fetchImpl: mock.fetchImpl }
+  )
+
+  const voided = client.sqlite.prepare(
+    'SELECT COUNT(*) AS total FROM competition_popularity_ballots WHERE event_id = ? AND voided = 1'
+  ).get(event.id) as { total: number }
+  assert.equal(voided.total, 20, '模型只标 1 条，批级模式必须补齐整批 20 条')
+
+  cleanup(client, dbPath)
+})
+
+test('批级模式不误伤拉票团：同出口但票分散、间隔散乱时只按模型标注处理', async () => {
+  const { client, path: dbPath } = tempDb()
+  runMigrations(client)
+  const { event, singers } = createEventWithSingers(client)
+  const egressHash = popularityIpHash('secret-batch-organic', '203.0.113.45')
+  const base = Date.now() - 40 * 60_000
+
+  for (let i = 0; i < 20; i += 1) {
+    const singer = singers[i % singers.length]!
+    recordPopularityBallot(client, event.id, `organic-dev-${i}`, singer.id, 0, egressHash, {
+      uaSummary: 'iPhone/WeChat',
+      envHash: `organic-env-${i}`,
+      clientFp: `organic-fp-${i}`,
+      dwellMs: 4_100,
+      cookiePresent: true,
+      missingFetchMeta: false
+    })
+  }
+  const restamp = client.sqlite.prepare(
+    'UPDATE competition_popularity_vote_logs SET created_at = ? WHERE event_id = ? AND seq = ?'
+  )
+  let cursor = base
+  for (let i = 0; i < 20; i += 1) {
+    cursor += 2_000 + ((i * 7919) % 90_000)
+    restamp.run(cursor, event.id, i + 1)
+  }
+
+  const config = { baseUrl: 'http://127.0.0.1:18080', apiKey: 'k', model: 'm', timeoutMs: 10_000 }
+  const mock = tailSweepFetch([[1]])
+  await runPopularityInspectionNow(
+    client,
+    event.id,
+    config,
+    { mode: 'auto-batch', fromSeq: 1, toSeq: 20 },
+    { fetchImpl: mock.fetchImpl }
+  )
+
+  const voided = client.sqlite.prepare(
+    'SELECT COUNT(*) AS total FROM competition_popularity_ballots WHERE event_id = ? AND voided = 1'
+  ).get(event.id) as { total: number }
+  assert.equal(voided.total, 1, '现场拉票团不能被批级模式连坐，只按模型标注扣 1 条')
+
+  cleanup(client, dbPath)
 })
 
 test('巡检水位：尾巴静止超过阈值才补扫，投票进行中不打断当场节奏', async () => {

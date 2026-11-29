@@ -40,7 +40,34 @@ export interface PopularityInspectionDigest {
     memoryNote: string
   }>
   /** 出口聚合：每个 ip 标签的日志条数与互不相同的浏览器指纹数（区分共用出口与刷票簇）。 */
-  egress?: Array<{ ip: string, logs: number, distinctFps: number }>
+  egress?: Array<{
+    ip: string
+    logs: number
+    distinctFps: number
+    /** 画像窗口内该出口的累计日志条数：慢速脚本单批只看得到 1 条，必须看整段。 */
+    windowLogs?: number
+    /** 画像窗口内该出口出现过的不同指纹数。 */
+    windowDistinctFps?: number
+    /** 画像窗口内该出口相邻两票的间隔变异系数，越接近 0 越机械。 */
+    windowIntervalCv?: number | null
+    /** 画像窗口内该出口投给同一选手的最大占比 0-1。 */
+    windowTopSingerShare?: number
+    /** 命中「同出口换指纹慢速注水」：windowLogs/windowDistinctFps/CV/占比同时越线。 */
+    driftSuspected?: boolean
+  }>
+  /**
+   * 批级模式：同一出口在同一批里密集投同一人，且设备与指纹全部互不相同、间隔等距。
+   * 这是「每票换一身新皮」的直接签名，也是模型逐条列举最容易漏标的地方 ——
+   * 2026-11-29 线上 20 条一批时模型每批漏 1-2 条，累计留下 45 张有效票。
+   */
+  batchDrift?: Array<{
+    ip: string
+    singer: string
+    logs: number
+    intervalCv: number | null
+    distinctDevices: number
+    distinctFps: number
+  }>
   logs: Array<{
     seq: number
     at: string
@@ -92,18 +119,44 @@ export const POPULARITY_IP_BURST_MIN_LOGS = 2
 export const POPULARITY_SINGER_BURST_MIN_LOGS = 3
 /** 孤立票要自动作废，自身分数必须硬到这一档，否则交人工。 */
 export const POPULARITY_SOLO_VOID_SCORE_FLOOR = 80
+/**
+ * 票龄强制巡检：未检日志里最老那条超过这个年龄就必须进巡检，不再等攒满一批。
+ *
+ * 2026-11-29 线上实测：脚本改成 50 秒一票、每票换全新设备与指纹后，pendingCount 永远只有 1，
+ * 「满 20 条才触发」这条门槛把巡检彻底卡住；尾巴只能靠 sweeper 插件补扫，而插件一个
+ * NUXT_POPULARITY_INSPECTION_SWEEP=0 就能静默关掉。慢速注水因此可以一直不进入任何巡检。
+ */
+export const POPULARITY_MAX_PENDING_AGE_MS = 120_000
+/** 出口全域画像窗口：单批只有一两条时，只有整段累计才看得出「同一出口换着指纹慢速注水」。 */
+export const POPULARITY_EGRESS_PROFILE_WINDOW_MS = 2 * 60 * 60_000
+/** 同一出口在画像窗口内累计这么多条，且指纹也这么多，才谈得上「换指纹注水」。 */
+export const POPULARITY_EGRESS_DRIFT_MIN_LOGS = 40
+export const POPULARITY_EGRESS_DRIFT_MIN_FPS = 30
+/** 间隔变异系数低于这个值说明节奏机械；真人投票的 CV 通常远大于 0.4。 */
+export const POPULARITY_EGRESS_DRIFT_MAX_CV = 0.18
+/** 同一出口在窗口内投给单一选手的占比达到这个下限，才算「集中灌同一个人」。 */
+export const POPULARITY_EGRESS_DRIFT_MIN_SINGER_SHARE = 0.8
+/** 批级模式：同一批里同一出口投同一人至少这么多条，才谈得上「批内成模式」。 */
+export const POPULARITY_BATCH_MODE_MIN_LOGS = 8
+/** 批级模式的间隔变异系数上限：慢速脚本 40–60 秒一票时 CV 通常在 0.2 以内。 */
+export const POPULARITY_BATCH_MODE_MAX_CV = 0.25
+/** 孤立票豁免的最低批容量：批内只有一两条时「无邻居」是必然结论，不是清白证据。 */
+export const POPULARITY_SOLO_MIN_BATCH_LOGS = 3
 
 export const POPULARITY_INSPECTOR_PROMPT = `你是仰恩大学歌手大赛人气奖投票的风控日志巡检与自动执法员。
 输入包含：
 1. candidateOverview：各选手当前有效票数与预估刷票数；
 2. rollingMemory：之前各个巡检批次留下的跨批次记忆（历史 ip/env/qr 聚集特征与异常倾向）；
 3. logs：本次待检的投票/改票/拦截日志（每条带 seq 序号、时间、动作、当前 status[valid/quarantined/voided/blocked]、wechatVerified、adminProtected、停留 dwellMs、cookiePresent、ua、来源 IP 明文、脱敏短标签 device/env/fp/qr、规则分与命中原因）；
-4. egress：按 IP 聚合的日志条数与互不相同的浏览器指纹数量。
+4. egress：按 IP 聚合的出口画像 —— logs/distinctFps 是本批条数与指纹数；windowLogs/windowDistinctFps/windowIntervalCv/windowTopSingerShare 是该出口近两小时的累计条数、累计指纹数、相邻两票间隔的变异系数、投给单一选手的最大占比；driftSuspected=true 表示系统已判定这是「同一出口换着指纹慢速注水」。
+5. batchDrift：本批内部的同出口同选手模式 —— 某出口在本批里对同一选手连投至少 8 条、相邻间隔变异系数不超过 0.25、且设备与指纹全部互不相同，系统就会把它列出来。这是「每票换一身新皮」的硬签名。
 
 你的职责（系统已开启自动执法，你的 flaggedSeqs 与 releaseSeqs 会直接执行数据库作废与放行）：
 - 结合 rollingMemory 与本批 logs 判断是否存在刷票（同 IP/同 env_xxx 切设备、等距节拍、缺少 Fetch 元数据、dwellMs 极短且无 cookie、同码段集中灌票、跨批次慢速注水）。
 - 校园网、礼堂 WiFi 会把整场观众 NAT 到极少数公网 IP：同一个 IP 下出现大量互不相同的 fp、不同 ua、自然起伏的间隔，属于现场观众正常投票，不得仅凭「同 IP 集中投同一人」判刷票；真正的刷票簇特征是同一 fp 或同一 env 反复出现、间隔等距、dwellMs 极短。
 - 开票瞬间几百人同投一位是正常的现场行为，logs 里的爆发类理由只算弱信号，不能单独作为作废依据。
+- 慢速注水看的是出口画像而不是单票：egress 里 windowLogs 很大、windowDistinctFps 也很大（每票都换指纹）、windowIntervalCv 小于 0.18（节奏机械）、windowTopSingerShare 接近 1，同时这条票自身 device/env/fp 都是新值时，属于「同一出口换着指纹喂同一个人」，应当填入 flaggedSeqs。校园网现场观众的 windowLogs 也会大，但他们的 windowIntervalCv 会明显更高、间隔忽长忽短，且 windowTopSingerShare 不会长期贴着 1。
+- batchDrift 非空说明系统已经确认「本批就是同一出口同一人的机械连投」，此时作废范围由系统按模式补齐，你不必也不可能逐条列全：只要 verdict 判 suspect 并说明该模式，引擎会把该出口该选手在本批里的日志全部作废。判 suspect 时不要为了「保守」而把整批写成 clean —— 那会让系统失去确定性执法的入口。
 - 若赛事开启混合模式，wechatVerified=true 的单用户合规享有多票权益且允许把多票投给同一选手，勿将同一微信用户连续多票误判为刷票；应重点稽查 wechatVerified=false 的免关注异常簇（如切无痕/飞行模式换 IP 批量灌第一票）。
 - 对确认刷票（且 adminProtected=false）的 seq 填入 flaggedSeqs，系统将直接自动作废其对应选票（voided=1）；对 adminProtected=true（管理员人工复核放行）不要重复标入 flaggedSeqs。
 - 对本批处于 status='quarantined'（实时冻结待审）但核验为正常观众的选票（例如 wechatVerified=true 且停顿自然、无同环境重复切号），填入 releaseSeqs，系统将自动解除冻结放行计票。
@@ -491,10 +544,145 @@ export function preparePopularityInspection(
     if (log.fp) entry.fps.add(log.fp)
     ipStats.set(log.ip, entry)
   }
+
+  // 出口全域画像：慢速脚本每票换一套设备/环境/指纹时，本批只有一两条，
+  // 只有把该出口近两小时的整段拉出来，才看得到「条数很多 + 指纹很多 + 间隔等距 + 全喂同一个人」。
+  // 校园网高峰同样条数很多，但间隔散乱、票分散给多个选手，CV 与 topSingerShare 都过不了线。
+  const profileSince = Date.now() - POPULARITY_EGRESS_PROFILE_WINDOW_MS
+  const profileRows = ipHashes.length > 0
+    ? client.sqlite.prepare(
+        `SELECT l.ip_hash AS ipHash, l.created_at AS at, l.singer_id AS singerId, b.client_fp AS fp
+         FROM competition_popularity_vote_logs l
+         LEFT JOIN competition_popularity_ballots b ON b.id = l.ballot_id
+         WHERE l.event_id = ? AND l.created_at >= ? AND l.ip_hash IN (${ipHashes.map(() => '?').join(', ')})
+         ORDER BY l.created_at DESC
+         LIMIT 4000`
+      ).all(eventId, profileSince, ...ipHashes) as Array<{ ipHash: string | null, at: number, singerId: string | null, fp: string | null }>
+    : []
+  const profileByIp = new Map<string, {
+    logs: number
+    fps: Set<string>
+    times: number[]
+    singerCount: Map<string, number>
+  }>()
+  for (const row of profileRows) {
+    const key = String(row.ipHash ?? '')
+    if (!key) continue
+    const entry = profileByIp.get(key) ?? {
+      logs: 0,
+      fps: new Set<string>(),
+      times: [] as number[],
+      singerCount: new Map<string, number>()
+    }
+    entry.logs += 1
+    if (row.fp) entry.fps.add(String(row.fp))
+    entry.times.push(Number(row.at))
+    if (row.singerId) {
+      const singerId = String(row.singerId)
+      entry.singerCount.set(singerId, (entry.singerCount.get(singerId) ?? 0) + 1)
+    }
+    profileByIp.set(key, entry)
+  }
+
+  const labelByHash = new Map<string, string>()
+  for (const row of selectedRows) {
+    if (!row.ipHash) continue
+    const label = shortLabel('ip', row.ipHash)
+    if (label) labelByHash.set(String(row.ipHash), label)
+  }
+
+  const computeIntervalCv = (times: number[]): number | null => {
+    if (times.length < 4) return null
+    const sorted = [...times].sort((a, b) => a - b)
+    const gaps: number[] = []
+    for (let i = 1; i < sorted.length; i += 1) {
+      const gap = sorted[i]! - sorted[i - 1]!
+      if (gap > 0) gaps.push(gap)
+    }
+    if (gaps.length < 3) return null
+    const mean = gaps.reduce((sum, gap) => sum + gap, 0) / gaps.length
+    if (mean <= 0) return null
+    const variance = gaps.reduce((sum, gap) => sum + (gap - mean) ** 2, 0) / gaps.length
+    return Number((Math.sqrt(variance) / mean).toFixed(4))
+  }
+
   digest.egress = Array.from(ipStats.entries())
-    .map(([ip, stat]) => ({ ip, logs: stat.logs, distinctFps: stat.fps.size }))
-    .sort((a, b) => b.logs - a.logs)
+    .map(([ip, stat]) => {
+      const hash = Array.from(labelByHash.entries()).find(([, label]) => label === ip)?.[0]
+      const profile = hash ? profileByIp.get(hash) : undefined
+      const intervalCv = profile ? computeIntervalCv(profile.times) : null
+      const topSingerShare = profile && profile.logs > 0
+        ? Math.max(...Array.from(profile.singerCount.values())) / profile.logs
+        : 0
+      const driftSuspected = Boolean(profile)
+        && profile!.logs >= POPULARITY_EGRESS_DRIFT_MIN_LOGS
+        && profile!.fps.size >= POPULARITY_EGRESS_DRIFT_MIN_FPS
+        && intervalCv != null
+        && intervalCv <= POPULARITY_EGRESS_DRIFT_MAX_CV
+        && topSingerShare >= POPULARITY_EGRESS_DRIFT_MIN_SINGER_SHARE
+      return {
+        ip,
+        logs: stat.logs,
+        distinctFps: stat.fps.size,
+        windowLogs: profile?.logs ?? stat.logs,
+        windowDistinctFps: profile?.fps.size ?? stat.fps.size,
+        windowIntervalCv: intervalCv,
+        windowTopSingerShare: Number(topSingerShare.toFixed(3)),
+        driftSuspected
+      }
+    })
+    .sort((a, b) => (b.windowLogs ?? 0) - (a.windowLogs ?? 0))
     .slice(0, 5)
+
+  // 批级模式：同一批里同一出口 + 同一选手成串，且 device/fp 全不相同、间隔等距。
+  // 模型逐条列举每批会漏 1-2 条，执法不能依赖它的列举，必须自己按模式补齐。
+  // 唯一性必须看原始哈希：digest 里给模型看的是截断短标签，前缀相同的设备会被误判成同一台。
+  const rawDeviceBySeq = new Map<number, string>()
+  const rawFpBySeq = new Map<number, string>()
+  for (const row of selectedRows) {
+    const seq = Number(row.seq)
+    rawDeviceBySeq.set(seq, String(row.deviceHash ?? ''))
+    const rawFp = row.ballotId ? ballotMap.get(row.ballotId)?.clientFp : null
+    if (rawFp) rawFpBySeq.set(seq, String(rawFp))
+  }
+  const batchGroups = new Map<string, PopularityInspectionDigest['logs']>()
+  for (const item of digest.logs) {
+    if (!item.ip) continue
+    const key = `${item.ip}\u0000${item.singer}`
+    const list = batchGroups.get(key)
+    if (list) list.push(item)
+    else batchGroups.set(key, [item])
+  }
+  digest.batchDrift = Array.from(batchGroups.entries())
+    .map(([key, items]) => {
+      const [ip = '', singer = ''] = key.split('\u0000')
+      const intervalCv = computeIntervalCv(items.map(item => item.atMs))
+      const devices = new Set(items.map(item => rawDeviceBySeq.get(item.seq) ?? ''))
+      const fps = new Set(items.map(item => rawFpBySeq.get(item.seq)).filter((fp): fp is string => Boolean(fp)))
+      const suspected = items.length >= POPULARITY_BATCH_MODE_MIN_LOGS
+        && intervalCv != null
+        && intervalCv <= POPULARITY_BATCH_MODE_MAX_CV
+        && devices.size === items.length
+        && fps.size === items.length
+      return {
+        ip,
+        singer,
+        logs: items.length,
+        intervalCv,
+        distinctDevices: devices.size,
+        distinctFps: fps.size,
+        suspected
+      }
+    })
+    .filter(entry => entry.suspected)
+    .map(entry => ({
+      ip: entry.ip,
+      singer: entry.singer,
+      logs: entry.logs,
+      intervalCv: entry.intervalCv,
+      distinctDevices: entry.distinctDevices,
+      distinctFps: entry.distinctFps
+    }))
 
   return {
     fromSeq,
@@ -515,11 +703,21 @@ export function preparePopularityInspection(
  */
 export function isPopularitySoloVoteSafe(
   log: PopularityInspectionDigest['logs'][number],
-  batchLogs: PopularityInspectionDigest['logs']
+  batchLogs: PopularityInspectionDigest['logs'],
+  egress?: PopularityInspectionDigest['egress']
 ): boolean {
   if (log.status === 'quarantined') return false
   if (log.score >= POPULARITY_SOLO_VOID_SCORE_FLOOR) return false
   if (log.ipBurst >= POPULARITY_IP_BURST_MIN_LOGS) return false
+
+  // 出口全域漂移：单票自己看起来很干净（全新设备/环境/指纹），但同一个出口近两小时
+  // 是以等距节奏、每票换指纹地灌同一个人，这属于跨批证据，不能再按「孤立票」放行。
+  const egressHit = (egress ?? []).find(entry => entry.ip === log.ip)
+  if (egressHit?.driftSuspected) return false
+
+  // 批内只有一两条时，「同出口无邻居、同选手无簇」是必然成立的：它不算清白证据，
+  // 但也撑不起定罪。这时没有跨批异常就按证据不足放行并留人工复核。
+  if (batchLogs.length < POPULARITY_SOLO_MIN_BATCH_LOGS) return true
 
   // 代理池刷票每个出口只出现一次，ipBurst 恒为 1；真正露馅的是「同一选手在几十秒内被灌了好几票」。
   const sameSingerBurst = batchLogs.filter(item => item.singer === log.singer
@@ -590,7 +788,7 @@ export function savePopularityInspectionResult(
         ? parsed.flaggedSeqs.filter((seq) => {
             const item = prepared.digest.logs.find(log => log.seq === seq)
             if (!item) return false
-            if (isPopularitySoloVoteSafe(item, prepared.digest.logs)) {
+            if (isPopularitySoloVoteSafe(item, prepared.digest.logs, prepared.digest.egress)) {
               soloSkipped.push(seq)
               return false
             }
@@ -601,14 +799,43 @@ export function savePopularityInspectionResult(
         console.warn(`[popularity-inspector] 跳过孤立票自动作废 seq=${soloSkipped.join(',')}（同出口无爆发、同选手无簇、无机器证据）`)
       }
       const voidableSet = new Set(voidableSeqs)
-      const voidTargetIds = Array.from(new Set(
-        parsed.flaggedSeqs
+      // 出口漂移与批级模式都是确定性证据，不依赖模型怎么逐条列举：同一出口在两小时窗口内
+      // 等距换指纹灌同一个人（egress），或同一批里同出口同选手成串且设备/指纹全不同（batch），
+      // 本批属于该组合的每一票都直接进作废集，防止模型偶发判轻、漏标几条就把整段放行。
+      const aiSaysSuspect = parsed.verdict === 'suspect' || parsed.confidence >= 65
+      const driftSeqs: number[] = []
+      if (aiSaysSuspect) {
+        const egressDriftIps = new Set(
+          (prepared.digest.egress ?? []).filter(entry => entry.driftSuspected).map(entry => entry.ip)
+        )
+        const batchDriftKeys = new Set(
+          (prepared.digest.batchDrift ?? []).map(entry => `${entry.ip}\u0000${entry.singer}`)
+        )
+        for (const item of prepared.digest.logs) {
+          if (!item.ip) continue
+          const hit = egressDriftIps.has(item.ip)
+            || batchDriftKeys.has(`${item.ip}\u0000${item.singer}`)
+          if (!hit) continue
+          if (item.status === 'quarantined' || item.adminProtected) continue
+          if (voidableSet.has(item.seq)) continue
+          voidableSet.add(item.seq)
+          driftSeqs.push(item.seq)
+        }
+        if (driftSeqs.length > 0) {
+          console.warn(`[popularity-inspector] 出口漂移/批级模式直接作废 seq=${driftSeqs.join(',')}（同出口等距换指纹灌同一人）`)
+        }
+      }
+      const voidTargetIds = Array.from(new Set([
+        ...parsed.flaggedSeqs
           .filter(seq => voidableSet.has(seq))
-          .map(seq => ballotBySeq.get(seq) ?? null)
-          .filter((bid): bid is string => Boolean(bid))
-      ))
+          .map(seq => ballotBySeq.get(seq) ?? null),
+        ...driftSeqs.map(seq => ballotBySeq.get(seq) ?? null)
+      ].filter((bid): bid is string => Boolean(bid))))
 
       if (voidTargetIds.length > 0) {
+        const voidReason = driftSeqs.length > 0
+          ? `AI巡检自动作废（含出口漂移 ${driftSeqs.length} 票）: ${parsed.headline}`
+          : `AI巡检自动作废: ${parsed.headline}`
         const placeholders = voidTargetIds.map(() => '?').join(', ')
         const voidRes = client.sqlite.prepare(
           `UPDATE competition_popularity_ballots
@@ -616,7 +843,7 @@ export function savePopularityInspectionResult(
                voided_by = 'ai-inspector', voided_reason = ?, voided_at = ?, updated_at = ?
            WHERE event_id = ? AND id IN (${placeholders})
              AND voided = 0 AND COALESCE(voided_by, '') != 'admin-restored'`
-        ).run(`AI巡检自动作废: ${parsed.headline}`, now, now, eventId, ...voidTargetIds)
+        ).run(voidReason, now, now, eventId, ...voidTargetIds)
         autoVoidedCount = Number(voidRes.changes ?? 0)
       }
 
@@ -713,8 +940,14 @@ export async function runPopularityInspectionNow(
   return savePopularityInspectionResult(client, eventId, input, prepared, parsed, config.model)
 }
 
-/** 尾巴静止多久之后补扫：一次刷票脚本停止后，剩下的零头必须有人接着检。 */
-export const POPULARITY_TAIL_IDLE_MS = 10_000
+/**
+ * 尾巴补扫的静止阈值，与票龄兜底（POPULARITY_MAX_PENDING_AGE_MS）对齐。
+ *
+ * 旧值 10 秒是有害的：慢速脚本 40–60 秒一票时，每条新日志都会把 idle 打到 0、再涨到 10 秒，
+ * 于是补扫每 15 秒就抓 1 条去问一次模型（2026-11-29 线上 106 次 `inspected=1`，最后把 Nuxt
+ * 事件循环压死）。投票期间不打扰、真正停下来两分钟后一次清尾，才是补扫该有的样子。
+ */
+export const POPULARITY_TAIL_IDLE_MS = 120_000
 /** 积压时单批上限，与 digest 的 MAX_LOGS_IN_PROMPT 对齐；再大就会截断日志。 */
 export const POPULARITY_SWEEP_BATCH_SIZE = MAX_LOGS_IN_PROMPT
 
@@ -723,6 +956,8 @@ export interface PopularityInspectionBacklog {
   lastToSeq: number
   pendingCount: number
   lastLogAt: number
+  /** 水位之后最老一条日志的写入时间：票龄强制巡检就看它，0 表示没有积压。 */
+  oldestPendingAt: number
 }
 
 /** 巡检水位：auto-batch 已覆盖到哪一条，还剩多少条从没进过任何批次。 */
@@ -740,11 +975,16 @@ export function readPopularityInspectionBacklog(
      WHERE event_id = ? AND mode = 'auto-batch'`
   ).get(eventId) as { lastToSeq: number } | undefined
   const lastToSeq = Number(lastRow?.lastToSeq ?? 0)
+  const pendingRow = client.sqlite.prepare(
+    `SELECT COALESCE(MIN(created_at), 0) AS oldestAt FROM competition_popularity_vote_logs
+     WHERE event_id = ? AND seq > ?`
+  ).get(eventId, lastToSeq) as { oldestAt: number } | undefined
   return {
     latestSeq,
     lastToSeq,
     pendingCount: Math.max(0, latestSeq - lastToSeq),
-    lastLogAt: Number(logRow?.lastAt ?? 0)
+    lastLogAt: Number(logRow?.lastAt ?? 0),
+    oldestPendingAt: Number(pendingRow?.oldestAt ?? 0)
   }
 }
 
@@ -783,14 +1023,23 @@ export function maybeTriggerAutoPopularityInspection(
   const tailSweepTrigger = Boolean(options.allowTailSweep)
     && pendingCount > 0
     && idleMs >= POPULARITY_TAIL_IDLE_MS
+  // 票龄兜底：慢速脚本把 pendingCount 压在 1 条，攒批门槛与尾巴静止条件都可能永远不成立，
+  // 只有「最老一条未检日志已经放了 2 分钟」是它绕不开的绝对条件。
+  const stalePendingTrigger = pendingCount > 0
+    && backlog.oldestPendingAt > 0
+    && now - backlog.oldestPendingAt >= POPULARITY_MAX_PENDING_AGE_MS
   if (
     pendingCount < POPULARITY_AUTO_BATCH_SIZE
     && !fastQuarantineTrigger
     && !fastRiskTrigger
     && !tailSweepTrigger
+    && !stalePendingTrigger
   ) return null
 
-  if ((fastQuarantineTrigger || fastRiskTrigger || tailSweepTrigger) && pendingCount < POPULARITY_AUTO_BATCH_SIZE) {
+  if (
+    (fastQuarantineTrigger || fastRiskTrigger || tailSweepTrigger || stalePendingTrigger)
+    && pendingCount < POPULARITY_AUTO_BATCH_SIZE
+  ) {
     const lastAutoRow = client.sqlite.prepare(
       `SELECT COALESCE(MAX(created_at), 0) AS lastAt FROM competition_popularity_inspections
        WHERE event_id = ? AND trigger_source = 'auto'`
