@@ -11,7 +11,11 @@ import {
 } from '../server/database/client'
 import { runMigrations } from '../server/database/migrate'
 import { competitionPopularityBallots, competitionPopularityVoteLogs, contents } from '../server/database/schema'
-import { evaluatePopularityCaptchaNeed, POPULARITY_CAPTCHA_IP_VOID_WINDOW_MS } from '../server/modules/competition/popularity-captcha'
+import {
+  evaluatePopularityCaptchaNeed,
+  POPULARITY_CAPTCHA_IP_SINGER_LIMIT,
+  POPULARITY_CAPTCHA_IP_VOID_WINDOW_MS
+} from '../server/modules/competition/popularity-captcha'
 import {
   computePopularityGuardReport,
   moderatePopularityBallots,
@@ -1957,7 +1961,7 @@ test('自适应人机校验判据：干净设备不打扰，被判过/换过环�
     now: tideNow
   })
   assert.equal(tide.required, true)
-  assert.deepEqual(tide.reasons, ['该选手票流高度集中'])
+  assert.deepEqual(tide.reasons, ['同一出口集中投同一选手', '该选手票流高度集中'])
 
   // 票分散到其他选手时不该被连坐
   assert.equal(
@@ -1966,6 +1970,65 @@ test('自适应人机校验判据：干净设备不打扰，被判过/换过环�
       ipHash: cleanIp,
       singerId: singers[2]!.id,
       now: tideNow
+    }).required,
+    false
+  )
+
+  // 7) 同出口同选手的绝对票数：把占比稀释掉也挡得住
+  const quotaIp = popularityIpHash('secret-captcha', '198.51.100.203')
+  const quotaNow = now + 30 * 60_000
+  for (let i = 0; i < POPULARITY_CAPTCHA_IP_SINGER_LIMIT - 1; i += 1) {
+    recordPopularityBallot(client, event.id, `quota-device-${i}`, singerA.id, 0, quotaIp, {
+      uaSummary: 'iOS/WeChat',
+      envHash: `env-quota-${i}`,
+      dwellMs: 9000,
+      cookiePresent: true,
+      now: quotaNow - 30_000
+    })
+  }
+  // 五票仍在免费额度内：一个宿舍坐在一起投同一个人，不该被打扰
+  const warmup = evaluatePopularityCaptchaNeed(client, event.id, {
+    deviceHash: 'quota-fresh-device',
+    ipHash: quotaIp,
+    singerId: singerA.id,
+    now: quotaNow
+  })
+  assert.equal(warmup.required, false, `五票不该命中：${warmup.reasons.join(',')}`)
+
+  // 第六票投完，这个出口对这个选手的下一次投票就要认验证码
+  recordPopularityBallot(client, event.id, 'quota-device-last', singerA.id, 0, quotaIp, {
+    uaSummary: 'iOS/WeChat',
+    envHash: 'env-quota-last',
+    dwellMs: 9000,
+    cookiePresent: true,
+    now: quotaNow - 10_000
+  })
+  // 再往另一个选手身上补票，把目标选手的三分钟占比压到六成以下
+  for (let i = 0; i < 20; i += 1) {
+    recordPopularityBallot(client, event.id, `quota-noise-${i}`, singers[1]!.id, 0, quotaIp, {
+      uaSummary: 'iOS/WeChat',
+      envHash: `env-noise-${i}`,
+      dwellMs: 9000,
+      cookiePresent: true,
+      now: quotaNow - 5_000
+    })
+  }
+  const quota = evaluatePopularityCaptchaNeed(client, event.id, {
+    deviceHash: 'quota-fresh-device',
+    ipHash: quotaIp,
+    singerId: singerA.id,
+    now: quotaNow
+  })
+  assert.equal(quota.required, true, '同出口给同一选手的第六票之后必须校验，稀释分母不能绕过')
+  assert.deepEqual(quota.reasons, ['同一出口集中投同一选手'])
+
+  // 同一出口换一个没被集中投的选手，仍然放行
+  assert.equal(
+    evaluatePopularityCaptchaNeed(client, event.id, {
+      deviceHash: 'quota-fresh-device',
+      ipHash: quotaIp,
+      singerId: singers[2]!.id,
+      now: quotaNow
     }).required,
     false
   )

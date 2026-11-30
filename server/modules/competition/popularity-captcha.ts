@@ -11,6 +11,16 @@ export const POPULARITY_CAPTCHA_ENV_SWITCH_LIMIT = 2
 export const POPULARITY_CAPTCHA_TIDE_WINDOW_MS = 3 * 60 * 1000
 export const POPULARITY_CAPTCHA_TIDE_MIN_VOTES = 10
 export const POPULARITY_CAPTCHA_TIDE_SHARE = 0.6
+/**
+ * 同出口同选手的绝对量：十分钟内超过六票就不再免费。
+ *
+ * 这条不按占比算，因为占比可以被「顺手给别人也投几票」稀释掉——稀释只加票，
+ * 不会让同一个出口对同一个选手的绝对票数变少。人群里一个宿舍、一个班级坐在
+ * 一起投同一个人，六票是能自然出现的上限；第七票开始认得清验证码就能继续投，
+ * 对真人只是三秒，对脚本则要买打码。
+ */
+export const POPULARITY_CAPTCHA_IP_SINGER_WINDOW_MS = 10 * 60 * 1000
+export const POPULARITY_CAPTCHA_IP_SINGER_LIMIT = 6
 
 export interface PopularityCaptchaNeed {
   required: boolean
@@ -23,7 +33,10 @@ export interface PopularityCaptchaNeed {
  * 判据分两类，都不看本票的自称字段（脚本每票都能换新设备、新环境、新指纹）：
  *   1. 历史痕迹——该设备已被判定、该出口近十分钟出过作废票、该设备反复换环境；
  *   2. 票流形状——近三分钟内同一个选手吃掉全场六成以上的票，说明有人在灌，
- *      而被灌的那个人恰恰就是刷票目标，把校验压在他身上最划算。
+ *      而被灌的那个人恰恰就是刷票目标，把校验压在他身上最划算；
+ *   3. 绝对量——十分钟内同一个出口对同一个选手投了六票以上。这条专治「把目标
+ *      票数稀释到六成以下」的绕法：多给几个人投票只会加大分母，不会减少同一个
+ *      出口落在同一选手上的绝对票数。
  *
  * 十分钟窗口下第三条是唯一能在活动结束前真正起作用的规则：前两条要靠巡检
  * 出结论，而巡检本身要攒够一批票，二十分钟的活动往往等不到判定。
@@ -55,6 +68,21 @@ export function evaluatePopularityCaptchaNeed(
      WHERE event_id = ? AND device_hash = ? AND created_at >= ? AND env_hash IS NOT NULL`
   ).get(eventId, input.deviceHash, input.now - POPULARITY_CAPTCHA_ENV_SWITCH_WINDOW_MS) as { n: number } | undefined
   if (Number(envSwitch?.n ?? 0) >= POPULARITY_CAPTCHA_ENV_SWITCH_LIMIT) reasons.push('同一设备反复更换环境')
+
+  if (input.singerId && input.ipHash) {
+    const outletSinger = sqlite.prepare(
+      `SELECT count(*) AS n FROM competition_popularity_ballots
+       WHERE event_id = ? AND ip_hash = ? AND singer_id = ? AND voided = 0 AND created_at >= ?`
+    ).get(
+      eventId,
+      input.ipHash,
+      input.singerId,
+      input.now - POPULARITY_CAPTCHA_IP_SINGER_WINDOW_MS
+    ) as { n: number } | undefined
+    if (Number(outletSinger?.n ?? 0) >= POPULARITY_CAPTCHA_IP_SINGER_LIMIT) {
+      reasons.push('同一出口集中投同一选手')
+    }
+  }
 
   if (input.singerId) {
     const tide = sqlite.prepare(
