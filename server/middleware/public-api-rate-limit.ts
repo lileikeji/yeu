@@ -15,7 +15,10 @@ const OWN_RATE_LIMIT_PREFIXES = [
   '/api/public/feedback',
   '/api/public/amap-owner-drafts',
   '/api/public/transit/plan',
-  '/api/public/track'
+  '/api/public/track',
+  // 人气奖投票有自己的一套出口 IP 预算（state 1800/min、vote 600/min、captcha 6000/10min）。
+  // 整场观众 NAT 到一个校园出口时，这里再叠一层 1200/min 的全局预算会先把观众打成 429。
+  '/api/public/competition/popularity'
 ]
 
 export default defineEventHandler((event) => {
@@ -34,7 +37,7 @@ export default defineEventHandler((event) => {
   // CDN peers can temporarily aggregate several visitors behind one validated
   // address. Nginx still enforces the hard request-rate ceiling at the origin.
   try {
-    assertRateLimit(event, `public-api:${ip}`, 1200, 60 * 1000, client)
+    assertRateLimit(event, `public-api:${ip}`, 6000, 60 * 1000, client)
   } catch (error) {
     // A burst that keeps tripping the per-minute budget is crawler-like.
     // Escalate repeated strikes to an automatic IP ban (24h).

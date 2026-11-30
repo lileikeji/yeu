@@ -91,8 +91,8 @@ export async function handlePopularityVote(
     // 校园网、礼堂 WiFi 会把整场观众 NAT 到极少数公网 IP：开票十分钟内峰值可达数百票/分钟。
     // 这里按「出口 IP」只设防洪泛上限，单设备与单身份的限额在下面几行独立生效，
     // 真正的刷票判定交给实时评分与巡检，不能让正常观众吃 429。
-    assertRateLimit(event, `popularity-vote-ip:${ip}`, 240, 60_000, client)
-    assertRateLimit(event, `popularity-vote-ip-10m:${ip}`, 1200, 600_000, client)
+    assertRateLimit(event, `popularity-vote-ip:${ip}`, 600, 60_000, client)
+    assertRateLimit(event, `popularity-vote-ip-10m:${ip}`, 3000, 600_000, client)
   }
 
   let voterHash: string

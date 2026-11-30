@@ -17,8 +17,15 @@ import { assertRateLimit } from './rate-limit'
  * above any human rate, so a strike means genuine abuse traffic.
  */
 
-/** How many 429s inside the strike window trigger an auto-ban. */
-export const AUTO_BAN_STRIKE_LIMIT = 3
+/**
+ * How many 429s inside the strike window trigger an auto-ban.
+ *
+ * 3 strikes was tuned when the public baseline was 1200 req/min. A whole
+ * auditorium NATing to one campus egress can legitimately trip a per-minute
+ * budget for a few seconds during the opening rush, so the counter now needs
+ * to be unmistakably abusive before a 24h ban is written.
+ */
+export const AUTO_BAN_STRIKE_LIMIT = 30
 
 /** Strikes are counted inside this rolling-ish window (fixed window is fine). */
 export const AUTO_BAN_STRIKE_WINDOW_MS = 10 * 60 * 1000
