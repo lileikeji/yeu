@@ -1448,6 +1448,11 @@ export const competitionPopularitySettings = sqliteTable('competition_popularity
   autoQuarantine: integer('auto_quarantine', { mode: 'boolean' }).notNull().default(true),
   /** AI 巡检是否直接将确认刷票作废、将复核正常冻结票放行。 */
   aiAutoModerate: integer('ai_auto_moderate', { mode: 'boolean' }).notNull().default(true),
+  /**
+   * 免关注首票是否强制图形验证码。免关注通道的设备与环境全由客户端自称，
+   * 关掉它等于把刷票成本降回零；只在验证码本身出故障时临时关。
+   */
+  captchaEnabled: integer('captcha_enabled', { mode: 'boolean' }).notNull().default(true),
   /** 当前唯一有效大屏会话 cookie 的 HMAC 哈希；建新会话或轮换 key 会令旧会话失效。 */
   displaySessionHash: text('display_session_hash'),
   createdAt: timestamp('created_at'),

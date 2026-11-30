@@ -2421,6 +2421,7 @@ export interface CompetitionPopularitySettingsInput {
   wechatArticleUrl?: string
   autoQuarantine?: boolean
   aiAutoModerate?: boolean
+  captchaEnabled?: boolean
 }
 
 export type CompetitionPopularityAction = 'open' | 'close' | 'disable' | 'reset-votes' | 'rotate-display-key'
@@ -2502,6 +2503,7 @@ function popularitySettingsView(row: PopularitySettingsRow): CompetitionPopulari
     wechatArticleUrl: normalizeWechatArticleUrl(row.wechatArticleUrl),
     autoQuarantine: Boolean(row.autoQuarantine ?? true),
     aiAutoModerate: Boolean(row.aiAutoModerate ?? true),
+    captchaEnabled: Boolean(row.captchaEnabled ?? true),
     updatedAt: Number(row.updatedAt ?? 0)
   }
 }
@@ -2544,6 +2546,7 @@ export function ensurePopularitySettings(
     wechatArticleUrl: '',
     autoQuarantine: true,
     aiAutoModerate: true,
+    captchaEnabled: true,
     displaySessionHash: null,
     createdAt: now,
     updatedAt: now
@@ -3507,6 +3510,7 @@ export function updatePopularitySettings(
       : existing.wechatArticleUrl,
     autoQuarantine: input.autoQuarantine ?? existing.autoQuarantine,
     aiAutoModerate: input.aiAutoModerate ?? existing.aiAutoModerate,
+    captchaEnabled: input.captchaEnabled ?? existing.captchaEnabled,
     updatedAt: Date.now()
   }).where(eq(competitionPopularitySettings.eventId, eventId)).run()
   return getPopularityAdminState(client, eventId)

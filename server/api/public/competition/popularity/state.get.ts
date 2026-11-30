@@ -95,7 +95,8 @@ export default defineEventHandler((event) => {
       state.revision
     )
     // 免关注通道的投票要过人机校验：前端据此先拉一张图形验证码再点投票。
-    const captchaRequired = process.env.NUXT_POPULARITY_CAPTCHA !== 'off'
+    // 开关读后台设置，运维侧 NUXT_POPULARITY_CAPTCHA=off 仍可整体压掉。
+    const captchaRequired = settings.captchaEnabled && process.env.NUXT_POPULARITY_CAPTCHA !== 'off'
     return { ...state, deviceToken: identity.token, pageTicket, ...(captchaRequired ? { captchaRequired } : {}) }
   }
 

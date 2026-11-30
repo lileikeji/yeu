@@ -40,7 +40,8 @@ const draft = reactive<SettingsDraft>({
   wechatGhId: '',
   wechatArticleUrl: '',
   autoQuarantine: true,
-  aiAutoModerate: true
+  aiAutoModerate: true,
+  captchaEnabled: true
 })
 
 const displayPolicy = computed<'full' | 'gap_only' | 'hidden'>({
@@ -108,7 +109,8 @@ function sync(): void {
     wechatGhId: settings.wechatGhId ?? '',
     wechatArticleUrl: settings.wechatArticleUrl ?? '',
     autoQuarantine: settings.autoQuarantine ?? true,
-    aiAutoModerate: settings.aiAutoModerate ?? true
+    aiAutoModerate: settings.aiAutoModerate ?? true,
+    captchaEnabled: settings.captchaEnabled ?? true
   })
 }
 
@@ -180,7 +182,8 @@ async function saveSettings(): Promise<void> {
         wechatGhId: draft.wechatGhId.trim(),
         wechatArticleUrl: draft.wechatArticleUrl.trim(),
         autoQuarantine: draft.autoQuarantine,
-        aiAutoModerate: draft.aiAutoModerate
+        aiAutoModerate: draft.aiAutoModerate,
+        captchaEnabled: draft.captchaEnabled
       }
     })
     toast.add({ title: '人气奖设置已保存', color: 'success' })
@@ -594,6 +597,14 @@ async function copyDisplayUrl(): Promise<void> {
               class="size-4 rounded border-zinc-300"
             >
             AI 巡检直接自动处置风险票（自动作废刷票 / 放行正常冻结票，人工放行保留豁免）
+          </label>
+          <label class="flex items-center gap-2 text-xs text-zinc-700 dark:text-zinc-300">
+            <input
+              v-model="draft.captchaEnabled"
+              type="checkbox"
+              class="size-4 rounded border-zinc-300"
+            >
+            免关注投票需填图形验证码（关掉后脚本可零成本刷票，仅在验证码本身出故障时关闭）
           </label>
         </div>
 

@@ -249,8 +249,9 @@ export async function handlePopularityVote(
   // 免关注通道的设备与环境全由客户端自称，脚本每票换一身新皮，服务端看到的
   // 「新设备 + 新指纹 + 同出口」与下课现场的人群完全同构，任何阈值都只会误伤学生。
   // 唯一能把批量脚本的成本抬起来的是外部成本：每票过一次人机校验。
-  // 环境变量 NUXT_POPULARITY_CAPTCHA=off 可整体停用（灰度/应急回滚用）。
-  if (isGuestFirstVote && process.env.NUXT_POPULARITY_CAPTCHA !== 'off') {
+  // 开关在后台「人气奖设置」里；环境变量 NUXT_POPULARITY_CAPTCHA=off 是运维侧的
+  // 硬关闭（验证码本身故障时用，优先级高于后台设置）。
+  if (isGuestFirstVote && settings.captchaEnabled && process.env.NUXT_POPULARITY_CAPTCHA !== 'off') {
     const captchaOk = Boolean(input.captchaId && input.captchaCode)
       && verifyCaptcha(input.captchaId!, input.captchaCode!)
     if (!captchaOk) {

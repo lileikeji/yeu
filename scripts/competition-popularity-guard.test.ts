@@ -915,6 +915,53 @@ test('混合模式第一票防刷与单人多票免误伤：无PoW/短停留/缺
     assert.equal(fpBallot.singerId, singerB.id)
     assert.equal(typeof fpBallot.envHash, 'string', '指纹不应改变实时 envHash 的写入')
 
+    // 后台开关：关闭「免关注投票需填图形验证码」后同样条件直接放行，重新打开后再次拦截。
+    const castGuestVote = (deviceId: string, ticket: string, pow: string, singerId: string) =>
+      webHandler(new Request('https://yx.huiliyill.cn/api/public/competition/popularity/vote', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'origin': 'https://yx.huiliyill.cn',
+          'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) MicroMessenger/8.0.47',
+          'cookie': `yeu_popularity_device=${deviceId}`,
+          'sec-fetch-mode': 'cors',
+          'sec-fetch-dest': 'empty'
+        },
+        body: JSON.stringify({ singerId, revision: 0, pageTicket: ticket, pow })
+      }))
+
+    const adminSettings = () => getPopularityAdminState(client, event.id).settings
+    const setCaptchaEnabled = (captchaEnabled: boolean) => {
+      updatePopularitySettings(client, event.id, { ...adminSettings(), captchaEnabled })
+      assert.equal(adminSettings().captchaEnabled, captchaEnabled, '后台开关应能往返读写')
+    }
+
+    const offDeviceId = 'b'.repeat(32)
+    const offDeviceHash = hashOpaqueToken(testSecret, 'competition-popularity-device', offDeviceId)
+    const offTicket = issuePopularityPageTicket(testSecret, event.id, offDeviceHash, 0, Date.now() - 5000)
+    setCaptchaEnabled(false)
+    const offRes = await castGuestVote(
+      offDeviceId,
+      offTicket,
+      solvePopularityVotePow(offTicket, singers[2]!.id),
+      singers[2]!.id
+    )
+    assert.equal(offRes.status, 200, '关闭验证码开关后免关注首票应直接放行')
+
+    const onDeviceId = 'c'.repeat(32)
+    const onDeviceHash = hashOpaqueToken(testSecret, 'competition-popularity-device', onDeviceId)
+    const onTicket = issuePopularityPageTicket(testSecret, event.id, onDeviceHash, 0, Date.now() - 5000)
+    setCaptchaEnabled(true)
+    const onRes = await castGuestVote(
+      onDeviceId,
+      onTicket,
+      solvePopularityVotePow(onTicket, singers[0]!.id),
+      singers[0]!.id
+    )
+    assert.equal(onRes.status, 403)
+    const onBody = await onRes.json() as { data?: { blockCode?: string } }
+    assert.equal(onBody.data?.blockCode, 'CAPTCHA_REQUIRED')
+
     // 0104：HTTP 入口写入的拦截/投票流水都要带明文 IP（本测试没有 TCP peer，按实现回退为 unknown）
     const httpLogs = client.sqlite.prepare(
       `SELECT action, ip FROM competition_popularity_vote_logs WHERE event_id = ? AND device_hash = ? ORDER BY seq`

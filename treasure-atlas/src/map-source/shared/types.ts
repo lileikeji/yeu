@@ -678,6 +678,8 @@ export interface CompetitionPopularitySettings {
   wechatArticleUrl: string
   autoQuarantine: boolean
   aiAutoModerate: boolean
+  /** 免关注首票是否强制图形验证码；关掉等于让脚本恢复零成本刷票。 */
+  captchaEnabled: boolean
   updatedAt: number
 }
 

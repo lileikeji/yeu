@@ -1655,7 +1655,8 @@ export const competitionPopularitySettingsSchema = z.object({
   wechatGhId: z.string().trim().max(60).optional(),
   wechatArticleUrl: z.string().trim().max(400).optional(),
   autoQuarantine: z.boolean().optional(),
-  aiAutoModerate: z.boolean().optional()
+  aiAutoModerate: z.boolean().optional(),
+  captchaEnabled: z.boolean().optional()
 }).strict()
 
 export const competitionPopularityActionSchema = z.object({
