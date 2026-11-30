@@ -143,6 +143,8 @@ test('public read APIs only enable short caching after successful data preparati
       normalizedPath === 'wechat-share.get.ts'
       || normalizedPath === 'competition/popularity/state.get.ts'
       || normalizedPath === 'competition/popularity/token.get.ts'
+      // 验证码每次都必须是一张新的：上 CDN 或在浏览器里复用等于让脚本拿到同一张图反复试。
+      || normalizedPath === 'competition/popularity/captcha.get.ts'
     ) {
       assert.ok(initialNoStore >= 0, `${relativePath} must start with no-store`)
       assert.match(source, /CDN-Cache-Control', 'no-store'/)

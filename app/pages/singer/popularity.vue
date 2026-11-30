@@ -1285,7 +1285,7 @@ onBeforeUnmount(() => {
           <div class="mt-3 flex items-center gap-2">
             <div
               v-if="captchaSvg"
-              class="w-full overflow-hidden rounded-lg bg-white [&>svg]:h-auto [&>svg]:w-full"
+              class="w-full overflow-hidden rounded-lg bg-default [&>svg]:h-auto [&>svg]:w-full"
               v-html="captchaSvg"
             />
             <span
