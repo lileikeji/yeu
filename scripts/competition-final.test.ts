@@ -263,21 +263,25 @@ test('决赛两轮：两首歌提交、版本冲突、第一轮前六、第二�
     (error: unknown) => codeOf(error) === 'VALIDATION_ERROR'
   )
 
-  // 第二首除 MP4 外也收 ZIP（相册视频 / 文件压缩包两条路），别的容器仍然拒绝。
+  // 第二首收任意视频容器与 ZIP（MP4 / MOV / MKV / AVI / WEBM 都会转成 H.264 MP4），
+  // 走到「没配对象存储」说明扩展名已经放行；音频与别的文件仍然拒绝。
+  for (const filename of ['背景.zip', '背景.mkv', '背景.mov', '背景.avi', '背景.webm', '背景.rmvb']) {
+    assert.throws(
+      () => getFinalSongMediaUploadTarget(client, contentId, {
+        name: singers[0]!.name,
+        studentNo: singers[0]!.studentNo ?? '',
+        contact: singers[0]!.qq ?? ''
+      }, 2, filename),
+      (error: unknown) => codeOf(error) === 'STORAGE_NOT_CONFIGURED',
+      `${filename} 应该放行到对象存储这一步`
+    )
+  }
   assert.throws(
     () => getFinalSongMediaUploadTarget(client, contentId, {
       name: singers[0]!.name,
       studentNo: singers[0]!.studentNo ?? '',
       contact: singers[0]!.qq ?? ''
-    }, 2, '背景.zip'),
-    (error: unknown) => codeOf(error) === 'STORAGE_NOT_CONFIGURED'
-  )
-  assert.throws(
-    () => getFinalSongMediaUploadTarget(client, contentId, {
-      name: singers[0]!.name,
-      studentNo: singers[0]!.studentNo ?? '',
-      contact: singers[0]!.qq ?? ''
-    }, 2, '背景.mkv'),
+    }, 2, '背景.txt'),
     (error: unknown) => codeOf(error) === 'VALIDATION_ERROR'
   )
   assert.throws(
@@ -304,9 +308,10 @@ test('决赛两轮：两首歌提交、版本冲突、第一轮前六、第二�
     () => getAdminFinalSongMediaTarget(client, contentId, randomUUID(), '背景.mp4'),
     (error: unknown) => codeOf(error) === 'VALIDATION_ERROR'
   )
+  // 后台这条路上任意视频容器都放行，MKV 也是走到「没配对象存储」这一步。
   assert.throws(
     () => getAdminFinalSongMediaTarget(client, contentId, singers[2]!.id, '背景.mkv'),
-    (error: unknown) => codeOf(error) === 'VALIDATION_ERROR'
+    (error: unknown) => codeOf(error) === 'STORAGE_NOT_CONFIGURED'
   )
   assert.throws(
     () => getAdminFinalSongMediaTarget(client, contentId, singers[2]!.id, '背景.zip'),

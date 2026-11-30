@@ -24,11 +24,17 @@ import {
 } from '../../database/schema'
 import { hashPasswordWithMinLength } from '../../utils/password'
 import { transcodeToMp3 } from '../../utils/audio-transcode'
+import { VIDEO_FILE_EXTENSIONS, VIDEO_MIME_BY_EXTENSION, ZIP_FILE_EXTENSIONS } from '../../../shared/video-formats'
 import { MAX_UPLOADED_AUDIO_BYTES, detectUploadedAudioType, storeUploadedAudio } from '../../utils/uploaded-audio'
 import { createZip, StreamingZip } from '../../utils/zip-archive'
 import { captureVideoPoster, posterOffsetFor, probeVideoCodec, probeVideoDuration, videoCodecLabel } from '../../utils/media-probe'
-import { readFile } from 'node:fs/promises'
+import { createWriteStream } from 'node:fs'
+import { mkdtemp, readFile, rm, stat } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { Readable } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
 import { join } from 'node:path'
+import { transcodeFileToMp4 } from '../../utils/video-transcode'
 import { uploadDirectory } from '../../utils/uploaded-images'
 import {
   COS_MULTIPART_PART_SIZE,
@@ -45,6 +51,7 @@ import {
   presignCosMultipartPart,
   presignCosPut,
   putCosObject,
+  putCosObjectFromFile,
   startCosMultipart,
   type CosConfig
 } from '../../utils/cos-storage'
@@ -6716,17 +6723,20 @@ export function submitFinalSongsByThreeFactors(
 
 /**
  * 决赛两首歌的上传规格：第一首只收伴奏音频（跟初赛/复赛同一套格式），
- * 第二首收 MP4 背景视频，也接受同名规则打包的 ZIP（相册里的视频和文件管理器里的压缩包都能选）。
+ * 第二首收任意容器（MP4 / MOV / MKV / AVI / WEBM / 3GP / RMVB …）的背景视频，
+ * 也接受同名规则打包的 ZIP（相册里的视频和文件管理器里的压缩包都能选）。
+ * 非 H.264 MP4 的视频由服务端转成 H.264 MP4 再给现场放。
  */
 const FINAL_SONG_AUDIO_EXTENSIONS = ['mp3', 'm4a', 'wav', 'aac', 'ogg', 'flac'] as const
+const FINAL_SONG_VIDEO_EXTENSIONS: readonly string[] = [...VIDEO_FILE_EXTENSIONS, ...ZIP_FILE_EXTENSIONS]
 const FINAL_SONG_MIME_BY_EXTENSION: Record<string, string> = {
+  ...VIDEO_MIME_BY_EXTENSION,
   mp3: 'audio/mpeg',
   m4a: 'audio/mp4',
   wav: 'audio/wav',
   aac: 'audio/aac',
   ogg: 'audio/ogg',
   flac: 'audio/flac',
-  mp4: 'video/mp4',
   zip: 'application/zip'
 }
 
@@ -6747,9 +6757,9 @@ function finalSongUploadSpec(slot: 1 | 2): {
     }
   }
   return {
-    extensions: ['mp4', 'zip'],
+    extensions: FINAL_SONG_VIDEO_EXTENSIONS,
     maxBytes: 1024 * 1024 * 1024,
-    typeError: '第二首只收 MP4 视频或 ZIP 压缩包',
+    typeError: '第二首只收视频文件或 ZIP 压缩包（MP4 / MOV / MKV / AVI / WEBM 等都能传，服务端自动转成 MP4）',
     sizeError: '背景视频大小需要在 1GB 以内',
     fallbackMime: 'video/mp4'
   }
@@ -6761,9 +6771,8 @@ function uploadExtensionOf(key: string): string {
   return match ? match[1]!.toLowerCase() : ''
 }
 
-/** 第二首允许的存储类型：MP4 视频、ZIP 压缩包，以及浏览器不识别时给的通用类型。 */
-const FINAL_SONG_VIDEO_CONTENT_TYPES = new Set([
-  'video/mp4',
+/** 第二首允许的存储类型：任意视频、ZIP 压缩包，以及浏览器不识别时给的通用类型。 */
+const FINAL_SONG_ZIP_CONTENT_TYPES = new Set([
   'application/zip',
   'application/x-zip-compressed',
   'multipart/x-zip',
@@ -6771,28 +6780,86 @@ const FINAL_SONG_VIDEO_CONTENT_TYPES = new Set([
   'binary/octet-stream'
 ])
 
+/** 第二首的 Content-Type 是否可接受：ZIP 只认压缩包类型，视频认 video/* 与通用二进制。 */
+function finalSongMediaContentTypeOk(extension: string, contentType: string): boolean {
+  if (!contentType) return true
+  if (extension === 'zip') return FINAL_SONG_ZIP_CONTENT_TYPES.has(contentType)
+  return contentType.startsWith('video/')
+    || contentType === 'application/octet-stream'
+    || contentType === 'binary/octet-stream'
+}
+
 /**
  * 第二首背景视频要在现场电脑上放：只有 H.264 是 Windows Chrome、安卓 WebView 都能解的，
- * HEVC（iPhone 默认）/AV1 传上去现场就是黑屏。这里在上传收口时用 ffprobe 读一次编码，
- * 不合格直接拒收并清掉刚传的残件；ffprobe 不可用时放行，避免把选手挡在门外。
+ * HEVC（iPhone 默认）/AV1/MOV/MKV 传上去现场就是黑屏。这里在上传收口时用 ffprobe 读一次编码：
+ * 已经合格的 H.264 MP4 直接留用；其它容器或编码送进 ffmpeg 转成 H.264 MP4 再登记；
+ * ffmpeg / ffprobe 不可用时保留原文件放行，不把选手挡在上传这一步外面。
  */
-async function assertPlayableFinalSongVideo(config: CosConfig, key: string): Promise<void> {
-  const playableUrl = presignCosGet(config, key, 300, 'video/mp4')
+async function normalizeFinalSongVideo(
+  config: CosConfig,
+  key: string,
+  extension: string
+): Promise<{ key: string, size: number, extension: string }> {
+  const head = await headCosObject(config, key)
+  const originalSize = head?.size ?? 0
+  if (extension === 'zip') return { key, size: originalSize, extension }
+  const playableUrl = presignCosGet(config, key, 300, FINAL_SONG_MIME_BY_EXTENSION[extension] ?? 'video/mp4')
   const probe = await probeVideoCodec(playableUrl)
-  if (probe.unavailable) return
-  if (probe.codec === 'h264') {
+  if (!probe.unavailable && !probe.codec) {
+    await deleteCosObject(config, key)
+    validationError('这个文件里没有能播放的画面轨（可能只有声音），请换一个视频文件再传', 'key')
+  }
+  if (probe.codec === 'h264' && extension === 'mp4') {
     await writeFinalSongVideoPoster(config, key, playableUrl)
-    return
+    return { key, size: originalSize, extension }
   }
-  await deleteCosObject(config, key)
-  if (!probe.codec) {
-    validationError('这个 MP4 里没有能播放的视频轨（可能只有声音），请换一个视频文件再传', 'key')
+  if (!probe.unavailable && probe.codec === 'h264') {
+    // 容器不是 MP4 但编码已经是 H.264：能直接放，抽封面后留用，不浪费一次转码。
+    await writeFinalSongVideoPoster(config, key, playableUrl)
+    return { key, size: originalSize, extension }
   }
-  validationError(
-    `这个视频是 ${videoCodecLabel(probe.codec)} 编码，Windows 的 Chrome 和多数安卓浏览器放不出来，现场会黑屏。`
-    + '请在相册里导出成 H.264 的 MP4 再传（iPhone：设置 → 相机 → 格式 → 兼容性最佳；或把视频发到微信里再保存一遍）。',
-    'key'
-  )
+  const converted = probe.unavailable ? null : await transcodeCosVideoToMp4(config, key, extension)
+  if (!converted) {
+    // 转不了：ffprobe 不可用时无从判断，保留原文件；确知编码不合格才拒收。
+    if (probe.unavailable) return { key, size: originalSize, extension }
+    await deleteCosObject(config, key)
+    validationError(
+      `这个视频是 ${videoCodecLabel(probe.codec || 'unknown')} 编码，转码服务暂时用不了，现场会黑屏。`
+      + '请换一个 MP4 视频再传，或把视频发到微信里再保存一遍（会转成 H.264）。',
+      'key'
+    )
+  }
+  await writeFinalSongVideoPoster(config, converted.key, presignCosGet(config, converted.key, 300, 'video/mp4'))
+  return { key: converted.key, size: converted.size, extension: 'mp4' }
+}
+
+/** 从 COS 取回 → 转 H.264 MP4 → 传回同一个桶；失败回 null。大文件全程走磁盘，不占进程内存。 */
+async function transcodeCosVideoToMp4(
+  config: CosConfig,
+  key: string,
+  extension: string
+): Promise<{ key: string, size: number } | null> {
+  // 大文件转码要落盘：优先用 /data 上的上传目录（根盘只剩十几 G），没有就退回系统临时目录。
+  const tempRoot = process.env.NUXT_UPLOAD_DIR?.trim() || tmpdir()
+  const dir = await mkdtemp(join(tempRoot, 'video-')).catch(() => mkdtemp(join(tmpdir(), 'yeu-video-')).catch(() => null))
+  if (!dir) return null
+  const source = join(dir, `input.${extension.replace(/[^a-z0-9]/gi, '') || 'bin'}`)
+  const target = join(dir, 'output.mp4')
+  try {
+    const response = await fetch(presignCosGet(config, key, 600, 'video/mp4'))
+    if (!response.ok || !response.body) return null
+    await pipeline(Readable.fromWeb(response.body as Parameters<typeof Readable.fromWeb>[0]), createWriteStream(source))
+    if (!(await transcodeFileToMp4(source, target))) return null
+    const size = (await stat(target)).size
+    if (size <= 0) return null
+    const nextKey = key.replace(/\.[a-z0-9]{1,8}$/i, '') + '-h264.mp4'
+    await putCosObjectFromFile(config, nextKey, target, 'video/mp4')
+    return { key: nextKey, size }
+  } catch {
+    return null
+  } finally {
+    await rm(dir, { recursive: true, force: true }).catch(() => undefined)
+  }
 }
 
 /** 顺手给视频抽一张封面图放进桶里；失败只是没封面，不影响上传成功。 */
@@ -6810,7 +6877,7 @@ async function verifyFinalSongMediaUpload(
   slot: 1 | 2,
   key: string,
   reportedSize: number
-): Promise<{ size: number, extension: string }> {
+): Promise<{ key: string, size: number, extension: string }> {
   const extension = uploadExtensionOf(key)
   const spec = finalSongUploadSpec(slot)
   if (!spec.extensions.includes(extension)) {
@@ -6829,16 +6896,16 @@ async function verifyFinalSongMediaUpload(
       || contentType === 'application/octet-stream'
       || /^video\/(mp4|quicktime)$/.test(contentType)
     if (!audioOk) validationError('上传的文件不是音频', 'key')
-  } else if (contentType && !FINAL_SONG_VIDEO_CONTENT_TYPES.has(contentType)) {
-    validationError(extension === 'zip' ? '上传的文件不是 ZIP 压缩包' : '上传的文件不是 MP4 视频', 'key')
+  } else if (!finalSongMediaContentTypeOk(extension, contentType)) {
+    validationError(extension === 'zip' ? '上传的文件不是 ZIP 压缩包' : '上传的文件不是视频', 'key')
   }
   if (Math.abs(head.size - reportedSize) > 1024 * 1024) {
     validationError('文件大小对不上，请重新上传', 'size')
   }
-  if (slot === 2 && extension === 'mp4') {
-    await assertPlayableFinalSongVideo(config, key)
+  if (slot === 2) {
+    return normalizeFinalSongVideo(config, key, extension)
   }
-  return { size: head.size, extension }
+  return { key, size: head.size, extension }
 }
 
 /** 决赛两首歌的上传地址：第一首伴奏音频，第二首 MP4 视频或 ZIP 压缩包。 */
@@ -7059,16 +7126,16 @@ export async function saveFinalSongMediaByThreeFactors(
       data: { code: 'STORAGE_NOT_CONFIGURED', message: '还没配对象存储，决赛文件暂时传不了' }
     })
   }
-  const { size, extension } = await verifyFinalSongMediaUpload(config, slot, key, reportedSize)
-  const name = accompanimentDisplayName(singer.name, row.song, extension)
+  const verified = await verifyFinalSongMediaUpload(config, slot, key, reportedSize)
+  const name = accompanimentDisplayName(singer.name, row.song, verified.extension)
   const now = Date.now()
   client.db.transaction((transaction) => {
     if (slot === 1) {
       transaction.update(competitionRoundEntries)
         .set({
-          accompanimentUrl: `cos:${key}`,
+          accompanimentUrl: `cos:${verified.key}`,
           accompanimentName: name,
-          accompanimentSize: size,
+          accompanimentSize: verified.size,
           accompanimentUpdatedAt: now,
           originalUrl: null,
           originalName: null,
@@ -7079,9 +7146,9 @@ export async function saveFinalSongMediaByThreeFactors(
     }
     transaction.update(competitionFinalSongs)
       .set({
-        videoUrl: `cos:${key}`,
+        videoUrl: `cos:${verified.key}`,
         videoName: name,
-        videoSize: size,
+        videoSize: verified.size,
         videoUpdatedAt: now,
         updatedAt: now
       })
@@ -7093,9 +7160,9 @@ export async function saveFinalSongMediaByThreeFactors(
     if (final2Round) {
       transaction.update(competitionRoundEntries)
         .set({
-          accompanimentUrl: `cos:${key}`,
+          accompanimentUrl: `cos:${verified.key}`,
           accompanimentName: name,
-          accompanimentSize: size,
+          accompanimentSize: verified.size,
           accompanimentUpdatedAt: now,
           originalUrl: null,
           originalName: null,
@@ -7173,15 +7240,15 @@ export async function saveAdminFinalSongMedia(
 ): Promise<{ name: string, size: number }> {
   const { eventRow, singer, row, config, final2Round } = adminFinalSongMediaScope(client, contentId, singerId)
   assertFinalSongMediaKey(config, singer.id, 2, key)
-  const { size, extension } = await verifyFinalSongMediaUpload(config, 2, key, reportedSize)
-  const name = accompanimentDisplayName(singer.name, row.song, extension)
+  const verified = await verifyFinalSongMediaUpload(config, 2, key, reportedSize)
+  const name = accompanimentDisplayName(singer.name, row.song, verified.extension)
   const now = Date.now()
   client.db.transaction((transaction) => {
     transaction.update(competitionFinalSongs)
       .set({
-        videoUrl: `cos:${key}`,
+        videoUrl: `cos:${verified.key}`,
         videoName: name,
-        videoSize: size,
+        videoSize: verified.size,
         videoUpdatedAt: now,
         updatedAt: now
       })
@@ -7193,9 +7260,9 @@ export async function saveAdminFinalSongMedia(
     if (final2Round) {
       transaction.update(competitionRoundEntries)
         .set({
-          accompanimentUrl: `cos:${key}`,
+          accompanimentUrl: `cos:${verified.key}`,
           accompanimentName: name,
-          accompanimentSize: size,
+          accompanimentSize: verified.size,
           accompanimentUpdatedAt: now,
           originalUrl: null,
           originalName: null,
@@ -7207,7 +7274,7 @@ export async function saveAdminFinalSongMedia(
         )).run()
     }
   })
-  return { name, size }
+  return { name, size: verified.size }
 }
 
 /**
@@ -7561,28 +7628,37 @@ export async function commitAccompanimentKey(
     conflictError('SONG_REQUIRED', '先把这一轮的曲目填上，再传伴奏')
   }
   const songValue = incoming || entrySong
-  let sourceKey = file.key
-  let sourceSize = file.size
+  const config = cosConfig()
   const originalKey = file.key
   const originalSize = file.size
   const originalExtension = accompanimentExtension(file.key)
-  let sniffed = await sniffCosAudioExtension(file.key)
-  // 微信内置浏览器放不出 m4a / wav / flac，统一转成 mp3 再存（ffmpeg 不在就保留原文件）。
-  if (sniffed && sniffed !== 'mp3') {
-    const config = cosConfig()
+  let sourceKey = file.key
+  let sourceSize = file.size
+  let storedExtension = originalExtension
+  if (round.key === 'final2') {
+    // 决赛第二首收任意视频容器：现场只放得动 H.264 MP4，这里统一转码后再登记。
     if (config) {
+      const normalized = await normalizeFinalSongVideo(config, file.key, originalExtension)
+      sourceKey = normalized.key
+      sourceSize = normalized.size
+      storedExtension = normalized.extension
+    }
+  } else {
+    const sniffed = await sniffCosAudioExtension(file.key)
+    // 微信内置浏览器放不出 m4a / wav / flac，统一转成 mp3 再存（ffmpeg 不在就保留原文件）。
+    if (sniffed && sniffed !== 'mp3' && config) {
       const normalized = await transcodeCosObjectToMp3(config, file.key)
       if (normalized) {
         sourceKey = normalized.key
         sourceSize = normalized.size
-        sniffed = 'mp3'
+        storedExtension = 'mp3'
       }
     }
   }
   const name = accompanimentDisplayName(
     singer?.name ?? '',
     songValue || singer?.song || '',
-    sniffed || accompanimentExtension(file.key)
+    storedExtension
   )
   if (songValue && songValue !== entrySong) {
     assertSongNotRepeated(client, round.eventId, entry?.singerId ?? '', songValue, round.id)
@@ -7607,7 +7683,6 @@ export async function commitAccompanimentKey(
   if (incoming && entry) {
     client.db.update(competitionSingers).set({ song: incoming }).where(eq(competitionSingers.id, entry.singerId)).run()
   }
-  const config = cosConfig()
   return { name, url: config ? presignCosGet(config, sourceKey) : `cos:${sourceKey}`, size: sourceSize }
 }
 

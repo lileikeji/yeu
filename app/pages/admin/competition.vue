@@ -2177,7 +2177,7 @@ onBeforeUnmount(stopLiveRefresh)
                           <input
                             type="file"
                             class="hidden"
-                            accept="video/mp4,.mp4,application/zip,.zip"
+                            accept="video/*,.mp4,.mov,.m4v,.mkv,.avi,.webm,.wmv,.flv,.3gp,.mpg,.mpeg,.ts,.m2ts,.ogv,.rmvb,.zip,application/zip"
                             :disabled="finalVideoBusyId === entry.id || activeRound?.status === 'closed'"
                             @change="onPickFinalVideo(entry, $event)"
                           >

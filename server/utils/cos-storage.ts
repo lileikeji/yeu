@@ -213,11 +213,7 @@ export async function listCosMultipartParts(
   const response = await fetch(url)
   const text = await response.text()
   if (!response.ok) {
-    throw createError({
-      statusCode: 502,
-      statusMessage: 'Storage multipart list failed',
-      data: { code: 'STORAGE_UPLOAD_FAILED', message: `对象存储查询分片失败（${response.status}）：${text.slice(0, 200)}` }
-    })
+    throwMultipartStorageError(text, response.status, '查询分片')
   }
   const parts: CosMultipartPart[] = []
   for (const block of text.match(/<Part>[\s\S]*?<\/Part>/g) ?? []) {
@@ -242,13 +238,31 @@ export async function completeCosMultipart(
     .join('')}</CompleteMultipartUpload>`
   const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/xml' }, body })
   if (!response.ok) {
-    const text = await response.text()
+    throwMultipartStorageError(await response.text(), response.status, '合并分片')
+  }
+}
+
+/**
+ * 分片会话在存储端不存在（NoSuchUpload）是选手侧最常见的一种「假故障」：
+ * 分片会话过期、或者上一次上传已经被取消/合并过，本地还留着旧的 uploadId。
+ * 这种要给出可以让前端自愈的错误码，而不是把 COS 的 XML 原样丢给选手看。
+ */
+function throwMultipartStorageError(body: string, status: number, action: string): never {
+  if (body.includes('NoSuchUpload')) {
     throw createError({
-      statusCode: 502,
-      statusMessage: 'Storage multipart complete failed',
-      data: { code: 'STORAGE_UPLOAD_FAILED', message: `对象存储合并分片失败（${response.status}）：${text.slice(0, 200)}` }
+      statusCode: 409,
+      statusMessage: 'Upload session lost',
+      data: {
+        code: 'UPLOAD_SESSION_LOST',
+        message: '这次上传的会话在对象存储那边已经失效，正在重新开始一次上传'
+      }
     })
   }
+  throw createError({
+    statusCode: 502,
+    statusMessage: `Storage multipart ${action} failed`,
+    data: { code: 'STORAGE_UPLOAD_FAILED', message: `对象存储${action}失败（${status}），稍后重试一次` }
+  })
 }
 
 /** 取消分片上传（选手放弃或换文件时调用），失败不影响主流程。 */

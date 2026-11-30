@@ -109,16 +109,19 @@ export default defineEventHandler(async (event) => {
       const name = input.filename?.trim() || input.key.split('/').at(-1) || (videoRound ? '决赛背景视频.mp4' : '伴奏.mp3')
       const expectedMime = mimeFor(name)
       const contentType = head.contentType
-      const typeOk = !expectedMime
-        || contentType === expectedMime
-        || contentType === 'application/octet-stream'
-        || (expectedMime === 'audio/mp4' && contentType === 'video/mp4')
+      // 决赛背景收任意视频容器，统一由服务端转成 H.264 MP4；音频仍按扩展名对齐 MIME。
+      const typeOk = videoRound
+        ? !contentType || contentType.startsWith('video/') || contentType === 'application/octet-stream'
+        : !expectedMime
+          || contentType === expectedMime
+          || contentType === 'application/octet-stream'
+          || (expectedMime === 'audio/mp4' && contentType === 'video/mp4')
       if (!typeOk) {
         throw createError({
           statusCode: 422,
           statusMessage: 'Unsupported type',
           data: videoRound
-            ? { code: 'UNSUPPORTED_VIDEO', message: '决赛背景只收 MP4 视频' }
+            ? { code: 'UNSUPPORTED_VIDEO', message: '背景收视频文件（MP4 / MOV / MKV / AVI / WEBM 等都能传）' }
             : { code: 'UNSUPPORTED_AUDIO', message: '只收 mp3 / m4a / wav / aac / ogg / flac 这些音频格式' }
         })
       }

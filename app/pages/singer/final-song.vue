@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { CompetitionFinalSongsState } from '~~/shared/types'
+import { isFinalSongMediaFileName } from '~~/shared/video-formats'
 
 definePageMeta({ layout: false })
 
@@ -102,7 +103,7 @@ function pickMedia(slot: 1 | 2): void {
   input?.click()
 }
 
-/** 第二首也可以交压缩包：走「文件」入口，能选到 MP4 或 ZIP。 */
+/** 第二首也可以交压缩包：走「文件」入口，能选到任意视频或 ZIP。 */
 function pickSecondFile(): void {
   if (!canUpload()) return
   secondFileInput.value?.click()
@@ -117,8 +118,7 @@ interface MediaSession {
 }
 
 const RESUME_PREFIX = 'yeu-final-media-upload-v1'
-const SECOND_EXTENSIONS = ['mp4', 'zip'] as const
-const SECOND_HINT = '第二首只收 MP4 视频或 ZIP 压缩包'
+const SECOND_HINT = '第二首收任意视频（MP4 / MOV / MKV / AVI / WEBM 等）或 ZIP 压缩包，服务端会自动转成 MP4'
 
 let progressBase = 0
 const inflight = new Map<number, number>()
@@ -254,11 +254,21 @@ async function runWithConcurrency<T>(items: T[], limit: number, worker: (item: T
  * 分片上传 + 断点续传：先问后端这个会话已经收下哪些分片（断线/切后台回来都靠它），
  * 只补缺的片，全部到位后由后端合并、校验、写库。
  */
-async function runUpload(slot: 1 | 2, file: File, resume: ResumeRecord | null): Promise<void> {
+async function runUpload(slot: 1 | 2, file: File, resume: ResumeRecord | null, retried = false): Promise<void> {
   const total = file.size
-  const session = resume
-    ? await mediaMultipart<MediaSession>({ action: 'status', slot, key: resume.key, uploadId: resume.uploadId })
-    : await mediaMultipart<MediaSession>({ action: 'init', slot, filename: file.name, size: total })
+  let session: MediaSession
+  if (resume) {
+    try {
+      session = await mediaMultipart<MediaSession>({ action: 'status', slot, key: resume.key, uploadId: resume.uploadId })
+    } catch (error) {
+      if (retried || codeOf(error) !== 'UPLOAD_SESSION_LOST') throw error
+      clearResume(slot)
+      uploadDetail.value = '上次的上传会话在存储端已经过期，正在从头开始…'
+      return runUpload(slot, file, null, true)
+    }
+  } else {
+    session = await mediaMultipart<MediaSession>({ action: 'init', slot, filename: file.name, size: total })
+  }
   const partSize = session.partSize
   const totalParts = Math.ceil(total / partSize)
   const uploaded = new Map(session.uploaded.map(part => [part.partNumber, part.size]))
@@ -300,14 +310,22 @@ async function runUpload(slot: 1 | 2, file: File, resume: ResumeRecord | null): 
     })
   }
   videoPercent.value = 99
-  uploadDetail.value = '分片都传完了，正在合并校验…'
-  const data = await mediaMultipart<CompetitionFinalSongsState>({
-    action: 'complete',
-    slot,
-    key: session.key,
-    uploadId: session.uploadId,
-    size: total
-  })
+  uploadDetail.value = '分片都传完了，服务端正在合并并转成 MP4（大视频要一两分钟，先别关页面）…'
+  let data: CompetitionFinalSongsState
+  try {
+    data = await mediaMultipart<CompetitionFinalSongsState>({
+      action: 'complete',
+      slot,
+      key: session.key,
+      uploadId: session.uploadId,
+      size: total
+    })
+  } catch (error) {
+    if (retried || codeOf(error) !== 'UPLOAD_SESSION_LOST') throw error
+    clearResume(slot)
+    uploadDetail.value = '合并时会话已经失效，正在从头重传一次…'
+    return runUpload(slot, file, null, true)
+  }
   clearResume(slot)
   fillFrom(data)
 }
@@ -328,8 +346,12 @@ async function uploadMedia(slot: 1 | 2, event: Event): Promise<void> {
       return
     }
   } else {
-    if (!(SECOND_EXTENSIONS as readonly string[]).includes(extension)) {
-      toast.add({ title: SECOND_HINT, color: 'warning' })
+    if (!isFinalSongMediaFileName(file.name)) {
+      toast.add({
+        title: SECOND_HINT,
+        description: file.name ? `选中的是 .${extension || '未知'} 文件` : undefined,
+        color: 'warning'
+      })
       return
     }
     if (file.size > 1024 * 1024 * 1024) {
@@ -635,7 +657,7 @@ onBeforeUnmount(() => {
             第一首伴奏 / 第二首背景视频
           </h2>
           <p class="mt-1 text-xs text-[var(--muted-ink)]">
-            音频 mp3 / m4a / wav，视频 MP4 或 ZIP；400MB / 1GB 以内
+            音频 mp3 / m4a / wav，视频任意格式（自动转 MP4）或 ZIP；400MB / 1GB 以内
           </p>
 
           <div
@@ -738,7 +760,7 @@ onBeforeUnmount(() => {
                 <button
                   v-if="state.editable"
                   type="button"
-                  :disabled="videoBusy !== null || state.revision < 1"
+                  :disabled="videoBusy !== null || state.revision < 1 || !state.secondSong"
                   class="rounded-lg border border-[var(--color-green-600)] px-3 py-2 text-xs font-medium text-[var(--color-green-700)] disabled:cursor-not-allowed disabled:opacity-50"
                   @click="pickMedia(2)"
                 >
@@ -747,11 +769,11 @@ onBeforeUnmount(() => {
                 <button
                   v-if="state.editable"
                   type="button"
-                  :disabled="videoBusy !== null || state.revision < 1"
+                  :disabled="videoBusy !== null || state.revision < 1 || !state.secondSong"
                   class="rounded-lg border border-[var(--line)] px-3 py-2 text-xs font-medium text-[var(--muted-ink)] disabled:cursor-not-allowed disabled:opacity-50"
                   @click="pickSecondFile"
                 >
-                  选文件（MP4/ZIP）
+                  选文件（视频/ZIP）
                 </button>
               </div>
             </div>
@@ -820,14 +842,14 @@ onBeforeUnmount(() => {
             <input
               ref="secondVideoInput"
               type="file"
-              accept="video/*,.mp4"
+              accept="video/*,.mp4,.mov,.m4v,.mkv,.avi,.webm,.wmv,.flv,.3gp,.mpg,.mpeg,.ts,.m2ts,.ogv,.rmvb"
               class="hidden"
               @change="uploadMedia(2, $event)"
             >
             <input
               ref="secondFileInput"
               type="file"
-              accept=".mp4,.zip,video/mp4,application/zip,application/x-zip-compressed"
+              accept="video/*,.mp4,.mov,.m4v,.mkv,.avi,.webm,.wmv,.flv,.3gp,.mpg,.mpeg,.ts,.m2ts,.ogv,.rmvb,.zip,application/zip,application/x-zip-compressed"
               class="hidden"
               @change="uploadMedia(2, $event)"
             >

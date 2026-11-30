@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { entrySongOf, findMusicAssociationContent, resolveAccompanimentTarget, submitSongByThreeFactors } from '../../../../modules/competition/service'
 import { useAppDatabase } from '../../../../utils/database'
 import { cosConfig, newAccompanimentKey, presignCosPut } from '../../../../utils/cos-storage'
+import { VIDEO_FILE_EXTENSIONS, VIDEO_MIME_BY_EXTENSION } from '../../../../../shared/video-formats'
 import { assertTrustedOrigin } from '../../../../utils/security'
 import { parseBody } from '../../../../utils/validation'
 
@@ -15,7 +16,7 @@ const schema = z.object({
 }).strict()
 
 const AUDIO_EXTENSIONS = ['mp3', 'm4a', 'wav', 'aac', 'ogg', 'flac'] as const
-const VIDEO_EXTENSIONS = ['mp4'] as const
+const VIDEO_EXTENSIONS: readonly string[] = VIDEO_FILE_EXTENSIONS
 
 /** 选手直传伴奏：服务端只发一个 15 分钟有效的 PUT 地址，字节不经过我们。 */
 export default defineEventHandler(async (event) => {
@@ -45,17 +46,17 @@ export default defineEventHandler(async (event) => {
       statusCode: 422,
       statusMessage: 'Unsupported upload type',
       data: videoRound
-        ? { code: 'FINAL_VIDEO_REQUIRED', message: '决赛只收 MP4 视频背景' }
+        ? { code: 'FINAL_VIDEO_REQUIRED', message: '决赛背景收视频文件（MP4 / MOV / MKV / AVI / WEBM 等都能传）' }
         : { code: 'UNSUPPORTED_AUDIO', message: '只收 mp3 / m4a / wav / aac / ogg / flac 这些音频格式' }
     })
   }
-  const extension = rawExtension as typeof AUDIO_EXTENSIONS[number] | typeof VIDEO_EXTENSIONS[number]
+  const extension = rawExtension
   const key = newAccompanimentKey(config, extension)
   // 以扩展名定 mime（前端也按同一规则算），保证签名里的 content-type 和浏览器 PUT 的一致
   const MIME_BY_EXTENSION: Record<string, string> = {
+    ...VIDEO_MIME_BY_EXTENSION,
     mp3: 'audio/mpeg',
     m4a: 'audio/mp4',
-    mp4: 'video/mp4',
     wav: 'audio/wav',
     aac: 'audio/aac',
     ogg: 'audio/ogg',
