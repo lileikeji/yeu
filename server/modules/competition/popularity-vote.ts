@@ -37,6 +37,7 @@ import { verifyPopularityVotePow } from '../../../shared/utils/popularity-pow'
 import { getClientIpAddress } from '../../utils/client-ip'
 import { assertRateLimit } from '../../utils/rate-limit'
 import { getSecurityConfig, assertTrustedOrigin } from '../../utils/security'
+import { verifyCaptcha } from '../../utils/captcha'
 import { parseBody } from '../../utils/validation'
 
 export interface PopularityVoteOptions {
@@ -243,6 +244,18 @@ export async function handlePopularityVote(
   const minDwellMs = isGuestFirstVote && isHybridMode ? HYBRID_FIRST_VOTE_MIN_DWELL_MS : POPULARITY_MIN_DWELL_MS
   if (dwellMs < minDwellMs) {
     rejectScript('TOO_FAST_SUBMIT', '操作过快，请确认选手后重新点击投票', dwellMs)
+  }
+
+  // 免关注通道的设备与环境全由客户端自称，脚本每票换一身新皮，服务端看到的
+  // 「新设备 + 新指纹 + 同出口」与下课现场的人群完全同构，任何阈值都只会误伤学生。
+  // 唯一能把批量脚本的成本抬起来的是外部成本：每票过一次人机校验。
+  // 环境变量 NUXT_POPULARITY_CAPTCHA=off 可整体停用（灰度/应急回滚用）。
+  if (isGuestFirstVote && process.env.NUXT_POPULARITY_CAPTCHA !== 'off') {
+    const captchaOk = Boolean(input.captchaId && input.captchaCode)
+      && verifyCaptcha(input.captchaId!, input.captchaCode!)
+    if (!captchaOk) {
+      rejectScript('CAPTCHA_REQUIRED', '请刷新页面后完成图形验证码再投票', dwellMs)
+    }
   }
 
   // 「打开页面」与「投出这一票」是两条独立漏斗：这里只做同源 IP 的弱比对。

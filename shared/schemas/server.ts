@@ -1691,6 +1691,9 @@ export const competitionPopularityVoteSchema = z.object({
   pageTicket: z.string().trim().min(20).max(2000).optional(),
   /** 无 vt 免关注投票时的无感 PoW 凭证。 */
   pow: z.string().trim().min(1).max(32).optional(),
+  /** 出口出现异常设备密度时强制的人机校验答案；captchaId 由 /api/auth/captcha 签发。 */
+  captchaId: z.string().trim().min(8).max(80).optional(),
+  captchaCode: z.string().trim().min(4).max(8).optional(),
   env: competitionPopularityVoteEnvSchema.optional()
 }).strict()
 

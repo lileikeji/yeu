@@ -81,6 +81,8 @@ export interface PopularityInspectionDigest {
     cookiePresent: boolean
     ua: string
     device: string
+    /** 设备哈希原值：只有它能在内部判「是不是同一台设备」，device 短标签会因截断撞车。 */
+    deviceKey: string | null
     ip: string | null
     env: string | null
     fp: string | null
@@ -140,6 +142,15 @@ export const POPULARITY_EGRESS_DRIFT_MIN_SINGER_SHARE = 0.8
 export const POPULARITY_BATCH_MODE_MIN_LOGS = 8
 /** 批级模式的间隔变异系数上限：慢速脚本 40–60 秒一票时 CV 通常在 0.2 以内。 */
 export const POPULARITY_BATCH_MODE_MAX_CV = 0.25
+/**
+ * 批级模式还必须落在「不像人」的停留时间上。下课集中扫码时，同一出口（校园网 NAT）
+ * 十几个学生各用各的手机投同一个人，设备与指纹同样是全不相同的，间隔也可能很规整
+ * ——2026-11-29 校园网仿真里 20 票 / 28 秒间隔的 CV 只有 0.20，单靠「换皮 + 等距」
+ * 会把真实学生整批作废。真人在投票页要停留十几二十秒，脚本只有 3–6 秒。
+ */
+export const POPULARITY_BATCH_MODE_MAX_MEDIAN_DWELL_MS = 7_000
+/** 批内任何一条的停留超过这个值，就不再按机器批处理：真人里总有人慢慢挑歌。 */
+export const POPULARITY_BATCH_MODE_MAX_DWELL_MS = 12_000
 /** 孤立票豁免的最低批容量：批内只有一两条时「无邻居」是必然结论，不是清白证据。 */
 export const POPULARITY_SOLO_MIN_BATCH_LOGS = 3
 
@@ -149,7 +160,7 @@ export const POPULARITY_INSPECTOR_PROMPT = `你是仰恩大学歌手大赛人气
 2. rollingMemory：之前各个巡检批次留下的跨批次记忆（历史 ip/env/qr 聚集特征与异常倾向）；
 3. logs：本次待检的投票/改票/拦截日志（每条带 seq 序号、时间、动作、当前 status[valid/quarantined/voided/blocked]、wechatVerified、adminProtected、停留 dwellMs、cookiePresent、ua、来源 IP 明文、脱敏短标签 device/env/fp/qr、规则分与命中原因）；
 4. egress：按 IP 聚合的出口画像 —— logs/distinctFps 是本批条数与指纹数；windowLogs/windowDistinctFps/windowIntervalCv/windowTopSingerShare 是该出口近两小时的累计条数、累计指纹数、相邻两票间隔的变异系数、投给单一选手的最大占比；driftSuspected=true 表示系统已判定这是「同一出口换着指纹慢速注水」。
-5. batchDrift：本批内部的同出口同选手模式 —— 某出口在本批里对同一选手连投至少 8 条、相邻间隔变异系数不超过 0.25、且设备与指纹全部互不相同，系统就会把它列出来。这是「每票换一身新皮」的硬签名。
+5. batchDrift：本批内部的同出口同选手模式 —— 某出口在本批里对同一选手连投至少 8 条、相邻间隔变异系数不超过 0.25、设备与指纹全部互不相同，且每条停留都不超过 12 秒（中位数不超过 7 秒），系统才会把它列出来。这是「每票换一身新皮、还懒得在页面上停留」的硬签名。校园网下课集中扫码同样满足「同出口 + 同选手 + 设备全不同」，唯一挡下来的是停留时间——所以 batchDrift 为空不代表这批干净，只是还不足以硬判。
 
 你的职责（系统已开启自动执法，你的 flaggedSeqs 与 releaseSeqs 会直接执行数据库作废与放行）：
 - 结合 rollingMemory 与本批 logs 判断是否存在刷票（同 IP/同 env_xxx 切设备、等距节拍、缺少 Fetch 元数据、dwellMs 极短且无 cookie、同码段集中灌票、跨批次慢速注水）。
@@ -468,6 +479,7 @@ export function preparePopularityInspection(
         cookiePresent: Number(row.cookiePresent) === 1,
         ua: row.uaSummary,
         device: shortLabel('dev', row.deviceHash) ?? 'dev_none',
+        deviceKey: row.deviceHash ? String(row.deviceHash) : null,
         ip: row.ip?.trim() ? row.ip.trim() : shortLabel('ip', row.ipHash),
         env: shortLabel('env', row.envHash),
         fp,
@@ -659,11 +671,23 @@ export function preparePopularityInspection(
       const intervalCv = computeIntervalCv(items.map(item => item.atMs))
       const devices = new Set(items.map(item => rawDeviceBySeq.get(item.seq) ?? ''))
       const fps = new Set(items.map(item => rawFpBySeq.get(item.seq)).filter((fp): fp is string => Boolean(fp)))
+      const dwells = items
+        .map(item => item.dwellMs)
+        .filter((value): value is number => typeof value === 'number' && value >= 0)
+        .sort((a, b) => a - b)
+      const medianDwell = dwells.length > 0 ? dwells[Math.floor(dwells.length / 2)]! : null
+      const slowestDwell = dwells.length > 0 ? dwells[dwells.length - 1]! : null
       const suspected = items.length >= POPULARITY_BATCH_MODE_MIN_LOGS
         && intervalCv != null
         && intervalCv <= POPULARITY_BATCH_MODE_MAX_CV
         && devices.size === items.length
         && fps.size === items.length
+        // 停留时间是「人 vs 脚本」最稳的分界：缺失或偏慢就退回模型判断，不做硬执法。
+        && dwells.length >= Math.ceil(items.length * 0.6)
+        && medianDwell != null
+        && medianDwell <= POPULARITY_BATCH_MODE_MAX_MEDIAN_DWELL_MS
+        && slowestDwell != null
+        && slowestDwell <= POPULARITY_BATCH_MODE_MAX_DWELL_MS
       return {
         ip,
         singer,
@@ -708,7 +732,8 @@ export function isPopularitySoloVoteSafe(
 ): boolean {
   if (log.status === 'quarantined') return false
   if (log.score >= POPULARITY_SOLO_VOID_SCORE_FLOOR) return false
-  if (log.ipBurst >= POPULARITY_IP_BURST_MIN_LOGS) return false
+  // 「同一出口 60 秒内出现两票以上」在校园网几乎必然成立（整栋宿舍一个 NAT，下课十分钟
+  // 涌进几十票），单凭它不能否定孤立票：出口维度的硬判据交给下面的跨批出口漂移。
 
   // 出口全域漂移：单票自己看起来很干净（全新设备/环境/指纹），但同一个出口近两小时
   // 是以等距节奏、每票换指纹地灌同一个人，这属于跨批证据，不能再按「孤立票」放行。
@@ -720,20 +745,26 @@ export function isPopularitySoloVoteSafe(
   if (batchLogs.length < POPULARITY_SOLO_MIN_BATCH_LOGS) return true
 
   // 代理池刷票每个出口只出现一次，ipBurst 恒为 1；真正露馅的是「同一选手在几十秒内被灌了好几票」。
+  // 但下课集中扫码时，十几个学生 60 秒内投同一个人是常态，区别同样在停留时间：
+  // 真人要在投票页挑人、确认、看结果，脚本 3–6 秒就走。停留偏慢时不在这里定罪。
   const sameSingerBurst = batchLogs.filter(item => item.singer === log.singer
-    && Math.abs(item.atMs - log.atMs) <= POPULARITY_IP_BURST_WINDOW_MS).length
-  if (sameSingerBurst >= POPULARITY_SINGER_BURST_MIN_LOGS) return false
-
-  const countLabel = (pick: (item: PopularityInspectionDigest['logs'][number]) => string | null): number => {
-    const value = pick(log)
-    if (!value) return 0
-    return batchLogs.filter(item => pick(item) === value).length
+    && Math.abs(item.atMs - log.atMs) <= POPULARITY_IP_BURST_WINDOW_MS)
+  if (sameSingerBurst.length >= POPULARITY_SINGER_BURST_MIN_LOGS) {
+    const burstDwells = sameSingerBurst
+      .map(item => item.dwellMs)
+      .filter((value): value is number => typeof value === 'number' && value >= 0)
+      .sort((a, b) => a - b)
+    const burstMedian = burstDwells.length > 0 ? burstDwells[Math.floor(burstDwells.length / 2)]! : null
+    if (burstMedian == null || burstMedian <= POPULARITY_BATCH_MODE_MAX_MEDIAN_DWELL_MS) return false
   }
-  const machineEvidence = countLabel(item => item.device) > 1
-    || countLabel(item => item.env) > 1
-    || countLabel(item => item.fp) > 1
-    || countLabel(item => item.qr) > 1
-  return !machineEvidence
+
+  // 机器证据只认一种：同一台设备（device 哈希相同）在短时间内换了环境或指纹。
+  // 「同一台设备投了两票」是真人改票再投；「同一个二维码被几十个人扫」是现场海报，
+  // 校园网里这两件事每分钟都在发生，都不算机器证据。
+  // 注意必须比原始哈希：device 短标签在长前缀下会截断撞车（dev_campus1 / dev_campus2 → dev_campus）。
+  const deviceKey = log.deviceKey ?? log.device
+  const sameDevice = batchLogs.filter(item => (item.deviceKey ?? item.device) === deviceKey)
+  return !sameDevice.some(item => item.env !== log.env || item.fp !== log.fp)
 }
 
 export function savePopularityInspectionResult(

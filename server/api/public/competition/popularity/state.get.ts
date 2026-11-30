@@ -94,7 +94,9 @@ export default defineEventHandler((event) => {
       identity.deviceHash,
       state.revision
     )
-    return { ...state, deviceToken: identity.token, pageTicket }
+    // 免关注通道的投票要过人机校验：前端据此先拉一张图形验证码再点投票。
+    const captchaRequired = process.env.NUXT_POPULARITY_CAPTCHA !== 'off'
+    return { ...state, deviceToken: identity.token, pageTicket, ...(captchaRequired ? { captchaRequired } : {}) }
   }
 
   const payload = query.t ? verifyPopularityToken(security.secret, query.t) : null

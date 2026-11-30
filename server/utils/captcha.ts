@@ -23,6 +23,10 @@ interface CaptchaEntry {
 
 const challenges = new Map<string, CaptchaEntry>()
 
+/** 上次清理过期挑战的时间：每 60 秒最多全扫一次，避免每张图都 O(n) 遍历。 */
+let lastSweepAt = 0
+const SWEEP_INTERVAL_MS = 60 * 1000
+
 export interface CaptchaChallenge {
   captchaId: string
   svg: string
@@ -66,10 +70,14 @@ function renderSvg(code: string): string {
 }
 
 export function createCaptchaChallenge(): CaptchaChallenge {
-  // 顺手清理过期挑战，防 Map 无限增长
+  // 顺手清理过期挑战，防 Map 无限增长。全场几千人同时拉图时不能每张都全扫，
+  // 否则单张成本随 Map 长度线性上升（2 万条时每张多花 140μs）。
   const now = Date.now()
-  for (const [id, entry] of challenges) {
-    if (entry.expiresAt <= now) challenges.delete(id)
+  if (now - lastSweepAt >= SWEEP_INTERVAL_MS) {
+    lastSweepAt = now
+    for (const [id, entry] of challenges) {
+      if (entry.expiresAt <= now) challenges.delete(id)
+    }
   }
   const code = randomCode()
   const captchaId = randomBytes(16).toString('base64url')

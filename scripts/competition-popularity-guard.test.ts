@@ -56,6 +56,7 @@ import {
   verifyPopularityWechatTicket
 } from '../server/utils/competition-popularity'
 import { hashOpaqueToken } from '../server/utils/security'
+import { createCaptchaChallenge } from '../server/utils/captcha'
 import type { PopularityInspectionDigest } from '../server/modules/competition/popularity-inspector'
 import type { H3Event } from 'h3'
 import { createApp, createError, createRouter, eventHandler, getHeader, getMethod, getRequestURL, readRawBody, setHeader, toWebHandler } from 'h3'
@@ -852,8 +853,35 @@ test('混合模式第一票防刷与单人多票免误伤：无PoW/短停留/缺
     const fastBody = await fastRes.json() as { data?: { blockCode?: string } }
     assert.equal(fastBody.data?.blockCode, 'TOO_FAST_SUBMIT')
 
-    // 带匹配 Cookie、停留 >= 1200ms 且带正确 PoW -> 200 投票成功
+    // 带匹配 Cookie、停留 >= 1200ms 且带正确 PoW，但没有图形验证码 -> 403 CAPTCHA_REQUIRED
     const validPow = solvePopularityVotePow(oldTicket, singerB.id)
+    const noCaptchaRes = await webHandler(new Request('https://yx.huiliyill.cn/api/public/competition/popularity/vote', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'origin': 'https://yx.huiliyill.cn',
+        'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) MicroMessenger/8.0.47',
+        'cookie': `yeu_popularity_device=${deviceId}`,
+        'sec-fetch-mode': 'cors',
+        'sec-fetch-dest': 'empty'
+      },
+      body: JSON.stringify({
+        singerId: singerB.id,
+        revision: 0,
+        pageTicket: oldTicket,
+        pow: validPow
+      })
+    }))
+    assert.equal(noCaptchaRes.status, 403)
+    const noCaptchaBody = await noCaptchaRes.json() as { data?: { blockCode?: string } }
+    assert.equal(noCaptchaBody.data?.blockCode, 'CAPTCHA_REQUIRED')
+
+    // 补上正确的图形验证码后放行（SVG 里的字符即答案，测试直接解析）
+    const challenge = createCaptchaChallenge()
+    const captchaCode = [...challenge.svg.matchAll(/<text[^>]*>([A-Z0-9])<\/text>/g)]
+      .map(match => match[1])
+      .join('')
+    assert.equal(captchaCode.length, 5)
     const okRes = await webHandler(new Request('https://yx.huiliyill.cn/api/public/competition/popularity/vote', {
       method: 'POST',
       headers: {
@@ -869,6 +897,8 @@ test('混合模式第一票防刷与单人多票免误伤：无PoW/短停留/缺
         revision: 0,
         pageTicket: oldTicket,
         pow: validPow,
+        captchaId: challenge.captchaId,
+        captchaCode,
         env: { tz: 'Asia/Shanghai', lang: 'zh-CN', screen: '390x840', touch: 5, cores: 6, dpr: 300, wd: false, fp: 'E2E-Browser-FP-ABC123' }
       })
     }))
@@ -1114,7 +1144,8 @@ test('巡检水位：脚本停止后不足一批的尾巴必须由补扫作废�
   }
 
   const config = { baseUrl: 'http://127.0.0.1:18080', apiKey: 'k', model: 'm', timeoutMs: 10_000 }
-  const mock = tailSweepFetch([[1, 2, 3], [21, 22, 23]])
+  // 模型一律不标：这条用例只测分批水位与补扫，执法语义由孤立票/批级模式各自的用例覆盖。
+  const mock = tailSweepFetch([[], []])
   // 拉票团节奏忽长忽短：不为命中的是「批级模式执法」，这条用例只测分批水位与补扫。
   const restampLog = client.sqlite.prepare(
     'UPDATE competition_popularity_vote_logs SET created_at = ? WHERE event_id = ? AND seq = ?'
@@ -1149,14 +1180,14 @@ test('巡检水位：脚本停止后不足一批的尾巴必须由补扫作废�
   assert.equal(backlog.latestSeq, 27)
   assert.equal(backlog.lastToSeq, 20)
   assert.equal(backlog.pendingCount, 7, '第一批之后 seq 21-27 仍是无人巡检的尾巴')
-  assert.equal(getPopularityAdminState(client, event.id).voidedVotes, 3, '第一批只作废了它覆盖到的 seq 1-3')
+  assert.equal(getPopularityAdminState(client, event.id).voidedVotes, 0, '模型没标，第一批不该扣票')
 
   const swept = await sweepPopularityInspectionBacklog(client, event.id, config, { fetchImpl: mock.fetchImpl })
   assert.equal(swept.batches, 1)
   assert.equal(swept.inspected, 7, '补扫必须把 21-27 全部纳入 digest')
-  assert.equal(swept.voided, 3, '补扫应作废它标记的 3 票')
+  assert.equal(swept.voided, 0, '模型没标，补扫只走巡检不扣票')
   assert.equal(readPopularityInspectionBacklog(client, event.id).pendingCount, 0, '补扫后水位必须追上最新 seq')
-  assert.equal(getPopularityAdminState(client, event.id).voidedVotes, 6)
+  assert.equal(getPopularityAdminState(client, event.id).voidedVotes, 0)
 
   // 无积压时不得白烧一次模型调用
   const idle = await sweepPopularityInspectionBacklog(client, event.id, config, { fetchImpl: mock.fetchImpl })
@@ -1325,9 +1356,16 @@ test('孤立票判据单测：同出口无邻居、同选手无簇才算孤立',
     '三票换三个出口三秒内投同一选手，属于代理池簇，不许豁免'
   )
   assert.equal(
-    isPopularitySoloVoteSafe(log(1, base, { ipBurst: 3 }), [log(1, base, { ipBurst: 3 })]),
-    false,
-    '同出口窗口内已有 3 条日志，属于爆发'
+    isPopularitySoloVoteSafe(
+      log(1, base, { dwellMs: 20_000 }),
+      [
+        log(1, base, { dwellMs: 20_000 }),
+        log(2, base + 20_000, { dwellMs: 20_000 }),
+        log(3, base + 40_000, { dwellMs: 20_000 })
+      ]
+    ),
+    true,
+    '同出口下三个人间隔二十秒投同一人、各自停留二十秒：校园网下课常态，必须豁免'
   )
   assert.equal(
     isPopularitySoloVoteSafe(log(1, base, { score: 88 }), [log(1, base, { score: 88 })]),
@@ -1628,7 +1666,58 @@ test('批级模式不误伤拉票团：同出口但票分散、间隔散乱时�
   const voided = client.sqlite.prepare(
     'SELECT COUNT(*) AS total FROM competition_popularity_ballots WHERE event_id = ? AND voided = 1'
   ).get(event.id) as { total: number }
-  assert.equal(voided.total, 1, '现场拉票团不能被批级模式连坐，只按模型标注扣 1 条')
+  // 同出口但每票各自独立设备、间隔散乱：既不批级连坐，模型单点标注也只能转人工复核。
+  assert.equal(voided.total, 0, '现场拉票团不能被批级模式连坐，孤立单点标注也不自动作废')
+
+  cleanup(client, dbPath)
+})
+
+test('校园网下课集中扫码：同出口 20 票间隔规整，但真人停留十几秒，不得触发批级作废', async () => {
+  const { client, path: dbPath } = tempDb()
+  runMigrations(client)
+  const { event, singers } = createEventWithSingers(client)
+  const singerA = singers[0]!
+  // 整栋宿舍一个 NAT 出口：20 个人各用各的手机，投完还回页面上看结果。
+  const egressHash = popularityIpHash('secret-campus-nat', '10.20.30.40')
+  const base = Date.now() - 40 * 60_000
+  const dwellPool = [8_600, 11_400, 7_900, 13_200, 9_700, 10_300, 16_800, 8_100, 12_600, 14_400]
+  const hex32 = () => randomUUID().replace(/-/g, '')
+
+  for (let i = 0; i < 20; i += 1) {
+    recordPopularityBallot(client, event.id, hex32(), singerA.id, 0, egressHash, {
+      uaSummary: 'Android/WeChat',
+      envHash: hex32(),
+      clientFp: hex32(),
+      dwellMs: dwellPool[i % dwellPool.length]!,
+      cookiePresent: true,
+      missingFetchMeta: false
+    })
+  }
+  const restamp = client.sqlite.prepare(
+    'UPDATE competition_popularity_vote_logs SET created_at = ? WHERE event_id = ? AND seq = ?'
+  )
+  let cursor = base
+  for (let i = 0; i < 20; i += 1) {
+    cursor += 28_000 + (i % 3) * 4_000
+    restamp.run(cursor, event.id, i + 1)
+  }
+
+  const config = { baseUrl: 'http://127.0.0.1:18080', apiKey: 'k', model: 'm', timeoutMs: 10_000 }
+  const mock = tailSweepFetch([[1]])
+  await runPopularityInspectionNow(
+    client,
+    event.id,
+    config,
+    { mode: 'auto-batch', fromSeq: 1, toSeq: 20 },
+    { fetchImpl: mock.fetchImpl }
+  )
+
+  const voided = client.sqlite.prepare(
+    'SELECT COUNT(*) AS total FROM competition_popularity_ballots WHERE event_id = ? AND voided = 1'
+  ).get(event.id) as { total: number }
+  // 批级模式不命中（停留时间挡住了），模型即便误标一条也会被孤立票护栏拦下：
+  // 同出口 20 票但每台设备各投各的、停留十几秒，没有任何机器证据。
+  assert.equal(voided.total, 0, '校园网下课集中投是真人常态：既不批级连坐，也不按模型误标扣票')
 
   cleanup(client, dbPath)
 })

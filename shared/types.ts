@@ -764,6 +764,12 @@ export interface CompetitionPopularityPublicState {
   deviceToken?: string
   /** 服务端签发的页面加载凭证，用于校验页面真实渲染与最短停留时长。 */
   pageTicket?: string
+  /**
+   * 当前出口的设备密度已超过阈值：投票必须附带人机校验答案。
+   * 免关注通道下设备与环境全由客户端自称，同一出口短时间内出现大量"全新设备"
+   * 与真实现场无法区分，只能靠一次人机校验把批量脚本的成本抬起来。
+   */
+  captchaRequired?: boolean
   authMode?: CompetitionPopularityAuthMode
   wechatVerified?: boolean
   requiresWechatTicket?: boolean

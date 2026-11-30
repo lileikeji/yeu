@@ -35,6 +35,13 @@ const wechatGuideRef = ref<HTMLElement | null>(null)
 const voteBursts = shallowRef<readonly VoteBurstItem[]>([])
 const justVotedId = ref('')
 const cowCheering = ref(false)
+/** 人机校验弹层：免关注通道的每一票都要过一次图形验证码。 */
+const captchaOpen = ref(false)
+const captchaSingerId = ref('')
+const captchaChallengeId = ref('')
+const captchaSvg = ref('')
+const captchaInput = ref('')
+const captchaBusy = ref(false)
 let justVotedTimer: ReturnType<typeof setTimeout> | null = null
 let cowCheerTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -313,7 +320,45 @@ function focusWechatGuide(): void {
   })
 }
 
-async function vote(singerId: string, anchorEl?: HTMLElement | null): Promise<void> {
+async function fetchCaptchaChallenge(): Promise<void> {
+  captchaInput.value = ''
+  try {
+    const payload = await plainFetch<{ captchaId: string, svg: string }>('/api/public/competition/popularity/captcha')
+    captchaChallengeId.value = payload.captchaId
+    captchaSvg.value = payload.svg
+  } catch (caught) {
+    captchaSvg.value = ''
+    toast.add({ title: messageOf(caught), color: 'error' })
+  }
+}
+
+async function openCaptchaFor(singerId: string): Promise<void> {
+  captchaSingerId.value = singerId
+  captchaOpen.value = true
+  await fetchCaptchaChallenge()
+}
+
+async function submitCaptcha(): Promise<void> {
+  const code = captchaInput.value.trim()
+  if (!code || !captchaChallengeId.value) {
+    toast.add({ title: '请输入图片里的字符', color: 'warning' })
+    return
+  }
+  captchaBusy.value = true
+  try {
+    const singerId = captchaSingerId.value
+    captchaOpen.value = false
+    await vote(singerId, null, { captchaId: captchaChallengeId.value, captchaCode: code })
+  } finally {
+    captchaBusy.value = false
+  }
+}
+
+async function vote(
+  singerId: string,
+  anchorEl?: HTMLElement | null,
+  captcha?: { captchaId: string, captchaCode: string }
+): Promise<void> {
   if (!state.value || savingId.value) return
   if (state.value.requiresWechatTicket) {
     toast.add({
@@ -353,6 +398,12 @@ async function vote(singerId: string, anchorEl?: HTMLElement | null): Promise<vo
     toast.add({ title: '你已投票，不能继续改票', color: 'warning' })
     return
   }
+  // 服务端已声明这一票需要人机校验：直接弹验证码，省掉一次注定被拒的请求，
+  // 也避免把正常观众的每一次投票都写成一条 CAPTCHA_REQUIRED 拦截流水。
+  if (state.value.captchaRequired && !captcha && !readWechatTicket()) {
+    await openCaptchaFor(singerId)
+    return
+  }
   const fallbackPoint = resolveElementCenterPoint(anchorEl)
   savingId.value = singerId
   try {
@@ -373,6 +424,7 @@ async function vote(singerId: string, anchorEl?: HTMLElement | null): Promise<vo
           ...(device ? { d: device } : {}),
           ...(pageTicket ? { pageTicket } : {}),
           ...(pow ? { pow } : {}),
+          ...(captcha ? { captchaId: captcha.captchaId, captchaCode: captcha.captchaCode } : {}),
           ...(env ? { env } : {})
         }
       }
@@ -403,6 +455,12 @@ async function vote(singerId: string, anchorEl?: HTMLElement | null): Promise<vo
     if (code === 'WECHAT_TICKET_REQUIRED' || code === 'POPULARITY_WECHAT_TICKET_INVALID') {
       persistWechatTicket(undefined)
       void load()
+    }
+    // 免关注通道要求每票过人机校验：这里不报错，直接弹验证码，验完自动重投这一票。
+    if (code === 'CAPTCHA_REQUIRED') {
+      savingId.value = ''
+      await openCaptchaFor(singerId)
+      return
     }
     toast.add({ title: messageOf(caught), color: 'error' })
     if (err.statusCode === 409 || err.data?.data?.blockCode === 'MISSING_OR_INVALID_PAGE_TICKET' || err.data?.data?.blockCode === 'INVALID_VOTE_PROOF') {
@@ -1211,6 +1269,65 @@ onBeforeUnmount(() => {
           </UButton>
         </div>
       </template>
+
+      <div
+        v-if="captchaOpen"
+        class="fixed inset-0 z-50 grid place-items-center bg-black/45 px-4"
+        @click.self="captchaOpen = false"
+      >
+        <div class="w-full max-w-sm rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-4 shadow-xl">
+          <p class="text-sm font-bold text-[var(--ink)]">
+            完成人机验证
+          </p>
+          <p class="mt-1 text-xs leading-relaxed text-[var(--muted-ink)]">
+            当前网络投票人数较多，输入图片里的 5 个字符即可继续投票。
+          </p>
+          <div class="mt-3 flex items-center gap-2">
+            <div
+              v-if="captchaSvg"
+              class="w-full overflow-hidden rounded-lg bg-white [&>svg]:h-auto [&>svg]:w-full"
+              v-html="captchaSvg"
+            />
+            <span
+              v-else
+              class="text-xs text-[var(--muted-ink)]"
+            >验证码加载中…</span>
+            <button
+              type="button"
+              class="text-xs font-semibold text-[var(--color-green-700)]"
+              @click="fetchCaptchaChallenge"
+            >
+              换一张
+            </button>
+          </div>
+          <input
+            v-model="captchaInput"
+            maxlength="8"
+            autocapitalize="characters"
+            autocomplete="off"
+            placeholder="输入图片字符（不区分大小写）"
+            class="mt-3 w-full rounded-xl border border-[var(--line)] bg-[var(--surface)] px-3 py-2 text-sm tracking-[0.2em] text-[var(--ink)] outline-none focus:border-[var(--color-green-600)]"
+            @keyup.enter="submitCaptcha"
+          >
+          <div class="mt-3 flex gap-2">
+            <button
+              type="button"
+              class="flex-1 rounded-xl border border-[var(--line)] px-3 py-2 text-sm font-semibold text-[var(--muted-ink)]"
+              @click="captchaOpen = false"
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              class="flex-1 rounded-xl bg-rose-600 px-3 py-2 text-sm font-bold text-white disabled:opacity-60"
+              :disabled="captchaBusy"
+              @click="submitCaptcha"
+            >
+              确定并投票
+            </button>
+          </div>
+        </div>
+      </div>
     </div>
 
     <ClientOnly>
