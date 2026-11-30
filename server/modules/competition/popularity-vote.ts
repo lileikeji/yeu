@@ -4,6 +4,7 @@ import { getHeader, setHeader } from 'h3'
 import { competitionPopularityVoteSchema, competitionPopularityWithdrawSchema } from '../../../shared/schemas/server'
 import { competitionPopularityBallots } from '../../database/schema'
 import { recordBlockedPopularityAttempt } from './popularity-guard'
+import { evaluatePopularityCaptchaNeed } from './popularity-captcha'
 import {
   inspectorConfigFromValues,
   maybeTriggerAutoPopularityInspection
@@ -247,15 +248,23 @@ export async function handlePopularityVote(
   }
 
   // 免关注通道的设备与环境全由客户端自称，脚本每票换一身新皮，服务端看到的
-  // 「新设备 + 新指纹 + 同出口」与下课现场的人群完全同构，任何阈值都只会误伤学生。
-  // 唯一能把批量脚本的成本抬起来的是外部成本：每票过一次人机校验。
-  // 开关在后台「人气奖设置」里；环境变量 NUXT_POPULARITY_CAPTCHA=off 是运维侧的
-  // 硬关闭（验证码本身故障时用，优先级高于后台设置）。
+  // 「新设备 + 新指纹 + 同出口」与下课现场的人群完全同构，所以不能按画像一刀切。
+  // 人机校验只在有历史证据时叫出来：该设备被判过、该出口近期出过作废票、
+  // 或同一设备反复换环境。正常观众三条全不命中，现场两千人不用挨个填验证码。
+  // 开关在后台「人气奖设置」里；NUXT_POPULARITY_CAPTCHA=off 是运维侧的硬关闭。
   if (isGuestFirstVote && settings.captchaEnabled && process.env.NUXT_POPULARITY_CAPTCHA !== 'off') {
-    const captchaOk = Boolean(input.captchaId && input.captchaCode)
-      && verifyCaptcha(input.captchaId!, input.captchaCode!)
-    if (!captchaOk) {
-      rejectScript('CAPTCHA_REQUIRED', '请刷新页面后完成图形验证码再投票', dwellMs)
+    const captchaNeed = evaluatePopularityCaptchaNeed(client, eventRow.id, {
+      deviceHash: voterHash,
+      ipHash,
+      singerId: input.singerId,
+      now
+    })
+    if (captchaNeed.required) {
+      const captchaOk = Boolean(input.captchaId && input.captchaCode)
+        && verifyCaptcha(input.captchaId!, input.captchaCode!)
+      if (!captchaOk) {
+        rejectScript('CAPTCHA_REQUIRED', '这一步需要人机校验，请完成图形验证码后再投票', dwellMs)
+      }
     }
   }
 

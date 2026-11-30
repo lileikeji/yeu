@@ -167,9 +167,27 @@ function readDeviceToken(): string {
   }
 }
 
+/** 设备令牌是 `base64url(eventId.deviceId).signature`，取中间的 deviceId 用来比对身份。 */
+function deviceIdOfToken(token: string): string {
+  const separator = token.lastIndexOf('.')
+  if (separator <= 0) return ''
+  try {
+    const decoded = atob(token.slice(0, separator).replace(/-/g, '+').replace(/_/g, '/'))
+    const dot = decoded.indexOf('.')
+    return dot < 0 ? '' : decoded.slice(dot + 1)
+  } catch {
+    return ''
+  }
+}
+
 function persistDeviceToken(value: string | undefined): void {
   if (!value) return
   try {
+    const existing = localStorage.getItem(DEVICE_STORAGE_KEY)
+    // 服务端偶尔认不出我们带的身份（cookie 被清、换浏览器、链接被别人转发打开），
+    // 直接覆盖会把用户原有身份洗掉，下一次回来就成了新设备，看不到自己投过的票。
+    // 只有 deviceId 相同（同一身份重新签名）时才允许覆盖。
+    if (existing && existing !== value && deviceIdOfToken(existing) !== deviceIdOfToken(value)) return
     localStorage.setItem(DEVICE_STORAGE_KEY, value)
   } catch {
     // 浏览器禁用 localStorage 时退回 HttpOnly cookie，不影响投票。

@@ -11,6 +11,7 @@ import {
 } from '../server/database/client'
 import { runMigrations } from '../server/database/migrate'
 import { competitionPopularityBallots, competitionPopularityVoteLogs, contents } from '../server/database/schema'
+import { evaluatePopularityCaptchaNeed, POPULARITY_CAPTCHA_IP_VOID_WINDOW_MS } from '../server/modules/competition/popularity-captcha'
 import {
   computePopularityGuardReport,
   moderatePopularityBallots,
@@ -56,7 +57,6 @@ import {
   verifyPopularityWechatTicket
 } from '../server/utils/competition-popularity'
 import { hashOpaqueToken } from '../server/utils/security'
-import { createCaptchaChallenge } from '../server/utils/captcha'
 import type { PopularityInspectionDigest } from '../server/modules/competition/popularity-inspector'
 import type { H3Event } from 'h3'
 import { createApp, createError, createRouter, eventHandler, getHeader, getMethod, getRequestURL, readRawBody, setHeader, toWebHandler } from 'h3'
@@ -853,35 +853,9 @@ test('混合模式第一票防刷与单人多票免误伤：无PoW/短停留/缺
     const fastBody = await fastRes.json() as { data?: { blockCode?: string } }
     assert.equal(fastBody.data?.blockCode, 'TOO_FAST_SUBMIT')
 
-    // 带匹配 Cookie、停留 >= 1200ms 且带正确 PoW，但没有图形验证码 -> 403 CAPTCHA_REQUIRED
+    // 带匹配 Cookie、停留 >= 1200ms 且带正确 PoW：干净设备没有任何历史证据，
+    // 自适应人机校验不打扰，直接放行。
     const validPow = solvePopularityVotePow(oldTicket, singerB.id)
-    const noCaptchaRes = await webHandler(new Request('https://yx.huiliyill.cn/api/public/competition/popularity/vote', {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        'origin': 'https://yx.huiliyill.cn',
-        'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) MicroMessenger/8.0.47',
-        'cookie': `yeu_popularity_device=${deviceId}`,
-        'sec-fetch-mode': 'cors',
-        'sec-fetch-dest': 'empty'
-      },
-      body: JSON.stringify({
-        singerId: singerB.id,
-        revision: 0,
-        pageTicket: oldTicket,
-        pow: validPow
-      })
-    }))
-    assert.equal(noCaptchaRes.status, 403)
-    const noCaptchaBody = await noCaptchaRes.json() as { data?: { blockCode?: string } }
-    assert.equal(noCaptchaBody.data?.blockCode, 'CAPTCHA_REQUIRED')
-
-    // 补上正确的图形验证码后放行（SVG 里的字符即答案，测试直接解析）
-    const challenge = createCaptchaChallenge()
-    const captchaCode = [...challenge.svg.matchAll(/<text[^>]*>([A-Z0-9])<\/text>/g)]
-      .map(match => match[1])
-      .join('')
-    assert.equal(captchaCode.length, 5)
     const okRes = await webHandler(new Request('https://yx.huiliyill.cn/api/public/competition/popularity/vote', {
       method: 'POST',
       headers: {
@@ -897,12 +871,10 @@ test('混合模式第一票防刷与单人多票免误伤：无PoW/短停留/缺
         revision: 0,
         pageTicket: oldTicket,
         pow: validPow,
-        captchaId: challenge.captchaId,
-        captchaCode,
         env: { tz: 'Asia/Shanghai', lang: 'zh-CN', screen: '390x840', touch: 5, cores: 6, dpr: 300, wd: false, fp: 'E2E-Browser-FP-ABC123' }
       })
     }))
-    assert.equal(okRes.status, 200)
+    assert.equal(okRes.status, 200, '干净设备的首票不应被要求填验证码')
     const okBody = await okRes.json() as { votesUsed: number, votesRemaining: number }
     assert.equal(okBody.votesUsed, 1)
     assert.equal(okBody.votesRemaining, 0)
@@ -915,8 +887,35 @@ test('混合模式第一票防刷与单人多票免误伤：无PoW/短停留/缺
     assert.equal(fpBallot.singerId, singerB.id)
     assert.equal(typeof fpBallot.envHash, 'string', '指纹不应改变实时 envHash 的写入')
 
-    // 后台开关：关闭「免关注投票需填图形验证码」后同样条件直接放行，重新打开后再次拦截。
-    const castGuestVote = (deviceId: string, ticket: string, pow: string, singerId: string) =>
+    // 该设备出现被判定的票之后，同设备的下一票才叫人机校验。
+    client.sqlite.prepare(
+      'UPDATE competition_popularity_ballots SET quarantined = 1, quarantined_reason = ? WHERE event_id = ? AND device_hash = ?'
+    ).run('测试：该设备已被判定', event.id, deviceHash)
+    const flaggedRevision = getPopularityPublicState(client, event.id, deviceHash).revision
+    const flaggedTicket = issuePopularityPageTicket(testSecret, event.id, deviceHash, flaggedRevision, Date.now() - 5000)
+    const flaggedRes = await webHandler(new Request('https://yx.huiliyill.cn/api/public/competition/popularity/vote', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'origin': 'https://yx.huiliyill.cn',
+        'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) MicroMessenger/8.0.47',
+        'cookie': `yeu_popularity_device=${deviceId}`,
+        'sec-fetch-mode': 'cors',
+        'sec-fetch-dest': 'empty'
+      },
+      body: JSON.stringify({
+        singerId: singerB.id,
+        revision: flaggedRevision,
+        pageTicket: flaggedTicket,
+        pow: solvePopularityVotePow(flaggedTicket, singerB.id)
+      })
+    }))
+    assert.equal(flaggedRes.status, 403, '被判定的设备再投票应要求人机校验')
+    const flaggedBody = await flaggedRes.json() as { data?: { blockCode?: string } }
+    assert.equal(flaggedBody.data?.blockCode, 'CAPTCHA_REQUIRED')
+
+    // 后台开关：关掉「可疑流量弹验证码」后，即便设备已被判定也直接放行。
+    const castGuestVote = (deviceId: string, ticket: string, pow: string, singerId: string, revision: number) =>
       webHandler(new Request('https://yx.huiliyill.cn/api/public/competition/popularity/vote', {
         method: 'POST',
         headers: {
@@ -927,7 +926,7 @@ test('混合模式第一票防刷与单人多票免误伤：无PoW/短停留/缺
           'sec-fetch-mode': 'cors',
           'sec-fetch-dest': 'empty'
         },
-        body: JSON.stringify({ singerId, revision: 0, pageTicket: ticket, pow })
+        body: JSON.stringify({ singerId, revision, pageTicket: ticket, pow })
       }))
 
     const adminSettings = () => getPopularityAdminState(client, event.id).settings
@@ -936,31 +935,30 @@ test('混合模式第一票防刷与单人多票免误伤：无PoW/短停留/缺
       assert.equal(adminSettings().captchaEnabled, captchaEnabled, '后台开关应能往返读写')
     }
 
-    const offDeviceId = 'b'.repeat(32)
-    const offDeviceHash = hashOpaqueToken(testSecret, 'competition-popularity-device', offDeviceId)
-    const offTicket = issuePopularityPageTicket(testSecret, event.id, offDeviceHash, 0, Date.now() - 5000)
     setCaptchaEnabled(false)
+    assert.equal(adminSettings().captchaEnabled, false)
     const offRes = await castGuestVote(
-      offDeviceId,
-      offTicket,
-      solvePopularityVotePow(offTicket, singers[2]!.id),
-      singers[2]!.id
+      deviceId,
+      flaggedTicket,
+      solvePopularityVotePow(flaggedTicket, singerB.id),
+      singerB.id,
+      flaggedRevision
     )
-    assert.equal(offRes.status, 200, '关闭验证码开关后免关注首票应直接放行')
+    assert.notEqual((await offRes.json() as { data?: { blockCode?: string } }).data?.blockCode, 'CAPTCHA_REQUIRED', '关闭开关后不应再出现 CAPTCHA_REQUIRED 拦截')
 
+    setCaptchaEnabled(true)
     const onDeviceId = 'c'.repeat(32)
     const onDeviceHash = hashOpaqueToken(testSecret, 'competition-popularity-device', onDeviceId)
     const onTicket = issuePopularityPageTicket(testSecret, event.id, onDeviceHash, 0, Date.now() - 5000)
-    setCaptchaEnabled(true)
-    const onRes = await castGuestVote(
+    assert.equal(adminSettings().captchaEnabled, true)
+    const cleanGuestRes = await castGuestVote(
       onDeviceId,
       onTicket,
       solvePopularityVotePow(onTicket, singers[0]!.id),
-      singers[0]!.id
+      singers[0]!.id,
+      0
     )
-    assert.equal(onRes.status, 403)
-    const onBody = await onRes.json() as { data?: { blockCode?: string } }
-    assert.equal(onBody.data?.blockCode, 'CAPTCHA_REQUIRED')
+    assert.equal(cleanGuestRes.status, 200, '开关打开时干净设备仍然不打扰，只有可疑设备才弹验证码')
 
     // 0104：HTTP 入口写入的拦截/投票流水都要带明文 IP（本测试没有 TCP peer，按实现回退为 unknown）
     const httpLogs = client.sqlite.prepare(
@@ -1854,6 +1852,123 @@ test('0104：投票与拦截流水都落明文 IP，后台投影与搜索都能�
 
   const searched = computePopularityGuardReport(client, event.id, { aiConfigured: false, q: plainIp })
   assert.equal(searched.logs.length, 2, '搜索框输入明文 IP 应命中两条日志')
+
+  cleanup(client, path)
+})
+
+test('自适应人机校验判据：干净设备不打扰，被判过/换过环境/出口出过事才要验证码', () => {
+  const { client, path } = tempDb()
+  runMigrations(client)
+  const { event, singers } = createEventWithSingers(client)
+  const [singerA] = singers as [typeof singers[number], typeof singers[number], typeof singers[number]]
+  const cleanIp = popularityIpHash('secret-captcha', '198.51.100.201')
+  const dirtyIp = popularityIpHash('secret-captcha', '198.51.100.202')
+  const now = Date.now()
+  // 让同一台设备可以留下两条不同环境的历史，才能验证「反复换环境」这条判据。
+  updatePopularitySettings(client, event.id, {
+    ...getPopularityAdminState(client, event.id).settings,
+    votesPerVoter: 2
+  })
+
+  // 1) 全新设备 + 全新出口：现场两千人的常态，不该弹验证码
+  assert.equal(
+    evaluatePopularityCaptchaNeed(client, event.id, { deviceHash: 'fresh-device', ipHash: cleanIp, now }).required,
+    false
+  )
+
+  // 2) 该设备已经有被判定的票
+  recordPopularityBallot(client, event.id, 'convicted-device', singerA.id, 0, cleanIp, {
+    uaSummary: 'iOS/WeChat',
+    envHash: 'env-convicted',
+    dwellMs: 6000,
+    cookiePresent: true
+  })
+  client.sqlite.prepare(
+    'UPDATE competition_popularity_ballots SET quarantined = 1 WHERE event_id = ? AND device_hash = ?'
+  ).run(event.id, 'convicted-device')
+  const convicted = evaluatePopularityCaptchaNeed(client, event.id, {
+    deviceHash: 'convicted-device',
+    ipHash: cleanIp,
+    now
+  })
+  assert.equal(convicted.required, true)
+  assert.deepEqual(convicted.reasons, ['本设备已有被判定的票'])
+
+  // 3) 同一台设备反复换环境（切号脚本的典型动作）
+  for (const [slot, env] of [[0, 'env-switch-1'], [1, 'env-switch-2']] as const) {
+    recordPopularityBallot(client, event.id, 'switch-device', singerA.id, slot, cleanIp, {
+      uaSummary: 'iOS/WeChat',
+      envHash: env,
+      dwellMs: 5000,
+      cookiePresent: true
+    })
+  }
+  const switched = evaluatePopularityCaptchaNeed(client, event.id, {
+    deviceHash: 'switch-device',
+    ipHash: cleanIp,
+    now
+  })
+  assert.equal(switched.required, true)
+  assert.deepEqual(switched.reasons, ['同一设备反复更换环境'])
+
+  // 4) 该出口近期出现过作废票：同一出口的新设备也要过一次人机校验
+  recordPopularityBallot(client, event.id, 'outlet-sinner', singerA.id, 0, dirtyIp, {
+    uaSummary: 'iOS/WeChat',
+    envHash: 'env-outlet',
+    dwellMs: 5000,
+    cookiePresent: true
+  })
+  client.sqlite.prepare(
+    'UPDATE competition_popularity_ballots SET voided = 1 WHERE event_id = ? AND device_hash = ?'
+  ).run(event.id, 'outlet-sinner')
+  const outlet = evaluatePopularityCaptchaNeed(client, event.id, {
+    deviceHash: 'another-fresh-device',
+    ipHash: dirtyIp,
+    now
+  })
+  assert.equal(outlet.required, true)
+  assert.deepEqual(outlet.reasons, ['该出口近期出现作废票'])
+
+  // 5) 作废票过了十分钟窗口就不再连坐同出口
+  assert.equal(
+    evaluatePopularityCaptchaNeed(client, event.id, {
+      deviceHash: 'another-fresh-device',
+      ipHash: dirtyIp,
+      now: now + POPULARITY_CAPTCHA_IP_VOID_WINDOW_MS + 1000
+    }).required,
+    false
+  )
+
+  // 6) 票流集中：三分钟内同一选手吃掉全场六成以上，灌票目标本人开始要校验
+  const tideNow = now + 4 * 60_000
+  for (let i = 0; i < 10; i += 1) {
+    recordPopularityBallot(client, event.id, `tide-device-${i}`, singerA.id, 0, cleanIp, {
+      uaSummary: 'iOS/WeChat',
+      envHash: `env-tide-${i}`,
+      dwellMs: 5000,
+      cookiePresent: true,
+      now: tideNow - 60_000
+    })
+  }
+  const tide = evaluatePopularityCaptchaNeed(client, event.id, {
+    deviceHash: 'fresh-tide-device',
+    ipHash: cleanIp,
+    singerId: singerA.id,
+    now: tideNow
+  })
+  assert.equal(tide.required, true)
+  assert.deepEqual(tide.reasons, ['该选手票流高度集中'])
+
+  // 票分散到其他选手时不该被连坐
+  assert.equal(
+    evaluatePopularityCaptchaNeed(client, event.id, {
+      deviceHash: 'fresh-tide-device',
+      ipHash: cleanIp,
+      singerId: singers[2]!.id,
+      now: tideNow
+    }).required,
+    false
+  )
 
   cleanup(client, path)
 })

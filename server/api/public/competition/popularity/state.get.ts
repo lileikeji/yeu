@@ -8,11 +8,13 @@ import {
 import { useAppDatabase } from '../../../../utils/database'
 import {
   issuePopularityPageTicket,
+  popularityIpHash,
   resolvePopularityDevice,
   verifyPopularityToken,
   verifyPopularityWechatTicket
 } from '../../../../utils/competition-popularity'
 import { assertRateLimit } from '../../../../utils/rate-limit'
+import { evaluatePopularityCaptchaNeed } from '../../../../modules/competition/popularity-captcha'
 import { getSecurityConfig, assertTrustedOrigin } from '../../../../utils/security'
 import { parseQuery } from '../../../../utils/validation'
 import { getClientIpAddress } from '../../../../utils/client-ip'
@@ -94,9 +96,15 @@ export default defineEventHandler((event) => {
       identity.deviceHash,
       state.revision
     )
-    // 免关注通道的投票要过人机校验：前端据此先拉一张图形验证码再点投票。
+    // 免关注通道的人机校验只在有历史证据时叫出来，正常观众不打扰。
     // 开关读后台设置，运维侧 NUXT_POPULARITY_CAPTCHA=off 仍可整体压掉。
-    const captchaRequired = settings.captchaEnabled && process.env.NUXT_POPULARITY_CAPTCHA !== 'off'
+    const captchaRequired = settings.captchaEnabled
+      && process.env.NUXT_POPULARITY_CAPTCHA !== 'off'
+      && evaluatePopularityCaptchaNeed(client, eventRow.id, {
+        deviceHash: identity.deviceHash,
+        ipHash: popularityIpHash(security.secret, getClientIpAddress(event)),
+        now: Date.now()
+      }).required
     return { ...state, deviceToken: identity.token, pageTicket, ...(captchaRequired ? { captchaRequired } : {}) }
   }
 

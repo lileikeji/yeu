@@ -1,0 +1,77 @@
+import type { DatabaseClient } from '../../database/client'
+
+/**
+ * 人气奖现场投票只有十分钟，所有窗口都按「十分钟量级」定，别用小时级参数：
+ * 一个两小时的作废窗口在这样的活动里等于永不生效。
+ */
+export const POPULARITY_CAPTCHA_IP_VOID_WINDOW_MS = 10 * 60 * 1000
+export const POPULARITY_CAPTCHA_ENV_SWITCH_WINDOW_MS = 10 * 60 * 1000
+export const POPULARITY_CAPTCHA_ENV_SWITCH_LIMIT = 2
+/** 集中度窗口：近三分钟内单个选手吃掉全场六成以上的票就开始叫人机校验。 */
+export const POPULARITY_CAPTCHA_TIDE_WINDOW_MS = 3 * 60 * 1000
+export const POPULARITY_CAPTCHA_TIDE_MIN_VOTES = 10
+export const POPULARITY_CAPTCHA_TIDE_SHARE = 0.6
+
+export interface PopularityCaptchaNeed {
+  required: boolean
+  reasons: string[]
+}
+
+/**
+ * 免关注通道的人机校验只在「已经出现异常迹象」时才叫出来，正常观众不打扰。
+ *
+ * 判据分两类，都不看本票的自称字段（脚本每票都能换新设备、新环境、新指纹）：
+ *   1. 历史痕迹——该设备已被判定、该出口近十分钟出过作废票、该设备反复换环境；
+ *   2. 票流形状——近三分钟内同一个选手吃掉全场六成以上的票，说明有人在灌，
+ *      而被灌的那个人恰恰就是刷票目标，把校验压在他身上最划算。
+ *
+ * 十分钟窗口下第三条是唯一能在活动结束前真正起作用的规则：前两条要靠巡检
+ * 出结论，而巡检本身要攒够一批票，二十分钟的活动往往等不到判定。
+ */
+export function evaluatePopularityCaptchaNeed(
+  client: DatabaseClient,
+  eventId: string,
+  input: { deviceHash: string, ipHash: string | null, singerId?: string, now: number }
+): PopularityCaptchaNeed {
+  const sqlite = client.sqlite
+  const reasons: string[] = []
+
+  const deviceConvict = sqlite.prepare(
+    `SELECT count(*) AS n FROM competition_popularity_ballots
+     WHERE event_id = ? AND device_hash = ? AND (voided = 1 OR quarantined = 1)`
+  ).get(eventId, input.deviceHash) as { n: number } | undefined
+  if (Number(deviceConvict?.n ?? 0) > 0) reasons.push('本设备已有被判定的票')
+
+  if (input.ipHash) {
+    const ipConvict = sqlite.prepare(
+      `SELECT count(*) AS n FROM competition_popularity_ballots
+       WHERE event_id = ? AND ip_hash = ? AND voided = 1 AND created_at >= ?`
+    ).get(eventId, input.ipHash, input.now - POPULARITY_CAPTCHA_IP_VOID_WINDOW_MS) as { n: number } | undefined
+    if (Number(ipConvict?.n ?? 0) > 0) reasons.push('该出口近期出现作废票')
+  }
+
+  const envSwitch = sqlite.prepare(
+    `SELECT count(DISTINCT env_hash) AS n FROM competition_popularity_ballots
+     WHERE event_id = ? AND device_hash = ? AND created_at >= ? AND env_hash IS NOT NULL`
+  ).get(eventId, input.deviceHash, input.now - POPULARITY_CAPTCHA_ENV_SWITCH_WINDOW_MS) as { n: number } | undefined
+  if (Number(envSwitch?.n ?? 0) >= POPULARITY_CAPTCHA_ENV_SWITCH_LIMIT) reasons.push('同一设备反复更换环境')
+
+  if (input.singerId) {
+    const tide = sqlite.prepare(
+      `SELECT
+         count(*) AS total,
+         sum(CASE WHEN singer_id = ? THEN 1 ELSE 0 END) AS focused,
+         sum(CASE WHEN singer_id = ? AND voided = 0 THEN 1 ELSE 0 END) AS focused_alive
+       FROM competition_popularity_ballots
+       WHERE event_id = ? AND created_at >= ?`
+    ).get(input.singerId, input.singerId, eventId, input.now - POPULARITY_CAPTCHA_TIDE_WINDOW_MS) as
+      { total: number, focused: number, focused_alive: number } | undefined
+    const total = Number(tide?.total ?? 0)
+    const focused = Number(tide?.focused_alive ?? 0)
+    if (focused >= POPULARITY_CAPTCHA_TIDE_MIN_VOTES && total > 0 && focused / total >= POPULARITY_CAPTCHA_TIDE_SHARE) {
+      reasons.push('该选手票流高度集中')
+    }
+  }
+
+  return { required: reasons.length > 0, reasons }
+}
