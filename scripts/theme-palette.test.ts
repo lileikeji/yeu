@@ -13,6 +13,7 @@ import {
   isThemePalette,
   resolveThemePalette
 } from '../app/utils/theme-mode'
+import { detectMotionSupport } from '../app/composables/useSupports'
 
 const css = readFileSync(resolve('app/assets/css/main.css'), 'utf8')
 const vueSource = readFileSync(resolve('app/components/ThemeModeToggle.vue'), 'utf8')
@@ -170,4 +171,77 @@ test('G14: 品牌 logo 与主题按钮图标由 CSS 切明暗，不按 isDark �
   )
   assert.doesNotMatch(vueSource, /:icon="/, '主题按钮仍条件绑定图标，首屏会 hydration mismatch')
   assert.doesNotMatch(vueSource, /isDark/, '主题按钮仍按 isDark 派生渲染，首屏会 hydration mismatch')
+})
+
+// H. 动效 token 与 @supports 降级（P-017 motion.md §4 / §5）
+
+const MOTION_TIME_VALUES = {
+  '--motion-quick': '120ms',
+  '--motion-fast': '160ms',
+  '--motion-base': '200ms',
+  '--motion-normal': '220ms',
+  '--motion-medium': '240ms',
+  '--motion-slow': '320ms',
+  '--motion-delay': '120ms',
+  '--stagger-1': '40ms',
+  '--stagger-2': '60ms'
+} as const
+
+function cssTokenValue(name: string): string | undefined {
+  return css.match(new RegExp(name + ':\\s*([^;]+);'))?.[1].trim()
+}
+
+const SPRING_FULL = 'linear(0, 0.009, 0.035 2.1%, 0.141, 0.281 6.7%, 0.723 12.9%, 0.938 16.7%, 1.017, 1.077, 1.121, 1.149 24.3%, 1.159, 1.163, 1.161, 1.154 29.9%, 1.129 32.8%, 1.051 39.6%, 1.017 43.1%, 0.991, 0.977 51%, 0.974 53.8%, 0.975 57.1%, 0.981 60.3%, 1 65%, 1.011 69.3%, 1.014 72.4%, 1.009 78.3%, 1.003 86.6%, 1)'
+
+test('H15: 六档时长与交错/编排延迟 token 与 motion.md 完全一致', () => {
+  for (const [name, value] of Object.entries(MOTION_TIME_VALUES)) {
+    assert.equal(cssTokenValue(name), value, name + ' 与 motion.md 不一致')
+  }
+  assert.equal(cssTokenValue('--motion-rise'), '8px', '进场位移基准被改坏')
+  assert.equal(cssTokenValue('--motion-press-scale'), '0.995', '按压缩放基准被改坏')
+  assert.equal(
+    cssTokenValue('--press-bg'),
+    'var(--surface-sunken, color-mix(in oklab, var(--ink) 6%, var(--surface)))',
+    'M3 按压底色主值不是 --surface-sunken'
+  )
+})
+
+test('H16: 三条曲线 token 存在，弹簧是 linear() 且带 @supports 降级', () => {
+  assert.equal(cssTokenValue('--ease-standard'), 'cubic-bezier(0.2, 0, 0, 1)')
+  assert.equal(cssTokenValue('--ease-exit'), 'cubic-bezier(0.4, 0, 1, 1)')
+  assert.equal(cssTokenValue('--ease-spring'), SPRING_FULL, '弹簧曲线被截断或改写')
+  const fallbackBlock = css.match(/@supports not \(transition-timing-function: linear\(0, 1\)\)\s*\{([\s\S]*?)\n\}/)?.[1] ?? ''
+  assert.ok(fallbackBlock, 'linear() 不支持时缺少 --ease-spring 的贝塞尔降级')
+  const fallbackDecls = [...fallbackBlock.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)].map(m => [m[1], m[2]!.trim()])
+  assert.deepEqual(fallbackDecls, [['--ease-spring', 'cubic-bezier(0.34, 1.56, 0.64, 1)']], '@supports 块只应覆盖 --ease-spring')
+})
+
+test('H17: reduced-motion 把位移与缩放归零，只留 120ms 透明度档', () => {
+  const block = css.match(/@media \(prefers-reduced-motion: reduce\)\s*\{([\s\S]*?)\n\}/)?.[1] ?? ''
+  assert.ok(block, '缺少 prefers-reduced-motion: reduce 块')
+  assert.match(block, /--motion-rise:\s*0px/)
+  assert.match(block, /--motion-press-scale:\s*1;/)
+  assert.equal(cssTokenValue('--motion-quick'), '120ms', 'reduced-motion 只留 120ms 透明度档的前提被改坏')
+})
+
+test('H18: useSupports 把四项能力探测映射成能力表', () => {
+  const seen: string[] = []
+  const support = detectMotionSupport({
+    supports: (property, value) => {
+      seen.push(property + ':' + value)
+      return property === 'transition-timing-function' || property === 'animation-timeline'
+    },
+    startViewTransition: true
+  })
+  assert.deepEqual(support, {
+    springEasing: true,
+    startingStyle: false,
+    scrollTimeline: true,
+    viewTransition: true
+  })
+  assert.deepEqual(seen, [
+    'transition-timing-function:linear(0, 1)',
+    'transition-behavior:allow-discrete',
+    'animation-timeline:view()'
+  ])
 })

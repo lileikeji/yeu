@@ -114,8 +114,45 @@
   --dur-panel-in: 280ms;
   --dur-panel-out: 180ms;
 
+  /* 动效 token（P-017 motion.md §4）：六档时长 + 交错/编排延迟 + 三条曲线。
+     组件里不写字面量；M3 按压底色也在这里，四套 palette 与暗色共用。 */
+  --motion-quick: 120ms;
+  --motion-fast: 160ms;
+  --motion-base: 200ms;
+  --motion-normal: 220ms;
+  --motion-medium: 240ms;
+  --motion-slow: 320ms;
+  --motion-delay: 120ms;
+  --stagger-1: 40ms;
+  --stagger-2: 60ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+  --ease-spring: linear(0, 0.009, 0.035 2.1%, 0.141, 0.281 6.7%, 0.723 12.9%, 0.938 16.7%, 1.017, 1.077, 1.121, 1.149 24.3%, 1.159, 1.163, 1.161, 1.154 29.9%, 1.129 32.8%, 1.051 39.6%, 1.017 43.1%, 0.991, 0.977 51%, 0.974 53.8%, 0.975 57.1%, 0.981 60.3%, 1 65%, 1.011 69.3%, 1.014 72.4%, 1.009 78.3%, 1.003 86.6%, 1);
+  /* 进场位移与按压缩放走变量，reduced-motion 才能整页归零。 */
+  --motion-rise: 8px;
+  --motion-press-scale: 0.995;
+  /* M3：行与瓦片按压底色。主值走 --surface-sunken（各 palette 覆盖），未定义时退回 6% 墨色混表面。 */
+  --press-bg: var(--surface-sunken, color-mix(in oklab, var(--ink) 6%, var(--surface)));
+
   /* 表面下沉档：卡片内的凹槽、表头、分段控件的槽底。四套 palette 各自覆盖。 */
   --surface-sunken: #f4f4f4;
+}
+
+/* 弹簧曲线降级（motion.md §5）：不认 linear() 的内核退回带过冲的贝塞尔，观感仍是回弹。
+   块外基础态不依赖这条覆盖，声明顺序保证它压在 :root 之后。 */
+@supports not (transition-timing-function: linear(0, 1)) {
+  :root {
+    --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+}
+
+/* reduced-motion（motion.md §5）：位移与缩放归零，只保留 120ms 的透明度档；
+   M10 校车线在页面侧按该媒体查询直接画完整条线。 */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-rise: 0px;
+    --motion-press-scale: 1;
+  }
 }
 
 /* ===== 面板呼出 / 收回：从触发按钮长出来（纯 CSS 动效）=====
