@@ -6,6 +6,7 @@ import { createOpaqueToken, hashOpaqueToken, safeEqual } from './security'
 
 const TOKEN_PURPOSE = 'competition-popularity-token'
 const DEVICE_PURPOSE = 'competition-popularity-device'
+const DEVICE_COOKIE_PURPOSE = 'competition-popularity-device-cookie'
 const DEVICE_TOKEN_PURPOSE = 'competition-popularity-device-token'
 const PAGE_TICKET_PURPOSE = 'competition-popularity-page-ticket'
 const IP_PURPOSE = 'competition-popularity-ip'
@@ -43,6 +44,7 @@ export interface PopularityPageTicketPayload {
   expectedRevision: number
   issuedAt: number
   expiresAt: number
+  nonce: string
 }
 
 export interface PopularityWechatTicketPayload {
@@ -166,7 +168,7 @@ export function verifyPopularityPageTicket(
   } catch {
     return null
   }
-  const [ticketEventId, ticketDeviceHash, revRaw, issuedRaw, expiresRaw] = decoded.split('.')
+  const [ticketEventId, ticketDeviceHash, revRaw, issuedRaw, expiresRaw, nonce = ''] = decoded.split('.')
   const ticketRevision = Number(revRaw)
   const issuedAt = Number(issuedRaw)
   const expiresAt = Number(expiresRaw)
@@ -182,6 +184,7 @@ export function verifyPopularityPageTicket(
     || !Number.isFinite(expiresAt)
     || issuedAt > now + 5000
     || expiresAt <= now
+    || nonce.length < 6
   ) {
     return null
   }
@@ -190,8 +193,61 @@ export function verifyPopularityPageTicket(
     deviceHash: ticketDeviceHash,
     expectedRevision: ticketRevision,
     issuedAt,
-    expiresAt
+    expiresAt,
+    nonce
   }
+}
+
+const MAX_CONSUMED_PAGE_TICKETS = 50_000
+const PAGE_TICKET_SWEEP_INTERVAL_MS = 60_000
+const consumedPageTicketNonces = new Map<string, number>()
+let lastPageTicketSweepAt = 0
+
+/**
+ * 仅检查 pageTicket nonce 是否已被消耗（只读，不写入），用于拦截重放而不误伤正常人机校验重试。
+ */
+export function isPopularityPageTicketNonceConsumed(
+  nonce: string,
+  now = Date.now()
+): boolean {
+  const cleanNonce = nonce.trim()
+  if (cleanNonce.length < 6) return true
+  const existingExp = consumedPageTicketNonces.get(cleanNonce)
+  return existingExp !== undefined && existingExp > now
+}
+
+/**
+ * 一次性消耗 pageTicket nonce，防止 30 分钟有效期内重放旧票据（如撤回回退 revision 后复用）。
+ * 必须在验证码校验通过之后再调用，避免 CAPTCHA_REQUIRED 重试时提前把有效票据消耗掉。
+ */
+export function consumePopularityPageTicketNonce(
+  nonce: string,
+  expiresAt: number,
+  now = Date.now()
+): boolean {
+  const cleanNonce = nonce.trim()
+  if (cleanNonce.length < 6) return false
+  if (now - lastPageTicketSweepAt >= PAGE_TICKET_SWEEP_INTERVAL_MS || consumedPageTicketNonces.size >= MAX_CONSUMED_PAGE_TICKETS) {
+    lastPageTicketSweepAt = now
+    for (const [key, exp] of consumedPageTicketNonces) {
+      if (exp <= now) consumedPageTicketNonces.delete(key)
+    }
+  }
+  const existingExp = consumedPageTicketNonces.get(cleanNonce)
+  if (existingExp !== undefined && existingExp > now) {
+    return false
+  }
+  while (consumedPageTicketNonces.size >= MAX_CONSUMED_PAGE_TICKETS) {
+    const oldestKey = consumedPageTicketNonces.keys().next().value
+    if (!oldestKey) break
+    consumedPageTicketNonces.delete(oldestKey)
+  }
+  consumedPageTicketNonces.set(cleanNonce, expiresAt)
+  return true
+}
+
+export function clearConsumedPageTicketNoncesForTests(): void {
+  consumedPageTicketNonces.clear()
 }
 
 /**
@@ -246,22 +302,51 @@ export function popularityIpHash(secret: string, ip: string): string {
   return hashOpaqueToken(secret, IP_PURPOSE, ip)
 }
 
-export function hasPopularityDeviceCookie(event: H3Event): boolean {
-  return validDeviceId(getCookie(event, DEVICE_COOKIE))
+export function signPopularityDeviceCookie(secret: string, deviceId: string): string {
+  const signature = createHmac('sha256', secret)
+    .update(DEVICE_COOKIE_PURPOSE)
+    .update('\0')
+    .update(deviceId)
+    .digest('base64url')
+  return `${deviceId}.${signature}`
+}
+
+export function verifyPopularityDeviceCookie(
+  secret: string,
+  rawCookie: string | null | undefined
+): string | null {
+  if (!rawCookie) return null
+  const separator = rawCookie.lastIndexOf('.')
+  if (separator <= 0) return null
+  const deviceId = rawCookie.slice(0, separator)
+  const signature = rawCookie.slice(separator + 1)
+  if (!validDeviceId(deviceId) || !signature) return null
+  const expected = createHmac('sha256', secret)
+    .update(DEVICE_COOKIE_PURPOSE)
+    .update('\0')
+    .update(deviceId)
+    .digest('base64url')
+  return safeEqual(signature, expected) ? deviceId : null
+}
+
+export function hasPopularityDeviceCookie(event: H3Event, secret?: string): boolean {
+  const raw = getCookie(event, DEVICE_COOKIE)
+  if (!secret) return validDeviceId(raw)
+  return verifyPopularityDeviceCookie(secret, raw) !== null
 }
 
 /**
- * 校验投票请求回传的 yeu_popularity_device HttpOnly Cookie 是否存在且与当前设备哈希一致。
- * 真实浏览器打开投票页访问 /state 时必已种下 Cookie，投票必定带回；
- * 无状态脚本若丢弃 Cookie 企图每次调 /state 换新设备刷票，将被直接阻断。
+ * 校验投票请求回传的 yeu_popularity_device HttpOnly Cookie 是否存在、通过服务端 HMAC 验签且与当前设备哈希一致。
+ * 真实浏览器打开投票页访问 /state 时必已种下签名 Cookie，投票必定带回；
+ * 脚本自己编造的未签名 Cookie 或丢弃 Cookie 都将被直接阻断。
  */
 export function hasMatchingPopularityDeviceCookie(
   event: H3Event,
   secret: string,
   deviceHash: string
 ): boolean {
-  const cookieDevice = getCookie(event, DEVICE_COOKIE)
-  if (!validDeviceId(cookieDevice)) return false
+  const cookieDevice = verifyPopularityDeviceCookie(secret, getCookie(event, DEVICE_COOKIE))
+  if (!cookieDevice) return false
   const cookieHash = hashOpaqueToken(secret, DEVICE_PURPOSE, cookieDevice)
   return safeEqual(cookieHash, deviceHash)
 }
@@ -344,14 +429,15 @@ export function resolvePopularityDevice(
   clientToken?: string
 ): { deviceHash: string, token: string } {
   const claimed = verifyPopularityDeviceToken(secret, clientToken)
-  const existing = getCookie(event, DEVICE_COOKIE)
-  const cookieDevice = validDeviceId(existing) ? existing : null
+  const rawCookie = getCookie(event, DEVICE_COOKIE)
+  const cookieDevice = verifyPopularityDeviceCookie(secret, rawCookie)
   const deviceId = claimed?.eventId === eventId
     ? claimed.deviceId
     : cookieDevice ?? createOpaqueToken()
+  const signedCookie = signPopularityDeviceCookie(secret, deviceId)
 
-  if (deviceId !== existing) {
-    setCookie(event, DEVICE_COOKIE, deviceId, {
+  if (rawCookie !== signedCookie) {
+    setCookie(event, DEVICE_COOKIE, signedCookie, {
       path: '/',
       httpOnly: true,
       sameSite: 'lax',
