@@ -87,10 +87,10 @@ test('办事页消费：只展开第一组，筛选项变化时重建手风琴',
 })
 
 test('M6 收起：顶栏落在 44px 裁剪层里，只动 transform，收起 200ms / 展开 160ms', () => {
-  // 裁剪层钉在状态条下方，收起时顶栏被裁掉而不是滑到状态条上（可红：删掉 overflow 即被覆盖）
+  // 裁剪层钉在安全区下方，收起时顶栏被裁掉而不是滑到状态栏上（可红：删掉 overflow 即被覆盖）
   const clip = ruleOf(page, '.mpro__barclip')
   assert.match(clip, /position: absolute;/)
-  assert.match(clip, /top: 44px;/)
+  assert.match(clip, /top: env\(safe-area-inset-top, 0px\);/)
   assert.match(clip, /height: 44px;/)
   assert.match(clip, /overflow: hidden;/)
 
