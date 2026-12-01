@@ -245,3 +245,73 @@ test('H18: useSupports 把四项能力探测映射成能力表', () => {
     'animation-timeline:view()'
   ])
 })
+
+// I. 三页与两个共用件的 token 消费（P-017 motion.md §3：组件里不写字面量）
+
+const MOTION_TARGETS = [
+  'app/pages/index.vue',
+  'app/pages/procedures/index.vue',
+  'app/pages/guides/index.vue',
+  'app/components/mobile/AccordionGroup.vue',
+  'app/components/mobile/GalleryTile.vue'
+] as const
+
+const MOTION_TOKEN_NAMES = new Set<string>([
+  ...Object.keys(MOTION_TIME_VALUES),
+  '--motion-rise',
+  '--motion-press-scale',
+  '--ease-standard',
+  '--ease-exit',
+  '--ease-spring'
+])
+
+const motionSources = new Map(
+  MOTION_TARGETS.map(file => [file, readFileSync(resolve(file), 'utf8')] as const)
+)
+
+function motionDeclarations(source: string): string[] {
+  const withoutComments = source.replace(/\/\*[\s\S]*?\*\//g, '')
+  return [...withoutComments.matchAll(/\b(?:animation|transition)(?:-[a-z]+)?\s*:\s*([^;]+);/g)].map(match =>
+    match[1]!.trim()
+  )
+}
+
+test('I19: 三页与两个共用件只引用已定义的动效 token', () => {
+  for (const file of MOTION_TARGETS) {
+    const source = motionSources.get(file)!
+    for (const match of source.matchAll(/var\((--(?:motion|stagger|ease)-[a-z0-9-]+)/g)) {
+      assert.ok(MOTION_TOKEN_NAMES.has(match[1]!), file + ' 引用了未定义的动效 token ' + match[1])
+    }
+  }
+})
+
+test('I20: 首页的时长与曲线全部走 token，无裸毫秒与裸贝塞尔', () => {
+  const declarations = motionDeclarations(motionSources.get('app/pages/index.vue')!)
+  assert.ok(declarations.length >= 10, '首页动效声明数量异常，扫描口径可能失效')
+  for (const declaration of declarations) {
+    const withoutVars = declaration.replace(/var\([^)]*\)/g, '')
+    assert.doesNotMatch(withoutVars, /\b\d+(?:\.\d+)?ms\b/, '首页仍有裸毫秒：' + declaration)
+    assert.doesNotMatch(withoutVars, /cubic-bezier\(|linear\(/, '首页仍有裸曲线：' + declaration)
+  }
+})
+
+test('I21: token fallback 与定义一致，变量失效时观感不漂移', () => {
+  for (const file of MOTION_TARGETS) {
+    const source = motionSources.get(file)!
+    for (const match of source.matchAll(/var\((--(?:motion|stagger)-[a-z0-9-]+),\s*([^)]+)\)/g)) {
+      const expected = cssTokenValue(match[1]!)
+      assert.ok(expected, file + ' 的 ' + match[1] + ' 未在 main.css 定义')
+      assert.equal(match[2]!.trim(), expected, file + ' 的 ' + match[1] + ' fallback 与 token 不一致')
+    }
+  }
+})
+
+test('I22: 五个目标文件都带 reduced-motion 覆盖，且不写死曲线', () => {
+  for (const file of MOTION_TARGETS) {
+    const source = motionSources.get(file)!
+    assert.doesNotMatch(source, /cubic-bezier\(|linear\(/, file + ' 写死了曲线')
+    const block = source.match(/@media \(prefers-reduced-motion: reduce\)\s*\{([\s\S]*?)\n\}/)?.[1] ?? ''
+    assert.ok(block, file + ' 缺少 prefers-reduced-motion: reduce 块')
+    assert.match(block, /(?:animation|transition)(?:-[a-z]+)?\s*:/, file + ' 的 reduced-motion 块未覆盖动效声明')
+  }
+})
