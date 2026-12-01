@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import type { CompetitionPopularityCandidate } from '~~/shared/types'
+import { markPanelOriginFromPoint } from '~/utils/panel-origin'
 
 interface Props {
   candidate: CompetitionPopularityCandidate | null
+  originPoint?: { x: number, y: number } | null
   showResults: boolean
   showRankGap?: boolean
   votes: number | null
@@ -18,6 +20,7 @@ const emit = defineEmits<{ close: [], vote: [singerId: string, anchor?: HTMLElem
 
 const { sharePage, copyText, isWechat } = useShareActions()
 const { timelinePermitted } = useWechatShareCard()
+const cardRef = ref<HTMLElement | null>(null)
 const sharing = ref(false)
 const savingCard = ref(false)
 const cardPreviewUrl = ref('')
@@ -46,6 +49,10 @@ async function shareToFriend(): Promise<void> {
   } finally {
     sharing.value = false
   }
+}
+
+function onSheetEnter(): void {
+  markPanelOriginFromPoint(cardRef.value, props.originPoint)
 }
 
 function releasePreview(): void {
@@ -122,19 +129,20 @@ onBeforeUnmount(() => {
 <template>
   <Teleport to="body">
     <Transition
-      enter-active-class="transition duration-200 ease-out"
-      enter-from-class="scale-95 opacity-0"
-      leave-active-class="transition duration-150 ease-in"
-      leave-to-class="scale-95 opacity-0"
+      name="sheet-backdrop"
+      @enter="onSheetEnter"
     >
       <div
         v-if="candidate"
         class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm"
         @click.self="emit('close')"
       >
-        <div class="max-h-[88vh] w-full max-w-md overflow-y-auto rounded-3xl bg-[var(--surface)] text-[var(--ink)] shadow-2xl">
+        <div
+          ref="cardRef"
+          class="sheet-card max-h-[88vh] w-full max-w-md overflow-y-auto rounded-3xl bg-[var(--surface)] text-[var(--ink)] shadow-2xl"
+        >
           <div class="relative">
-            <div class="relative h-[48vh] max-h-[520px] min-h-[260px] w-full overflow-hidden rounded-t-3xl bg-rose-50">
+            <div class="group/photo relative h-[48vh] max-h-[520px] min-h-[260px] w-full overflow-hidden rounded-t-3xl bg-rose-50">
               <img
                 v-if="candidate.photoUrl && !photoFailed"
                 :src="photoSrc"
@@ -146,7 +154,7 @@ onBeforeUnmount(() => {
                 v-if="candidate.photoUrl && !photoFailed"
                 :src="photoSrc"
                 :alt="candidate.name"
-                class="relative size-full cursor-zoom-in object-contain"
+                class="relative size-full cursor-zoom-in object-contain transition-transform duration-500 ease-out group-hover/photo:scale-[1.03]"
                 referrerpolicy="no-referrer"
                 @error="photoFailed = true"
                 @click="photoZoom = true"
@@ -157,9 +165,19 @@ onBeforeUnmount(() => {
               >
                 {{ photoFallback }}
               </div>
+              <span
+                v-if="candidate.photoUrl && !photoFailed"
+                class="pointer-events-none absolute bottom-3 right-3 inline-flex items-center gap-1 rounded-full bg-black/50 px-2.5 py-1 text-[11px] font-semibold text-white backdrop-blur-xs transition-opacity duration-200 sm:opacity-80 sm:group-hover/photo:opacity-100"
+              >
+                <UIcon
+                  name="i-lucide-zoom-in"
+                  class="size-3.5"
+                />
+                点击放大
+              </span>
               <button
                 type="button"
-                class="absolute right-3 top-3 grid size-9 place-items-center rounded-full bg-black/55 text-white backdrop-blur"
+                class="absolute right-3 top-3 grid size-9 place-items-center rounded-full bg-black/55 text-white backdrop-blur transition hover:bg-black/75 active:scale-90"
                 aria-label="关闭"
                 @click="emit('close')"
               >
@@ -218,7 +236,7 @@ onBeforeUnmount(() => {
               <div class="grid grid-cols-2 gap-2 pt-1">
                 <button
                   type="button"
-                  class="flex items-center justify-center gap-1.5 rounded-xl border border-[var(--line)] px-3 py-2.5 text-sm font-bold transition active:scale-[0.98] disabled:opacity-60"
+                  class="flex items-center justify-center gap-1.5 rounded-xl border border-[var(--line)] px-3 py-2.5 text-sm font-bold transition hover:bg-[var(--surface-sunken)] active:scale-[0.97] disabled:opacity-60"
                   :disabled="sharing"
                   @click="shareToFriend"
                 >
@@ -227,7 +245,7 @@ onBeforeUnmount(() => {
                 </button>
                 <button
                   type="button"
-                  class="flex items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50/70 px-3 py-2.5 text-sm font-bold text-rose-700 transition active:scale-[0.98] disabled:opacity-60 dark:border-rose-800/70 dark:bg-rose-950/35 dark:text-rose-300"
+                  class="flex items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50/70 px-3 py-2.5 text-sm font-bold text-rose-700 transition hover:bg-rose-100/80 active:scale-[0.97] disabled:opacity-60 dark:border-rose-800/70 dark:bg-rose-950/35 dark:text-rose-300 dark:hover:bg-rose-950/55"
                   :disabled="savingCard"
                   @click="saveCard"
                 >
@@ -249,7 +267,7 @@ onBeforeUnmount(() => {
 
               <button
                 type="button"
-                class="flex w-full items-center justify-center gap-1.5 rounded-xl bg-rose-600 px-4 py-3 text-sm font-bold text-white shadow-xs transition active:scale-[0.98] disabled:opacity-55"
+                class="group/sheet-vote flex w-full items-center justify-center gap-1.5 rounded-xl bg-rose-600 px-4 py-3 text-sm font-bold text-white shadow-xs transition hover:bg-rose-700 hover:shadow-sm active:scale-[0.97] disabled:opacity-55"
                 :disabled="voteDisabled || busy"
                 @click="emit('vote', candidate.singerId, $event.currentTarget as HTMLElement | null)"
               >
@@ -262,7 +280,7 @@ onBeforeUnmount(() => {
                   v-else-if="!voteDisabled"
                   viewBox="0 0 16 16"
                   fill="currentColor"
-                  class="size-4 shrink-0"
+                  class="size-4 shrink-0 transition-transform duration-200 group-hover/sheet-vote:-rotate-12 group-hover/sheet-vote:scale-110"
                   aria-hidden="true"
                 >
                   <path d="M5.2 6.8V14H2.8a1 1 0 0 1-1-1V7.8a1 1 0 0 1 1-1h2.4Zm1.3 0 2.1-4.3a1.1 1.1 0 0 1 2 .5v2.6h2.6a1.3 1.3 0 0 1 1.3 1.5l-.8 5.2a1.4 1.4 0 0 1-1.4 1.2H6.5V6.8Z" />
@@ -273,58 +291,163 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <div
-          v-if="photoZoom"
-          class="fixed inset-0 z-70 grid place-items-center bg-black/95 p-2"
-          @click="photoZoom = false"
-        >
-          <img
-            :src="photoSrc"
-            :alt="candidate.name"
-            class="max-h-full max-w-full object-contain"
-            referrerpolicy="no-referrer"
+        <Transition name="sheet-lightbox">
+          <div
+            v-if="photoZoom"
+            class="fixed inset-0 z-70 grid place-items-center bg-black/95 p-2"
+            @click="photoZoom = false"
           >
-          <button
-            type="button"
-            class="absolute right-4 top-4 grid size-10 place-items-center rounded-full bg-white/15 text-white backdrop-blur"
-            aria-label="close"
-            @click.stop="photoZoom = false"
-          >
-            <UIcon name="i-lucide-x" class="size-6" />
-          </button>
-        </div>
-
-        <div
-          v-if="cardPreviewUrl"
-          class="fixed inset-0 z-60 flex flex-col items-center justify-center gap-4 bg-slate-950/85 p-4"
-          @click.self="releasePreview"
-        >
-          <img
-            :src="cardPreviewUrl"
-            alt="分享卡片"
-            class="max-h-[74vh] w-auto max-w-full rounded-2xl shadow-2xl"
-          >
-          <p class="text-center text-sm font-bold text-white/90">
-            长按图片保存相册，即可带照片和二维码发朋友圈或微信群
-          </p>
-          <div class="flex items-center gap-3">
+            <img
+              :src="photoSrc"
+              :alt="candidate.name"
+              class="sheet-lightbox-media max-h-full max-w-full object-contain"
+              referrerpolicy="no-referrer"
+            >
             <button
               type="button"
-              class="rounded-full border border-[var(--line)] bg-[var(--surface)] px-5 py-2.5 text-sm font-bold text-[var(--ink)]"
-              @click="releasePreview"
+              class="absolute right-4 top-4 grid size-10 place-items-center rounded-full bg-white/15 text-white backdrop-blur transition hover:bg-white/25 active:scale-90"
+              aria-label="close"
+              @click.stop="photoZoom = false"
             >
-              关闭
-            </button>
-            <button
-              type="button"
-              class="rounded-full bg-rose-600 px-5 py-2.5 text-sm font-bold text-white"
-              @click="downloadCard"
-            >
-              下载图片
+              <UIcon name="i-lucide-x" class="size-6" />
             </button>
           </div>
-        </div>
+        </Transition>
+
+        <Transition name="sheet-lightbox">
+          <div
+            v-if="cardPreviewUrl"
+            class="fixed inset-0 z-60 flex flex-col items-center justify-center gap-4 bg-slate-950/85 p-4 backdrop-blur-xs"
+            @click.self="releasePreview"
+          >
+            <img
+              :src="cardPreviewUrl"
+              alt="分享卡片"
+              class="sheet-lightbox-media max-h-[74vh] w-auto max-w-full rounded-2xl shadow-2xl"
+            >
+            <p class="text-center text-sm font-bold text-white/90">
+              长按图片保存相册，即可带照片和二维码发朋友圈或微信群
+            </p>
+            <div class="flex items-center gap-3">
+              <button
+                type="button"
+                class="rounded-full border border-[var(--line)] bg-[var(--surface)] px-5 py-2.5 text-sm font-bold text-[var(--ink)] transition active:scale-95"
+                @click="releasePreview"
+              >
+                关闭
+              </button>
+              <button
+                type="button"
+                class="rounded-full bg-rose-600 px-5 py-2.5 text-sm font-bold text-white transition hover:bg-rose-700 active:scale-95"
+                @click="downloadCard"
+              >
+                下载图片
+              </button>
+            </div>
+          </div>
+        </Transition>
       </div>
     </Transition>
   </Teleport>
 </template>
+
+<style scoped>
+.sheet-backdrop-enter-active {
+  transition: opacity 220ms var(--ease-soft-fade);
+}
+
+.sheet-backdrop-leave-active {
+  transition: opacity 180ms var(--ease-panel-out);
+}
+
+.sheet-backdrop-enter-from,
+.sheet-backdrop-leave-to {
+  opacity: 0;
+}
+
+.sheet-card {
+  transform-origin: var(--pv-ox, 50%) var(--pv-oy, 80%);
+}
+
+.sheet-backdrop-enter-active .sheet-card {
+  animation: sheet-card-in var(--dur-panel-in, 280ms) var(--ease-panel-in) both;
+}
+
+.sheet-backdrop-leave-active .sheet-card {
+  animation: sheet-card-out var(--dur-panel-out, 180ms) var(--ease-panel-out) both;
+}
+
+.sheet-lightbox-enter-active {
+  transition: opacity 200ms var(--ease-soft-fade);
+}
+
+.sheet-lightbox-leave-active {
+  transition: opacity 150ms ease-in;
+}
+
+.sheet-lightbox-enter-from,
+.sheet-lightbox-leave-to {
+  opacity: 0;
+}
+
+.sheet-lightbox-enter-active .sheet-lightbox-media {
+  animation: sheet-media-in 240ms var(--ease-panel-in) both;
+}
+
+.sheet-lightbox-leave-active .sheet-lightbox-media {
+  animation: sheet-media-out 150ms ease-in both;
+}
+
+@keyframes sheet-card-in {
+  from {
+    opacity: 0;
+    transform: translate3d(var(--pv-tx, 0px), var(--pv-ty, 14px), 0) scale(0.9);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes sheet-card-out {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(var(--pv-tx, 0px), var(--pv-ty, 10px), 0) scale(0.93);
+  }
+}
+
+@keyframes sheet-media-in {
+  from {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes sheet-media-out {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.95);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sheet-backdrop-enter-active .sheet-card,
+  .sheet-backdrop-leave-active .sheet-card,
+  .sheet-lightbox-enter-active .sheet-lightbox-media,
+  .sheet-lightbox-leave-active .sheet-lightbox-media {
+    animation: none !important;
+  }
+}
+</style>

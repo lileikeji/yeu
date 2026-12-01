@@ -5,5 +5,7 @@ import { handlePopularityWithdraw } from '../../../../modules/competition/popula
  * 微信票据、身份核验与作废逻辑完全一致。
  */
 export default defineEventHandler(event => handlePopularityWithdraw(event, {
-  requireBrowserOrigin: false
+  requireBrowserOrigin: false,
+  allowSessionTokenIdentity: true,
+  requireWechatTicket: true
 }))

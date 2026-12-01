@@ -18,12 +18,14 @@ import {
 } from './service'
 import { useAppDatabase } from '../../utils/database'
 import {
+  consumePopularityPageTicketNonce,
   detectAutomatedPopularityAgent,
   hasBrowserFetchMetadata,
   hasCrossSiteFetchMetadata,
   hasMatchingPopularityDeviceCookie,
   hasPopularityDeviceCookie,
   HYBRID_FIRST_VOTE_MIN_DWELL_MS,
+  isPopularityPageTicketNonceConsumed,
   issuePopularityPageTicket,
   POPULARITY_MIN_DWELL_MS,
   popularityEnvHash,
@@ -46,6 +48,8 @@ export interface PopularityVoteOptions {
   requireBrowserOrigin?: boolean
   /** 小程序没有 Cookie 罐，服务端签发的 d 令牌可代替会话 Cookie。 */
   allowSessionTokenIdentity?: boolean
+  /** 小程序通道必须携带有效微信登录态 vt，禁止以无 vt 身份绕过浏览器防线。 */
+  requireWechatTicket?: boolean
 }
 
 /**
@@ -73,7 +77,7 @@ export async function handlePopularityVote(
 
   const ip = getClientIpAddress(event)
   const ipHash = ip === 'unknown' ? null : popularityIpHash(security.secret, ip)
-  const cookiePresent = hasPopularityDeviceCookie(event)
+  const cookiePresent = hasPopularityDeviceCookie(event, security.secret)
   const userAgent = getHeader(event, 'user-agent') || ''
   const uaSummary = summarizePopularityUserAgent(userAgent)
   const envHash = popularityEnvHash(security.secret, event, input.env)
@@ -125,6 +129,13 @@ export async function handlePopularityVote(
       message,
       data: { code: 'POPULARITY_SCRIPT_BLOCKED', blockCode, message }
     })
+  }
+
+  if (options.requireWechatTicket === true && !hasValidWechatTicket) {
+    rejectScript(
+      'MINIAPP_TICKET_REQUIRED',
+      '请先在小程序内完成登录后再投票'
+    )
   }
 
   if (isWechatOnlyMode) {
@@ -236,12 +247,15 @@ export async function handlePopularityVote(
     rejectScript('MISSING_OR_INVALID_PAGE_TICKET', '页面投票凭证已过期，请刷新页面后重试')
   }
 
-  const isGuestFirstVote = !hasValidWechatTicket && options.requireBrowserOrigin !== false
+  const isGuestFirstVote = !hasValidWechatTicket
   if (isGuestFirstVote && !verifyPopularityVotePow(input.pageTicket!, input.singerId, input.pow)) {
     rejectScript('INVALID_VOTE_PROOF', '投票安全校验未通过，请刷新页面后重新点击投票')
   }
 
   const dwellMs = Math.max(0, now - pageTicket!.issuedAt)
+  if (isPopularityPageTicketNonceConsumed(pageTicket!.nonce, now)) {
+    rejectScript('PAGE_TICKET_REPLAYED', '页面投票凭证已使用，请刷新页面后重试', dwellMs)
+  }
   const minDwellMs = isGuestFirstVote && isHybridMode ? HYBRID_FIRST_VOTE_MIN_DWELL_MS : POPULARITY_MIN_DWELL_MS
   if (dwellMs < minDwellMs) {
     rejectScript('TOO_FAST_SUBMIT', '操作过快，请确认选手后重新点击投票', dwellMs)
@@ -261,11 +275,15 @@ export async function handlePopularityVote(
     })
     if (captchaNeed.required) {
       const captchaOk = Boolean(input.captchaId && input.captchaCode)
-        && verifyCaptcha(input.captchaId!, input.captchaCode!)
+        && verifyCaptcha(input.captchaId!, input.captchaCode!, ipHash ? { scope: ipHash } : undefined)
       if (!captchaOk) {
         rejectScript('CAPTCHA_REQUIRED', '这一步需要人机校验，请完成图形验证码后再投票', dwellMs)
       }
     }
+  }
+
+  if (!consumePopularityPageTicketNonce(pageTicket!.nonce, pageTicket!.expiresAt, now)) {
+    rejectScript('PAGE_TICKET_REPLAYED', '页面投票凭证已使用，请刷新页面后重试', dwellMs)
   }
 
   // 「打开页面」与「投出这一票」是两条独立漏斗：这里只做同源 IP 的弱比对。
@@ -369,8 +387,37 @@ export async function handlePopularityWithdraw(
   const isHybridMode = settings.authMode === 'hybrid'
   const ip = getClientIpAddress(event)
   assertRateLimit(event, `popularity-withdraw-ip:${ip}`, 30, 60_000, client)
+  const userAgent = getHeader(event, 'user-agent') || ''
+  const botReason = detectAutomatedPopularityAgent(userAgent)
+  if (botReason) {
+    throw createError({
+      statusCode: 403,
+      message: '请在微信或手机浏览器中打开投票页面',
+      data: { code: 'POPULARITY_SCRIPT_BLOCKED', blockCode: botReason, message: '请在微信或手机浏览器中打开投票页面' }
+    })
+  }
+  if (options.requireBrowserOrigin !== false && hasCrossSiteFetchMetadata(event)) {
+    throw createError({
+      statusCode: 403,
+      message: '非法跨站投票请求，请直接在页面内点击取消',
+      data: { code: 'POPULARITY_SCRIPT_BLOCKED', blockCode: 'CROSS_SITE_FETCH', message: '非法跨站投票请求，请直接在页面内点击取消' }
+    })
+  }
 
   const now = Date.now()
+  if (options.requireWechatTicket === true) {
+    const requiredTicket = input.vt ? verifyPopularityWechatTicket(security.secret, input.vt, now) : null
+    if (!requiredTicket || requiredTicket.eventId !== eventRow.id) {
+      throw createError({
+        statusCode: 403,
+        message: '请先在小程序内完成登录后再取消投票',
+        data: {
+          code: 'MINIAPP_TICKET_REQUIRED',
+          message: '请先在小程序内完成登录后再取消投票'
+        }
+      })
+    }
+  }
   let voterHash: string
   let pageTicketIdentity: string
   let voterOpenidHash: string | null = null
@@ -414,6 +461,13 @@ export async function handlePopularityWithdraw(
       voterOpenidHash = wechatTicket.openIdHash
       pageTicketIdentity = wechatTicket.openIdHash
     } else {
+      if (!hasMatchingPopularityDeviceCookie(event, security.secret, voterHash)) {
+        throw createError({
+          statusCode: 403,
+          message: '浏览器未保留投票会话 Cookie，请确认开启 Cookie 后刷新重试',
+          data: { code: 'POPULARITY_SCRIPT_BLOCKED', blockCode: 'MISSING_DEVICE_COOKIE', message: '浏览器未保留投票会话 Cookie，请确认开启 Cookie 后刷新重试' }
+        })
+      }
       pageTicketIdentity = identity.deviceHash
     }
   } else {
@@ -433,6 +487,13 @@ export async function handlePopularityWithdraw(
       input.d
     )
     voterHash = identity.deviceHash
+    if (!hasMatchingPopularityDeviceCookie(event, security.secret, voterHash)) {
+      throw createError({
+        statusCode: 403,
+        message: '浏览器未保留投票会话 Cookie，请确认开启 Cookie 后刷新重试',
+        data: { code: 'POPULARITY_SCRIPT_BLOCKED', blockCode: 'MISSING_DEVICE_COOKIE', message: '浏览器未保留投票会话 Cookie，请确认开启 Cookie 后刷新重试' }
+      })
+    }
     pageTicketIdentity = identity.deviceHash
     deviceTokenToReturn = identity.token
   }

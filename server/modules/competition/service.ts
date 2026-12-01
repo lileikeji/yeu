@@ -2654,6 +2654,12 @@ export function getPopularityAdminState(
   }
 }
 
+const POPULARITY_MAX_WITHDRAWS_PER_VOTER = 5
+
+function isModerationVoidedBallot(ballot: { voided: number | boolean, voidedReason: string | null | undefined }): boolean {
+  return Number(ballot.voided) === 1 && ballot.voidedReason !== 'voter_cancel'
+}
+
 export function getPopularityPublicState(
   client: DatabaseClient,
   eventId: string,
@@ -2683,8 +2689,10 @@ export function getPopularityPublicState(
         .sort((left, right) => Number(left.voteIndex ?? 0) - Number(right.voteIndex ?? 0))
     : []
   const activeMine = myBallots.filter(ballot => Number(ballot.voided) === 0)
-  const mine = myBallots[0] ?? null
+  const moderationVoidedMine = myBallots.filter(isModerationVoidedBallot)
+  const quotaConsumed = activeMine.length + moderationVoidedMine.length
   const mineActive = activeMine[0] ?? null
+  const mine = mineActive ?? myBallots[0] ?? null
 
   const authMode = normalizePopularityAuthMode(settings.authMode)
   const baseVotes = Math.max(1, Math.min(20, Number(settings.votesPerVoter) || 1))
@@ -2695,8 +2703,8 @@ export function getPopularityPublicState(
     : baseVotes
   const slotMode = votesPerVoter > 1 || maxVotesPerVoter > 1
   const allowRepeatVote = Boolean(settings.allowRepeatVote ?? true)
-  const votesUsed = activeMine.length
-  const votesRemaining = Math.max(0, votesPerVoter - votesUsed)
+  const votesUsed = slotMode ? quotaConsumed : activeMine.length
+  const votesRemaining = Math.max(0, votesPerVoter - (slotMode ? quotaConsumed : activeMine.length))
   const status = popularityStatusOf(settings)
   const results = popularityResultRows(candidates, activeBallots, activeBallots.length)
   const requiresWechatTicket = options.requiresWechatTicket ?? (authMode === 'wechat_mp' && !wechatVerified)
@@ -2704,10 +2712,11 @@ export function getPopularityPublicState(
     && !requiresWechatTicket
     && status === 'open'
     && candidates.length > 0
+    && moderationVoidedMine.length === 0
     && (!mine || (Number(mine.voided) === 0 && settings.allowChange && Number(mine.changeCount) < Number(settings.maxChanges)))
   const allowWithdraw = Boolean(settings.allowWithdraw ?? true)
   const showRankGap = Boolean(settings.showRankGap ?? false)
-  const revision = slotMode ? votesUsed : Number(mineActive?.version ?? 0)
+  const revision = slotMode ? quotaConsumed : Number(mineActive?.version ?? 0)
 
   return {
     title: settings.title,
@@ -2718,7 +2727,7 @@ export function getPopularityPublicState(
     allowChange: settings.allowChange,
     maxChanges: Number(settings.maxChanges),
     allowWithdraw,
-    canWithdraw: allowWithdraw && status === 'open' && activeMine.length > 0,
+    canWithdraw: allowWithdraw && status === 'open' && activeMine.some(ballot => Number(ballot.quarantined) === 0),
     passcodeRequired: Boolean(settings.passcodeRotate),
     votesPerVoter,
     wechatBonusVotes,
@@ -3092,8 +3101,10 @@ export function recordPopularityBallot(
         ))
         .all())
     .sort((left, right) => Number(left.voteIndex ?? 0) - Number(right.voteIndex ?? 0))
-  const existing = myBallots[0] ?? null
   const activeMine = myBallots.filter(ballot => Number(ballot.voided) === 0)
+  const moderationVoidedMine = myBallots.filter(isModerationVoidedBallot)
+  const quotaConsumed = activeMine.length + moderationVoidedMine.length
+  const existing = activeMine[0] ?? myBallots[0] ?? null
   const authMode = normalizePopularityAuthMode(settings.authMode)
   const baseVotes = Math.max(1, Math.min(20, Number(settings.votesPerVoter) || 1))
   const wechatBonusVotes = authMode === 'hybrid' ? clampPopularityBonusVotes(settings.wechatBonusVotes) : 0
@@ -3117,7 +3128,7 @@ export function recordPopularityBallot(
     existing && Number(existing.voided) === 1 && existing.voidedReason === 'voter_cancel'
   )
 
-  if (!slotMode && existing && Number(existing.voided) === 1 && !voterCancelled) {
+  if (!slotMode && moderationVoidedMine.length > 0) {
     conflictError('POPULARITY_BALLOT_VOIDED', '当前选票已被风控作废，无法更改')
   }
 
@@ -3144,7 +3155,10 @@ export function recordPopularityBallot(
       if (!allowRepeatVote && myBallots.some(ballot => ballot.singerId === singerId && Number(ballot.voided) === 0)) {
         conflictError('POPULARITY_VOTE_DUPLICATE', '同一选手最多投 1 票，请把票投给其他选手')
       }
-      if (activeMine.length >= votesPerVoter) {
+      if (quotaConsumed >= votesPerVoter) {
+        if (moderationVoidedMine.length > 0) {
+          conflictError('POPULARITY_BALLOT_VOIDED', '当前选票已被风控作废，无法继续补投')
+        }
         if (authMode === 'hybrid' && !hasWechatIdentity && wechatBonusVotes > 0) {
           conflictError(
             'POPULARITY_HYBRID_BASE_LIMIT',
@@ -3153,7 +3167,7 @@ export function recordPopularityBallot(
         }
         conflictError('POPULARITY_VOTE_LIMIT', `每人最多投 ${votesPerVoter} 票，你的票已经投满`)
       }
-      if (revision != null && revision !== activeMine.length) {
+      if (revision != null && revision !== quotaConsumed) {
         conflictError('POPULARITY_CONFLICT', '投票状态已经变化，请刷新页面后重试')
       }
     } else if (revision != null && revision !== 0) {
@@ -3294,7 +3308,11 @@ export function recordPopularityBallot(
           conflictError('POPULARITY_VOTE_DUPLICATE', '同一选手最多投 1 票，请把票投给其他选手')
         }
         const racedActive = racedRows.filter(ballot => Number(ballot.voided) === 0)
-        if (racedActive.length >= votesPerVoter) {
+        const racedModerationVoided = racedRows.filter(isModerationVoidedBallot)
+        if (racedActive.length + racedModerationVoided.length >= votesPerVoter) {
+          if (racedModerationVoided.length > 0) {
+            conflictError('POPULARITY_BALLOT_VOIDED', '当前选票已被风控作废，无法继续补投')
+          }
           if (authMode === 'hybrid' && !hasWechatIdentity && wechatBonusVotes > 0) {
             conflictError(
               'POPULARITY_HYBRID_BASE_LIMIT',
@@ -3440,11 +3458,26 @@ export function withdrawPopularityBallot(
           eq(competitionPopularityBallots.deviceHash, deviceHash)
         ))
         .all())
+  const voterCancelledCount = rows.filter(
+    row => Number(row.voided) === 1 && row.voidedReason === 'voter_cancel'
+  ).length
+  if (voterCancelledCount >= POPULARITY_MAX_WITHDRAWS_PER_VOTER) {
+    conflictError('POPULARITY_WITHDRAW_LIMIT', '取消投票次数已达上限')
+  }
+
   const active = rows.filter(row => Number(row.voided) === 0)
   const target = options.singerId
-    ? active.find(row => row.singerId === options.singerId) ?? null
-    : active[0] ?? null
-  if (!target) conflictError('POPULARITY_BALLOT_MISSING', '你没有可取消的选票')
+    ? active.find(row => row.singerId === options.singerId && Number(row.quarantined) === 0) ?? null
+    : active.find(row => Number(row.quarantined) === 0) ?? null
+  if (!target) {
+    const hasQuarantinedMatch = options.singerId
+      ? active.some(row => row.singerId === options.singerId && Number(row.quarantined) === 1)
+      : active.some(row => Number(row.quarantined) === 1)
+    if (hasQuarantinedMatch) {
+      conflictError('POPULARITY_BALLOT_QUARANTINED', '该选票正在风控复核中，暂不支持取消')
+    }
+    conflictError('POPULARITY_BALLOT_MISSING', '你没有可取消的选票')
+  }
 
   const now = options.now ?? Date.now()
   client.db.update(competitionPopularityBallots).set({

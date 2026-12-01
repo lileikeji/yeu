@@ -7,6 +7,7 @@ import {
 } from '../../../../modules/competition/service'
 import { useAppDatabase } from '../../../../utils/database'
 import {
+  detectAutomatedPopularityAgent,
   issuePopularityPageTicket,
   popularityIpHash,
   resolvePopularityDevice,
@@ -18,12 +19,19 @@ import { evaluatePopularityCaptchaNeed } from '../../../../modules/competition/p
 import { getSecurityConfig, assertTrustedOrigin } from '../../../../utils/security'
 import { parseQuery } from '../../../../utils/validation'
 import { getClientIpAddress } from '../../../../utils/client-ip'
-import { setHeader } from 'h3'
+import { getHeader, setHeader } from 'h3'
 
 export default defineEventHandler((event) => {
   setHeader(event, 'Cache-Control', 'no-store')
   setHeader(event, 'CDN-Cache-Control', 'no-store')
   assertTrustedOrigin(event)
+  if (detectAutomatedPopularityAgent(getHeader(event, 'user-agent') || '') === 'BOT_USER_AGENT') {
+    throw createError({
+      statusCode: 403,
+      message: '请在微信或手机浏览器中打开投票页面',
+      data: { code: 'POPULARITY_SCRIPT_BLOCKED', blockCode: 'BOT_USER_AGENT', message: '请在微信或手机浏览器中打开投票页面' }
+    })
+  }
   const client = useAppDatabase(event)
   const ip = getClientIpAddress(event)
   // 开票瞬间整场观众会一起打开投票页，校园网 NAT 后同一出口 IP 的并发很高；
