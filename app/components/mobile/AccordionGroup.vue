@@ -312,9 +312,8 @@ function toggle(id: string): void {
   .acc__list {
     transition: opacity var(--motion-quick, 120ms) linear;
     transition-duration: var(--motion-quick, 120ms) !important;
-    /* 降级下不再错开：否则展开后先空白 60ms 再淡入。 */
+    /* 降级下延迟归零：否则展开后会先空白再淡入。 */
     transition-delay: 0s !important;
-    /* 降级下不再错开：否则展开后先空白 60ms 再淡入。 */
   }
 }
 </style>
