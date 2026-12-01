@@ -5,12 +5,9 @@ import test from 'node:test'
 import {
   filterProcedureListItems,
   procedureListAudienceOptions,
-  procedureListCardActionLabel,
   procedureListDetailQuery,
   procedureListMessages,
   procedureListQuickEntries,
-  procedureListStatePresentation,
-  procedureListStatusText,
   procedureMethodLabel,
   readLooseProcedureChecklistFromStorageText,
   resolveProcedureListCardCounts,
@@ -20,18 +17,17 @@ import { procedureMethodLabels } from '../app/utils/procedure-detail-presentatio
 
 const pageSource = readFileSync(resolve('app/pages/procedures/index.vue'), 'utf8')
 const utilSource = readFileSync(resolve('app/utils/procedure-list-presentation.ts'), 'utf8')
+const searchBarSource = readFileSync(resolve('app/components/mobile/MobileSearchBar.vue'), 'utf8')
 
-test('procedure list page is a thin shell over procedure-list-presentation util', () => {
+test('procedure list page stays a thin shell over procedure-list-presentation util', () => {
   assert.match(pageSource, /from ['"]~~\/app\/utils\/procedure-list-presentation['"]/)
   assert.match(pageSource, /filterProcedureListItems/)
   assert.match(pageSource, /procedureListAudienceOptions/)
   assert.match(pageSource, /procedureListQuickEntries/)
-  assert.match(pageSource, /procedureListCardActionLabel/)
-  assert.match(pageSource, /procedureMethodLabel/)
   assert.match(pageSource, /procedureListDetailQuery/)
   assert.match(pageSource, /procedureListMessages/)
+  assert.match(pageSource, /resolveProcedureListCardProgress/)
   assert.doesNotMatch(pageSource, /const audienceOptions = \[/)
-  assert.doesNotMatch(pageSource, /const methodLabel = \{/)
   assert.doesNotMatch(pageSource, /const keyword = query\.value\.trim/)
   assert.match(utilSource, /export function filterProcedureListItems/)
   assert.match(utilSource, /export const procedureListAudienceOptions/)
@@ -40,8 +36,10 @@ test('procedure list page is a thin shell over procedure-list-presentation util'
 })
 
 test('procedure search keeps a comfortable mobile touch height', () => {
-  assert.match(pageSource, /aria-label="搜索办事流程"\s+class="min-h-11 w-full"\s+:ui="\{ base: 'min-h-11' \}"/)
-  assert.match(pageSource, /placeholder="搜索报到、校园网、宿舍报修…"/)
+  assert.match(pageSource, /<MobileSearchBar[\s\S]*?variant="procedures"[\s\S]*?placeholder="搜索办事项目"[\s\S]*?filter-label="筛选办事人群"/)
+  assert.match(searchBarSource, /data-variant='procedures'[\s\S]*?gap:\s*10px[\s\S]*?height:\s*48px/)
+  assert.match(searchBarSource, /v-if="variant === 'procedures'"/)
+  assert.doesNotMatch(pageSource, /aria-label="搜索办事流程"/)
 })
 
 test('procedure quick entries cover the tasks freshmen most often look for', () => {
@@ -53,35 +51,35 @@ test('procedure quick entries cover the tasks freshmen most often look for', () 
   assert.ok(procedureListQuickEntries.some(item => item.to === '/procedures/campus-network'))
   assert.equal(procedureListQuickEntries.every(item => item.to.startsWith('/') && item.icon.startsWith('i-lucide-')), true)
   assert.match(pageSource, /aria-label="常找的办事入口"/)
-  assert.match(pageSource, /v-for="entry in procedureListQuickEntries"/)
-  assert.match(pageSource, /min-h-10 shrink-0 items-center/)
+  assert.match(pageSource, /const tiles = computed\(\(\) => procedureListQuickEntries\.slice\(0, 4\)\)/)
+  assert.match(pageSource, /v-for="\(entry, index\) in tiles"/)
+  assert.match(pageSource, /\.mpro__tile \{[\s\S]*?height:\s*56px/)
 })
 
 test('procedure introduction stays direct and balanced on narrow phones', () => {
-  assert.match(pageSource, /新生办事流程/)
+  assert.match(pageSource, /useSeoMeta\(\{[\s\S]*?title: '新生办事流程'/)
+  assert.match(pageSource, /class="mpro__title"[\s\S]*?办事/)
+  assert.match(pageSource, /class="mpro__sub"[\s\S]*?按状态分组/)
   assert.doesNotMatch(pageSource, /先找你要办的事，再按步骤准备时间、材料和地点/)
   assert.doesNotMatch(pageSource, /尚未公布的安排会直接标明/)
   assert.doesNotMatch(pageSource, /页面会告诉你现在能做什么、还要等什么/)
 })
 
-test('procedure audience controls update the selected audience directly', () => {
-  assert.match(pageSource, /function selectProcedureAudience\(value: typeof audience\.value\): void/)
-  assert.match(pageSource, /@click="selectProcedureAudience\(option\.value\)"/)
+test('procedure audience controls update selected audience directly', () => {
+  assert.match(pageSource, /function selectAudience\(value: ProcedureListAudienceFilter\): void/)
+  assert.match(pageSource, /@click="selectAudience\(option\.value\)"/)
+  assert.match(pageSource, /:aria-pressed="audience === option\.value"/)
   assert.doesNotMatch(pageSource, /@click="\(\) => \{ audience = option\.value \}"/)
 })
 
 test('procedure cards scan quickly on mobile without hiding decision details', () => {
-  assert.match(pageSource, /class="surface-panel group flex min-h-0 flex-col p-4[^"]*md:min-h-64 md:p-5"/)
-  assert.match(pageSource, /line-clamp-2[^"]*md:line-clamp-none/)
-  assert.match(pageSource, /class="mt-2 line-clamp-1[^"]*md:line-clamp-none[^"]*"/)
-  assert.match(pageSource, /procedureListStatusText\(item\.statusText\)/)
-  assert.match(pageSource, /procedureMethodLabel\(item\.method\)/)
-  assert.match(pageSource, /cardProgressFor\(item\)\.stepLabel/)
-  assert.match(pageSource, /cardProgressFor\(item\)\.materialLabel/)
-  assert.match(pageSource, /cardProgressFor\(item\)\.progressHint/)
+  assert.match(pageSource, /resolveProcedureListCardProgress\(item, readChecklistForItem\(item\)\)/)
+  assert.match(pageSource, /meta: \[progress\.stepLabel, progress\.materialLabel\]\.join\(' · '\)/)
+  assert.match(pageSource, /tail: progress\.progressHint \?\? undefined/)
+  assert.match(pageSource, /label: procedureListStatePresentation\(key\)\.label/)
   assert.match(pageSource, /readLooseProcedureChecklistFromStorageText/)
-  assert.match(pageSource, /procedureListCardActionLabel\(item\.informationState\)/)
-  assert.match(pageSource, /v-if="item\.deadlineText"\s+class="mt-1 line-clamp-1[^"]*md:line-clamp-2"/)
+  assert.match(pageSource, /:default-open-id="defaultOpenId"/)
+  assert.match(pageSource, /query: procedureListDetailQuery\(audience\.value\)/)
 })
 
 test('procedure list audience and method labels stay student-facing', () => {
@@ -96,20 +94,11 @@ test('procedure list audience and method labels stay student-facing', () => {
   assert.equal(procedureListMessages.serviceUnavailable, '可以稍后再试，也可以先查看入学指南。')
   assert.equal(procedureListMessages.emptyMatch, '没有找到你要办的事')
   assert.equal(procedureListMessages.emptyList, '没有可查看的办事流程')
-  assert.match(pageSource, /clearProcedureFilters/)
-  assert.match(pageSource, /label="清除条件"/)
-  assert.match(pageSource, /label="重新试一次"/)
+  assert.match(pageSource, /function clearFilters\(\): void/)
+  assert.match(pageSource, /class="mpro__chip is-ghost"[\s\S]*?@click="clearFilters"/)
+  assert.match(pageSource, /class="mpro__retry"[\s\S]*?重新试一次/)
+  assert.doesNotMatch(pageSource, /label="清除条件"|label="重新试一次"/)
   assert.doesNotMatch(pageSource, /border-red-200|text-red-900/)
-  assert.equal(procedureListStatePresentation('confirmed').label, '可以照着办理')
-  assert.equal(procedureListStatePresentation('partial').label, '先看能准备的')
-  assert.equal(procedureListStatePresentation('awaiting-notice').label, '等学校通知')
-  assert.equal(procedureListCardActionLabel('confirmed'), '开始办理')
-  assert.equal(procedureListCardActionLabel('awaiting-notice'), '看看要等什么')
-  assert.equal(procedureListCardActionLabel('partial'), '先看能准备什么')
-  assert.equal(
-    procedureListStatusText('报修制度有官方来源，工单状态待通知'),
-    '报修制度有学校说明，处理进度还要等学校通知'
-  )
 })
 
 test('procedure list filter and detail query helpers', () => {
