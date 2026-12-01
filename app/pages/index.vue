@@ -5,6 +5,8 @@ import { signalRelativeTime } from '~/utils/signal-presentation'
 import { buildHomeSearchTarget } from '~~/app/utils/home-presentation'
 import GlassShell from '~/components/mobile/GlassShell.vue'
 
+const { isAuthenticated } = useUserSession()
+
 useSeoMeta({
   title: '首页',
   description: '本科与专升本新生的报到、校园地图、宿舍、校园网和校园生活入口。'
@@ -166,6 +168,16 @@ const noticeRows = computed(() => {
         <p class="mhome__brand">
           迎新指南<span>学生整理 · 非官方</span>
         </p>
+        <NuxtLink
+          :to="isAuthenticated ? '/me' : '/login'"
+          class="mhome__menu mhome__account"
+          :aria-label="isAuthenticated ? '个人中心' : '登录'"
+        >
+          <UIcon
+            name="i-lucide-user-round"
+            aria-hidden="true"
+          />
+        </NuxtLink>
         <ThemeModeToggle />
         <button
           type="button"
@@ -182,22 +194,24 @@ const noticeRows = computed(() => {
         </button>
       </header>
 
-      <nav
-        v-if="menuOpen"
-        id="mhome-menu"
-        class="mhome__nav"
-        aria-label="站点导航"
-      >
-        <NuxtLink
-          v-for="item in menuLinks"
-          :key="item.to"
-          :to="item.to"
-          class="mhome__navlink"
-          @click="menuOpen = false"
+      <Transition name="mhome-nav">
+        <nav
+          v-if="menuOpen"
+          id="mhome-menu"
+          class="mhome__nav"
+          aria-label="站点导航"
         >
-          {{ item.label }}
-        </NuxtLink>
-      </nav>
+          <NuxtLink
+            v-for="item in menuLinks"
+            :key="item.to"
+            :to="item.to"
+            class="mhome__navlink"
+            @click="menuOpen = false"
+          >
+            {{ item.label }}
+          </NuxtLink>
+        </nav>
+      </Transition>
 
       <div class="mhome__scroll">
         <div class="mhome__page">
@@ -401,6 +415,7 @@ const noticeRows = computed(() => {
   border-radius: 14px;
   background: var(--surface);
   box-shadow: 0 12px 32px color-mix(in oklab, var(--ink) 12%, transparent);
+  transform-origin: top right;
 }
 
 .mhome__navlink {
@@ -417,6 +432,43 @@ const noticeRows = computed(() => {
 
 .mhome__navlink:active {
   background: var(--press-bg);
+}
+
+.mhome__account {
+  margin-right: 0;
+  text-decoration: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .mhome-nav-enter-active { animation: mhome-nav-in var(--motion-medium) var(--ease-spring) both; }
+  .mhome-nav-leave-active { animation: mhome-nav-out var(--motion-fast) var(--ease-standard) both; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mhome-nav-enter-active { animation: mhome-nav-fade-in var(--motion-quick) linear both; }
+  .mhome-nav-leave-active { animation: mhome-nav-fade-out var(--motion-quick) linear both; }
+}
+
+@keyframes mhome-nav-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
+@keyframes mhome-nav-out {
+  to {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes mhome-nav-fade-in {
+  from { opacity: 0; }
+}
+
+@keyframes mhome-nav-fade-out {
+  to { opacity: 0; }
 }
 
 .mhome__scroll {

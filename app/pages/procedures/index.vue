@@ -13,6 +13,8 @@ import {
 import { buildProcedureChecklistStorageKey } from '~~/app/utils/procedure-detail-presentation'
 import GlassShell from '~/components/mobile/GlassShell.vue'
 
+const { isAuthenticated } = useUserSession()
+
 const { data, error, refresh } = await usePublicProcedureList()
 
 useSeoMeta({
@@ -148,6 +150,16 @@ onBeforeUnmount(() => {
           <p class="mpro__brand">
             迎新指南<span>学生整理 · 非官方</span>
           </p>
+          <NuxtLink
+            :to="isAuthenticated ? '/me' : '/login'"
+            class="mpro__menu mpro__account"
+            :aria-label="isAuthenticated ? '个人中心' : '登录'"
+          >
+            <UIcon
+              name="i-lucide-user-round"
+              aria-hidden="true"
+            />
+          </NuxtLink>
           <ThemeModeToggle />
           <button
             type="button"
@@ -347,6 +359,11 @@ onBeforeUnmount(() => {
   color: var(--ink);
   opacity: 0.75;
   font-size: 20px;
+}
+
+.mpro__account {
+  margin-right: 0;
+  text-decoration: none;
 }
 
 .mpro__scroll {

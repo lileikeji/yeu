@@ -8,6 +8,8 @@ import {
 } from '~~/app/utils/guide-list-presentation'
 import GlassShell from '~/components/mobile/GlassShell.vue'
 
+const { isAuthenticated } = useUserSession()
+
 useSeoMeta({
   title: '新生指南',
   description: '本科与专升本新生的报到、校园地图、校园一卡通、校园网、学习图书馆、安全医疗、快递外卖及社团指南。'
@@ -74,6 +76,16 @@ const groups = computed(() => guideListCategories
         <p class="mgal__brand">
           迎新指南<span>学生整理 · 非官方</span>
         </p>
+        <NuxtLink
+          :to="isAuthenticated ? '/me' : '/login'"
+          class="mgal__menu mgal__account"
+          :aria-label="isAuthenticated ? '个人中心' : '登录'"
+        >
+          <UIcon
+            name="i-lucide-user-round"
+            aria-hidden="true"
+          />
+        </NuxtLink>
         <ThemeModeToggle />
         <button
           type="button"
@@ -199,6 +211,11 @@ const groups = computed(() => guideListCategories
   color: var(--ink);
   font-size: 20px;
   opacity: 0.75;
+}
+
+.mgal__account {
+  margin-right: 0;
+  text-decoration: none;
 }
 
 .mgal__scroll {

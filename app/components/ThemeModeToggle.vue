@@ -150,7 +150,10 @@ onBeforeUnmount(removeListeners)
 </script>
 
 <template>
-  <span ref="root" class="theme-toggle-root">
+  <span
+    ref="root"
+    class="theme-toggle-root"
+  >
     <button
       ref="trigger"
       type="button"
@@ -178,76 +181,88 @@ onBeforeUnmount(removeListeners)
       </span>
     </button>
     <Teleport to="body">
-      <div
-        v-if="open"
-        ref="panel"
-        class="theme-menu"
-        role="menu"
-        aria-label="外观主题"
-        :style="panelStyle"
-        @keydown="onPanelKeydown"
-      >
-        <div class="theme-menu__group" role="group" aria-label="外观">
-          <div class="theme-menu__label" aria-hidden="true">
-            外观
-          </div>
-          <button
-            v-for="option in themeOptions"
-            :key="option.value"
-            type="button"
-            role="menuitemradio"
-            class="theme-menu__item"
-            :aria-checked="mode === option.value"
-            @click="chooseMode(option.value)"
-          >
-            <UIcon
-              :name="option.icon"
-              class="theme-menu__icon"
-              aria-hidden="true"
-            />
-            <span class="theme-menu__text">{{ option.label }}</span>
-            <UIcon
-              v-if="mode === option.value"
-              name="i-lucide-check"
-              class="theme-menu__check"
-              aria-hidden="true"
-            />
-          </button>
-        </div>
+      <Transition name="theme-menu">
         <div
-          v-if="palettes.length > 1"
-          class="theme-menu__group"
-          role="group"
-          aria-label="主题配色"
+          v-if="open"
+          ref="panel"
+          class="theme-menu"
+          role="menu"
+          aria-label="外观主题"
+          :style="panelStyle"
+          @keydown="onPanelKeydown"
         >
-          <div class="theme-menu__label" aria-hidden="true">
-            主题配色
-          </div>
-          <button
-            v-for="option in palettes"
-            :key="option.id"
-            type="button"
-            role="menuitemradio"
-            class="theme-menu__item"
-            :aria-checked="palette === option.id"
-            @click="choosePalette(option.id)"
+          <div
+            class="theme-menu__group"
+            role="group"
+            aria-label="外观"
           >
-            <UIcon
-              name="i-lucide-circle"
-              class="theme-menu__icon theme-menu__swatch"
-              :class="option.swatchClass"
+            <div
+              class="theme-menu__label"
               aria-hidden="true"
-            />
-            <span class="theme-menu__text">{{ option.label }}</span>
-            <UIcon
-              v-if="palette === option.id"
-              name="i-lucide-check"
-              class="theme-menu__check"
+            >
+              外观
+            </div>
+            <button
+              v-for="option in themeOptions"
+              :key="option.value"
+              type="button"
+              role="menuitemradio"
+              class="theme-menu__item"
+              :aria-checked="mode === option.value"
+              @click="chooseMode(option.value)"
+            >
+              <UIcon
+                :name="option.icon"
+                class="theme-menu__icon"
+                aria-hidden="true"
+              />
+              <span class="theme-menu__text">{{ option.label }}</span>
+              <UIcon
+                v-if="mode === option.value"
+                name="i-lucide-check"
+                class="theme-menu__check"
+                aria-hidden="true"
+              />
+            </button>
+          </div>
+          <div
+            v-if="palettes.length > 1"
+            class="theme-menu__group"
+            role="group"
+            aria-label="主题配色"
+          >
+            <div
+              class="theme-menu__label"
               aria-hidden="true"
-            />
-          </button>
+            >
+              主题配色
+            </div>
+            <button
+              v-for="option in palettes"
+              :key="option.id"
+              type="button"
+              role="menuitemradio"
+              class="theme-menu__item"
+              :aria-checked="palette === option.id"
+              @click="choosePalette(option.id)"
+            >
+              <UIcon
+                name="i-lucide-circle"
+                class="theme-menu__icon theme-menu__swatch"
+                :class="option.swatchClass"
+                aria-hidden="true"
+              />
+              <span class="theme-menu__text">{{ option.label }}</span>
+              <UIcon
+                v-if="palette === option.id"
+                name="i-lucide-check"
+                class="theme-menu__check"
+                aria-hidden="true"
+              />
+            </button>
+          </div>
         </div>
-      </div>
+      </Transition>
     </Teleport>
   </span>
 </template>
@@ -300,6 +315,39 @@ onBeforeUnmount(removeListeners)
   background: var(--surface);
   color: var(--ink);
   box-shadow: 0 12px 32px rgb(0 0 0 / 18%);
+  transform-origin: top right;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .theme-menu-enter-active { animation: theme-menu-in var(--dur-panel-in) var(--ease-panel-in) both; }
+  .theme-menu-leave-active { animation: theme-menu-out var(--dur-panel-out) var(--ease-panel-out) both; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .theme-menu-enter-active { animation: theme-menu-fade-in 120ms linear both; }
+  .theme-menu-leave-active { animation: theme-menu-fade-out 120ms linear both; }
+}
+
+@keyframes theme-menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.96);
+  }
+}
+
+@keyframes theme-menu-out {
+  to {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+}
+
+@keyframes theme-menu-fade-in {
+  from { opacity: 0; }
+}
+
+@keyframes theme-menu-fade-out {
+  to { opacity: 0; }
 }
 
 .theme-menu__group + .theme-menu__group {

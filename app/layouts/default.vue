@@ -87,6 +87,8 @@ const icpNumber = computed(() => String(runtimeConfig.public.icpNumber || '').tr
 const isHomePage = computed(() => route.path === '/')
 const isMapPage = computed(() => route.path === '/map' || route.path.startsWith('/map/'))
 const isSearchPage = computed(() => route.path === '/search' || route.path.startsWith('/search/'))
+// 账号页自己就是入口，顶栏不再放一个指向自身的账号按钮。
+const isAccountPage = computed(() => route.path === '/login' || route.path === '/me' || route.path.startsWith('/me/'))
 const useCompactPageDensity = computed(() => !isHomePage.value && !isMapPage.value)
 
 function shareCurrentPage(): void {
@@ -190,7 +192,7 @@ function shareCurrentPage(): void {
 
         <div class="relative z-20 flex shrink-0 items-center gap-1 md:gap-1.5">
           <UButton
-            v-if="!isAuthenticated"
+            v-if="!isAuthenticated && !isAccountPage"
             to="/login"
             icon="i-lucide-user-round"
             color="primary"
@@ -201,7 +203,7 @@ function shareCurrentPage(): void {
             <span class="hidden sm:inline">登录</span>
           </UButton>
           <UButton
-            v-else
+            v-else-if="!isAccountPage"
             to="/me"
             icon="i-lucide-user-round"
             color="neutral"

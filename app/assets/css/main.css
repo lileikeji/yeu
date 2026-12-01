@@ -160,6 +160,15 @@
 
 /* reduced-motion（motion.md §5）：位移与缩放归零，只保留 120ms 的透明度档；
    M10 校车线在页面侧按该媒体查询直接画完整条线。 */
+/* iOS Safari 聚焦小于 16px 的输入框会放大整页，刷新后看着像排版错位。 */
+@media (max-width: 767px) {
+  input:not([type='checkbox']):not([type='radio']):not([type='range']),
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   :root {
     --motion-rise: 0px;
