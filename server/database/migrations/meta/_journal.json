@@ -743,6 +743,13 @@
                         "when":  1798300000000,
                         "tag":  "0105_popularity_captcha_toggle",
                         "breakpoints":  true
+                    },
+                    {
+                        "idx":  106,
+                        "version":  "6",
+                        "when":  1798400000000,
+                        "tag":  "0106_competition_final_song_original",
+                        "breakpoints":  true
                     }
                 ]
 }

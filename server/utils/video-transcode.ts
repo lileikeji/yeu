@@ -72,15 +72,50 @@ function transcodeArgs(encoder: string, source: string, target: string): string[
   ]
 }
 
+function runFfmpeg(args: string[]): Promise<boolean> {
+  return new Promise(resolve => {
+    const child = spawn(ffmpegBinary(), args, { stdio: 'ignore' })
+    child.on('error', () => resolve(false))
+    child.on('close', code => resolve(code === 0))
+  })
+}
+
 /** 本地文件转 MP4：成功返回 true，ffmpeg 缺失或转码失败返回 false。 */
 export async function transcodeFileToMp4(source: string, target: string): Promise<boolean> {
   const encoder = await availableH264Encoder()
   if (!encoder) return false
-  return new Promise(resolve => {
-    const child = spawn(ffmpegBinary(), transcodeArgs(encoder, source, target), { stdio: 'ignore' })
-    child.on('error', () => resolve(false))
-    child.on('close', code => resolve(code === 0))
-  })
+  return runFfmpeg(transcodeArgs(encoder, source, target))
+}
+
+/**
+ * 只换封装、不重编码：H.264 的 MOV/MKV/AVI 转成 MP4 只要几百毫秒，
+ * 比起整段转码省掉几分钟 CPU。音频一律重编成 AAC——ffmpeg 会把 PCM 原样塞进 MP4，
+ * 浏览器放这种文件只有画面没有声音。
+ */
+export async function remuxToMp4(source: string, target: string): Promise<boolean> {
+  return runFfmpeg([
+    '-y',
+    '-hide_banner',
+    '-loglevel',
+    'error',
+    '-i',
+    source,
+    '-map',
+    '0:v:0',
+    '-map',
+    '0:a:0?',
+    '-c:v',
+    'copy',
+    '-c:a',
+    'aac',
+    '-b:a',
+    '160k',
+    '-movflags',
+    '+faststart',
+    '-max_muxing_queue_size',
+    '1024',
+    target
+  ])
 }
 
 /** 内存里的一段视频转 MP4；只在文件很小时用（大文件走 COS + 临时文件）。 */
