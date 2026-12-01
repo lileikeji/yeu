@@ -1,0 +1,345 @@
+import { getSharedDevice, hasWebGpu } from '../device'
+import { buildLineVertices, buildPinVertices, findPinCenters, matchPinCenters, LINE_VERTEX_STRIDE, PIN_VERTEX_STRIDE } from './geometry'
+import type { PinInstance, ScreenPoint } from './levels'
+import { LINE_COLOR, LINE_WIDTH, PIN_COLOR, PIN_RADIUS } from './levels'
+
+/**
+ * WebGPU 覆盖物管线（webgpu.md §5）：透明 canvas 上画屏幕空间折线与圆图钉。
+ *
+ * 只在视口变化时重画（静止零帧）；命中测试在 CPU 做。readPins() 用同一套管线把
+ * 当前场景渲染到离屏纹理并读回像素，N1② 的「实际位置」只认这条 GPU readback。
+ */
+const MARGIN = 240
+const SHADER = `
+struct Size { width: f32, height: f32, offsetX: f32, offsetY: f32 };
+@group(0) @binding(0) var<uniform> size: Size;
+
+struct PinOut {
+  @builtin(position) pos: vec4f,
+  @location(0) local: vec2f,
+  @location(1) color: vec3f,
+};
+
+@vertex
+fn pinVs(
+  @location(0) position: vec2f,
+  @location(1) local: vec2f,
+  @location(2) color: vec3f
+) -> PinOut {
+  var out: PinOut;
+  out.pos = vec4f((position.x + size.offsetX) / size.width * 2.0 - 1.0, 1.0 - (position.y + size.offsetY) / size.height * 2.0, 0.0, 1.0);
+  out.local = local;
+  out.color = color;
+  return out;
+}
+
+@fragment
+fn pinFs(in: PinOut) -> @location(0) vec4f {
+  let distance = length(in.local);
+  if (distance > 1.0) { discard; }
+  return vec4f(in.color, smoothstep(1.0, 0.9, distance));
+}
+
+struct SolidOut {
+  @builtin(position) pos: vec4f,
+  @location(0) color: vec3f,
+};
+
+@vertex
+fn solidVs(@location(0) position: vec2f, @location(1) color: vec3f) -> SolidOut {
+  var out: SolidOut;
+  out.pos = vec4f((position.x + size.offsetX) / size.width * 2.0 - 1.0, 1.0 - (position.y + size.offsetY) / size.height * 2.0, 0.0, 1.0);
+  out.color = color;
+  return out;
+}
+
+@fragment
+fn solidFs(in: SolidOut) -> @location(0) vec4f {
+  return vec4f(in.color, 1.0);
+}
+`
+
+interface PipelineSet {
+  pins: GPURenderPipeline
+  line: GPURenderPipeline
+}
+
+export interface OverlayReadback {
+  expected: PinInstance[]
+  actual: Array<PinInstance | null>
+  width: number
+  height: number
+  margin: number
+}
+
+export class OverlayRenderer {
+  private canvas: HTMLCanvasElement | null = null
+  private context: GPUCanvasContext | null = null
+  private device: GPUDevice | null = null
+  private pipelines = new Map<GPUTextureFormat, PipelineSet>()
+  private uniform: GPUBuffer | null = null
+  private pinBuffer: GPUBuffer | null = null
+  private lineBuffer: GPUBuffer | null = null
+  private canvasFormat: GPUTextureFormat = 'rgba8unorm'
+  private width = 1
+  private height = 1
+  private dpr = 1
+  private pins: PinInstance[] = []
+  private line: ScreenPoint[] = []
+  private pinVertexCount = 0
+  private lineVertexCount = 0
+  private signature = ''
+  private disposed = false
+
+  private readTexture: GPUTexture | null = null
+  private readBuffer: GPUBuffer | null = null
+  private readWidth = 0
+  private readHeight = 0
+  private readBytesPerRow = 0
+  private readQueue: Promise<unknown> = Promise.resolve()
+
+  async mount(canvas: HTMLCanvasElement): Promise<void> {
+    if (!hasWebGpu()) return
+    this.canvas = canvas
+    const device = await getSharedDevice()
+    if (!device || this.disposed) return
+    this.device = device
+    const context = canvas.getContext('webgpu') as GPUCanvasContext | null
+    if (!context) return
+    this.context = context
+    this.canvasFormat = navigator.gpu.getPreferredCanvasFormat()
+    context.configure({ device, format: this.canvasFormat, alphaMode: 'premultiplied' })
+    this.pipelineFor(this.canvasFormat)
+    this.uniform = device.createBuffer({ size: 16, usage: 0x40 | 0x8 })
+    this.resize(canvas.clientWidth || 1, canvas.clientHeight || 1, window.devicePixelRatio || 1)
+    // mount 前 setScene 可能已按签名跳过；挂载完成后强制补一次上传与绘制。
+    this.signature = ''
+    this.upload()
+    this.drawCanvas()
+  }
+
+  get ready(): boolean {
+    return this.device !== null && this.context !== null
+  }
+
+  get pinPositions(): readonly PinInstance[] {
+    return this.pins
+  }
+
+  /** 图钉与折线都是地图容器 CSS 坐标；坐标没变就不重画（静止零帧）。 */
+  setScene(pins: readonly PinInstance[], line: readonly ScreenPoint[]): void {
+    const signature = pins.length + ':' + pins.map(pin => pin.id + ',' + pin.x.toFixed(2) + ',' + pin.y.toFixed(2)).join(';').length + ':' + pins[0]?.x.toFixed(2) + ',' + pins[0]?.y.toFixed(2) + ':' + line.length
+    this.pins = pins.map(pin => ({ ...pin }))
+    this.line = line.map(point => ({ ...point }))
+    if (signature === this.signature) return
+    this.signature = signature
+    this.upload()
+    this.drawCanvas()
+  }
+
+  resize(width: number, height: number, dpr: number): void {
+    if (!this.device || !this.canvas) return
+    const w = Math.max(1, Math.round(width))
+    const h = Math.max(1, Math.round(height))
+    if (w === this.width && h === this.height && dpr === this.dpr) return
+    this.width = w
+    this.height = h
+    this.dpr = dpr
+    this.canvas.width = Math.max(1, Math.round(w * dpr))
+    this.canvas.height = Math.max(1, Math.round(h * dpr))
+    this.drawCanvas()
+  }
+
+  /** 强制重画一次（N1① 的 burst 用）。 */
+  invalidate(): void {
+    this.upload()
+    this.drawCanvas()
+  }
+
+  /** GPU readback：同一套管线渲染到离屏纹理，扫描图钉色连通域质心。 */
+  readPins(): Promise<OverlayReadback> {
+    const expected = this.pins.map(pin => ({ ...pin }))
+    const run = () => this.readPinsNow(expected)
+    const next = this.readQueue.then(run, run)
+    this.readQueue = next.catch(() => undefined)
+    return next
+  }
+
+  destroy(): void {
+    this.disposed = true
+    this.readTexture?.destroy()
+    this.readBuffer?.destroy()
+    this.pinBuffer?.destroy()
+    this.lineBuffer?.destroy()
+    this.uniform?.destroy()
+    this.context?.unconfigure()
+    this.readTexture = null
+    this.readBuffer = null
+    this.pinBuffer = null
+    this.lineBuffer = null
+    this.uniform = null
+    this.context = null
+    this.device = null
+    this.canvas = null
+  }
+
+  private pipelineFor(format: GPUTextureFormat): PipelineSet {
+    const cached = this.pipelines.get(format)
+    if (cached) return cached
+    const device = this.device!
+    const module = device.createShaderModule({ code: SHADER })
+    const pins: GPURenderPipelineDescriptor = {
+      layout: 'auto',
+      vertex: {
+        module,
+        entryPoint: 'pinVs',
+        buffers: [{
+          arrayStride: PIN_VERTEX_STRIDE * 4,
+          attributes: [
+            { shaderLocation: 0, offset: 0, format: 'float32x2' },
+            { shaderLocation: 1, offset: 8, format: 'float32x2' },
+            { shaderLocation: 2, offset: 16, format: 'float32x3' }
+          ]
+        }]
+      },
+      fragment: { module, entryPoint: 'pinFs', targets: [{ format, blend: {
+        color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+        alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' }
+      } }] },
+      primitive: { topology: 'triangle-list' }
+    }
+    const line: GPURenderPipelineDescriptor = {
+      layout: 'auto',
+      vertex: {
+        module,
+        entryPoint: 'solidVs',
+        buffers: [{
+          arrayStride: LINE_VERTEX_STRIDE * 4,
+          attributes: [
+            { shaderLocation: 0, offset: 0, format: 'float32x2' },
+            { shaderLocation: 1, offset: 8, format: 'float32x3' }
+          ]
+        }]
+      },
+      fragment: { module, entryPoint: 'solidFs', targets: [{ format, blend: {
+        color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+        alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' }
+      } }] },
+      primitive: { topology: 'triangle-list' }
+    }
+    const set = { pins: device.createRenderPipeline(pins), line: device.createRenderPipeline(line) }
+    this.pipelines.set(format, set)
+    return set
+  }
+
+  private upload(pins: readonly PinInstance[] = this.pins): void {
+    const device = this.device
+    if (!device) return
+    const pinData = buildPinVertices(pins, PIN_RADIUS, PIN_COLOR)
+    const lineData = buildLineVertices(this.line, LINE_WIDTH, LINE_COLOR)
+    this.pinVertexCount = pinData.length / PIN_VERTEX_STRIDE
+    this.lineVertexCount = lineData.length / LINE_VERTEX_STRIDE
+    if (!this.pinBuffer || this.pinBuffer.size < pinData.byteLength) {
+      this.pinBuffer?.destroy()
+      this.pinBuffer = null
+      if (pinData.byteLength) this.pinBuffer = device.createBuffer({ size: pinData.byteLength, usage: 0x20 | 0x8 })
+    }
+    if (!this.lineBuffer || this.lineBuffer.size < lineData.byteLength) {
+      this.lineBuffer?.destroy()
+      this.lineBuffer = null
+      if (lineData.byteLength) this.lineBuffer = device.createBuffer({ size: lineData.byteLength, usage: 0x20 | 0x8 })
+    }
+    if (pinData.byteLength) device.queue.writeBuffer(this.pinBuffer!, 0, pinData)
+    if (lineData.byteLength) device.queue.writeBuffer(this.lineBuffer!, 0, lineData)
+  }
+
+  private encode(
+    view: GPUTextureView,
+    width: number,
+    height: number,
+    offsetX: number,
+    format: GPUTextureFormat
+  ): GPUCommandEncoder {
+    const device = this.device!
+    device.queue.writeBuffer(this.uniform!, 0, new Float32Array([width, height, offsetX, 0]))
+    const set = this.pipelineFor(format)
+    const encoder = device.createCommandEncoder()
+    const pass = encoder.beginRenderPass({
+      colorAttachments: [{ view, loadOp: 'clear', clearValue: { r: 0, g: 0, b: 0, a: 0 }, storeOp: 'store' }]
+    })
+    if (this.lineBuffer) {
+      pass.setPipeline(set.line)
+      pass.setBindGroup(0, device.createBindGroup({
+        layout: set.line.getBindGroupLayout(0),
+        entries: [{ binding: 0, resource: { buffer: this.uniform! } }]
+      }))
+      pass.setVertexBuffer(0, this.lineBuffer)
+      pass.draw(this.lineVertexCount)
+    }
+    if (this.pinBuffer) {
+      pass.setPipeline(set.pins)
+      pass.setBindGroup(0, device.createBindGroup({
+        layout: set.pins.getBindGroupLayout(0),
+        entries: [{ binding: 0, resource: { buffer: this.uniform! } }]
+      }))
+      pass.setVertexBuffer(0, this.pinBuffer)
+      pass.draw(this.pinVertexCount)
+    }
+    pass.end()
+    return encoder
+  }
+
+  private drawCanvas(): void {
+    if (!this.device || !this.context) return
+    const encoder = this.encode(this.context.getCurrentTexture().createView(), this.width, this.height, 0, this.canvasFormat)
+    this.device.queue.submit([encoder.finish()])
+  }
+
+  private ensureReadTarget(width: number, height: number): void {
+    const device = this.device!
+    if (this.readTexture && this.readWidth === width && this.readHeight === height) return
+    this.readTexture?.destroy()
+    this.readBuffer?.destroy()
+    this.readWidth = width
+    this.readHeight = height
+    this.readBytesPerRow = Math.ceil((width * 4) / 256) * 256
+    this.readTexture = device.createTexture({
+      size: { width, height },
+      format: 'rgba8unorm',
+      usage: 0x10 | 0x1
+    })
+    this.readBuffer = device.createBuffer({
+      size: this.readBytesPerRow * height,
+      usage: 0x1 | 0x8
+    })
+  }
+
+  private async readPinsNow(expected: PinInstance[]): Promise<OverlayReadback> {
+    const device = this.device
+    if (!device || !this.uniform) return { expected, actual: expected.map(() => null), width: this.width, height: this.height, margin: MARGIN }
+    const width = this.width + MARGIN * 2
+    const height = this.height
+    this.ensureReadTarget(width, height)
+    // 用调用开始时的快照绘制：否则拖拽期间 setScene 换了 pins，会出现「画的是新位置、比的是旧位置」。
+    this.upload(expected)
+    const encoder = this.encode(this.readTexture!.createView(), width, height, MARGIN, 'rgba8unorm')
+    encoder.copyTextureToBuffer(
+      { texture: this.readTexture! },
+      { buffer: this.readBuffer!, bytesPerRow: this.readBytesPerRow },
+      { width, height }
+    )
+    device.queue.submit([encoder.finish()])
+    await this.readBuffer!.mapAsync(0x1)
+    const padded = new Uint8Array(this.readBuffer!.getMappedRange())
+    const pixels = new Uint8Array(width * height * 4)
+    for (let y = 0; y < height; y += 1) {
+      const rowStart = y * this.readBytesPerRow
+      pixels.set(padded.subarray(rowStart, rowStart + width * 4), y * width * 4)
+    }
+    this.readBuffer!.unmap()
+    const centers = findPinCenters(pixels, width, height, PIN_COLOR, 12, 24)
+      .map(center => ({ ...center, x: center.x - MARGIN }))
+    const actual = matchPinCenters(expected, centers, 30)
+    return { expected, actual, width: this.width, height: this.height, margin: MARGIN }
+  }
+}

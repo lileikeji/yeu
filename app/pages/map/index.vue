@@ -17,6 +17,8 @@ import {
   parseMapDevQuery
 } from '~~/map/core/dev-probe'
 import type { MapDevProbeSnapshot, MapDevQuery } from '~~/map/core/dev-probe'
+import { OverlayRenderer } from '~/gpu/overlay/renderer'
+import { hitTestPins } from '~/gpu/overlay/geometry'
 import { officialSources } from '~~/data/seeds/public-content'
 import { haversineMeters } from '~~/shared/utils/bus-route-progress'
 import { gcj02ToWgs84 } from '~~/shared/utils/coordinate-convert'
@@ -1010,6 +1012,8 @@ const mapDevQuery: MapDevQuery | null = import.meta.dev && typeof window !== 'un
   : null
 const mapDevPins = shallowRef<Array<{ id: string, x: number, y: number }>>([])
 const mapDevLine = shallowRef('')
+const mapDevOverlayCanvas = ref<HTMLCanvasElement | null>(null)
+let mapDevOverlay: OverlayRenderer | null = null
 const mapDevMarks = DEV_ANCHORS.map(anchor => ({
   id: anchor.id,
   x: DEV_ANCHOR_SCREEN[anchor.id]?.x ?? 0,
@@ -1051,6 +1055,17 @@ function refreshMapDevOverlay(): void {
     .join(' ')
   const rect = element.getBoundingClientRect()
   const anchors = measureDevAnchors(project)
+  // 折线坐标从已算好的 points 串复用，避免二次投影。
+  const linePoints = line
+    ? line.split(' ').map((pair) => {
+        const [x, y] = pair.split(',')
+        return { x: Number(x), y: Number(y) }
+      })
+    : []
+  if (query.overlay === 'webgpu') {
+    mapDevOverlay?.resize(element.clientWidth, element.clientHeight, window.devicePixelRatio || 1)
+    mapDevOverlay?.setScene(pins, linePoints)
+  }
   // 逐帧重算，但坐标没变就不写 ref，避免 200 个图钉每帧触发 Vue 重渲染、污染 fps 基线。
   const signature = `${pins.length}:${pins[0]?.x ?? 0},${pins[0]?.y ?? 0}:${pins[pins.length - 1]?.x ?? 0},${pins[pins.length - 1]?.y ?? 0}`
   if (signature !== mapDevSignature) {
@@ -1084,6 +1099,36 @@ function scheduleMapDevRefresh(): void {
 }
 
 if (mapDevQuery?.active) {
+  watch(mapDevOverlayCanvas, async (canvas, _previous, onCleanup) => {
+    if (!canvas || mapDevQuery?.overlay !== 'webgpu') return
+    const overlay = new OverlayRenderer()
+    mapDevOverlay = overlay
+    onCleanup(() => {
+      overlay.destroy()
+      if (mapDevOverlay === overlay) mapDevOverlay = null
+    })
+    const observer = new ResizeObserver(() => {
+      overlay.resize(canvas.clientWidth, canvas.clientHeight, window.devicePixelRatio || 1)
+    })
+    observer.observe(canvas)
+    onCleanup(() => observer.disconnect())
+    await overlay.mount(canvas)
+    overlay.resize(canvas.clientWidth, canvas.clientHeight, window.devicePixelRatio || 1)
+    refreshMapDevOverlay()
+  }, { immediate: true, flush: 'post' })
+
+  ;(window as unknown as Record<string, unknown>).__mapOverlayProbe = {
+    readPins: () => mapDevOverlay?.readPins() ?? Promise.resolve(null),
+    redraw: () => {
+      mapDevOverlay?.invalidate()
+      refreshMapDevOverlay()
+    },
+    hitTest: (x: number, y: number) => hitTestPins(mapDevOverlay?.pinPositions ?? [], x, y, 12),
+    get pinCount() {
+      return mapDevOverlay?.pinPositions.length ?? 0
+    }
+  }
+
   watch(mapProvider, (provider, _previous, onCleanup) => {
     if (!provider) return
     ;(window as unknown as Record<string, unknown>).__mapDevProvider = provider
@@ -1096,7 +1141,11 @@ if (mapDevQuery?.active) {
     // 地图 mount 后会自己 fitView 到校园范围，且 load 前的 jumpTo 会被丢掉：逐帧纠偏相机，
     // 同时逐帧重算覆盖物（Vue 侧按签名去抖，坐标没变就不写 ref）。
     let settleAttempts = 0
+    let settleFrames = 0
     const tick = () => {
+      // 本帧已在跑，清掉 id：否则循环停下后残留的 id 会让 scheduleMapDevRefresh 永远提前返回。
+      mapDevFrame = 0
+      settleFrames += 1
       const camera = provider.getCamera?.()
       const drifted = !camera
         || Math.abs(camera.zoom - desired.zoom) > 0.01
@@ -1106,7 +1155,7 @@ if (mapDevQuery?.active) {
         provider.setCamera?.(desired)
       }
       refreshMapDevOverlay()
-      mapDevFrame = requestAnimationFrame(tick)
+      if (settleFrames < 240) mapDevFrame = requestAnimationFrame(tick)
     }
     const stop = provider.onViewportChange?.(() => {
       mapDevViewportChanges += 1
@@ -3115,22 +3164,37 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
         aria-hidden="true"
         data-map-dev-overlay
       >
-        <svg class="absolute inset-0 h-full w-full" fill="none">
-          <polyline :points="mapDevLine" stroke="rgb(220, 38, 38)" stroke-width="1.5" />
-        </svg>
-        <span
-          v-for="pin in mapDevPins"
-          :key="pin.id"
-          class="absolute left-0 top-0 size-3.5 rounded-full bg-[#0f766e]"
-          :style="{ transform: `translate3d(${pin.x}px, ${pin.y}px, 0)`, marginLeft: '-7px', marginTop: '-7px' }"
-          :data-pin-at="pin.id"
-        >
-          <i
-            v-if="mapDevQuery.measure === 'dom'"
-            class="absolute left-1/2 top-1/2 block size-px opacity-0"
-            :data-pin-id="pin.id"
-          />
-        </span>
+        <canvas
+          v-if="mapDevQuery.overlay === 'webgpu'"
+          ref="mapDevOverlayCanvas"
+          class="pointer-events-none absolute inset-0 h-full w-full"
+          data-map-dev-overlay-canvas
+        />
+        <template v-if="mapDevQuery.overlay !== 'webgpu'">
+          <svg
+            class="absolute inset-0 h-full w-full"
+            fill="none"
+          >
+            <polyline
+              :points="mapDevLine"
+              stroke="rgb(220, 38, 38)"
+              stroke-width="1.5"
+            />
+          </svg>
+          <span
+            v-for="pin in mapDevPins"
+            :key="pin.id"
+            class="absolute left-0 top-0 size-3.5 rounded-full bg-[#0f766e]"
+            :style="{ transform: `translate3d(${pin.x}px, ${pin.y}px, 0)`, marginLeft: '-7px', marginTop: '-7px' }"
+            :data-pin-at="pin.id"
+          >
+            <i
+              v-if="mapDevQuery.measure === 'dom'"
+              class="absolute left-1/2 top-1/2 block size-px opacity-0"
+              :data-pin-id="pin.id"
+            />
+          </span>
+        </template>
         <span
           v-for="mark in mapDevMarks"
           :key="`mark-${mark.id}`"

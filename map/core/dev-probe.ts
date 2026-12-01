@@ -84,9 +84,9 @@ export function parseMapDevQuery(search: string): MapDevQuery {
 export const DEV_FIXTURE_PIN_COLUMNS = 20
 export const DEV_FIXTURE_PIN_ROWS = 10
 export const DEV_FIXTURE_PIN_COUNT = DEV_FIXTURE_PIN_COLUMNS * DEV_FIXTURE_PIN_ROWS
-/** zoom 16 下 1px ≈ 2.04m：0.0004° 经向 ≈ 18.6px、0.00034° 纬向 ≈ 18.5px（要求 ≥18px）。 */
-export const DEV_FIXTURE_PIN_LNG_STEP = 0.0004
-export const DEV_FIXTURE_PIN_LAT_STEP = 0.00034
+/** maplibre 用 512px 世界：zoom 16、lat 31.23 下 1px ≈ 1.02m；0.0002° 经向 ≈ 18.6px、0.00017° 纬向 ≈ 18.5px（要求 ≥18px），20 列共 353px 才落得进 390 宽容器。 */
+export const DEV_FIXTURE_PIN_LNG_STEP = 0.0002
+export const DEV_FIXTURE_PIN_LAT_STEP = 0.00017
 export const DEV_FIXTURE_LINE_POINTS = 30
 
 /** 20×10 等距网格，以中心对称铺开；相邻中心距离在 zoom 16 下 ≥18px。 */

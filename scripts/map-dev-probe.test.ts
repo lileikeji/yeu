@@ -19,9 +19,9 @@ import {
   parseMapDevQuery
 } from '../map/core/dev-probe'
 
-/** zoom 16 下 Web Mercator 每度对应多少屏幕像素（bearing 0，无 pitch）。 */
+/** zoom 16 下 Web Mercator 每度对应多少屏幕像素（maplibre 512px 世界，bearing 0、无 pitch）。 */
 function pixelsPerDegree(zoom: number, lat: number, axis: 'lng' | 'lat'): number {
-  const worldPixels = 256 * Math.pow(2, zoom)
+  const worldPixels = 512 * Math.pow(2, zoom)
   const perDegreeLng = worldPixels / 360
   if (axis === 'lng') return perDegreeLng
   return perDegreeLng / Math.cos((lat * Math.PI) / 180)

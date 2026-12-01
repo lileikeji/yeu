@@ -1,0 +1,75 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+
+import {
+  buildLineVertices,
+  buildPinVertices,
+  findPinCenters,
+  hitTestPins,
+  matchPinCenters,
+  LINE_VERTEX_STRIDE,
+  PIN_VERTEX_STRIDE
+} from '../app/gpu/overlay/geometry'
+import { PIN_COLOR } from '../app/gpu/overlay/levels'
+
+test('buildPinVertices：每钉 6 顶点，位置围绕中心 ±radius，颜色归一化', () => {
+  const data = buildPinVertices([{ id: 'a', x: 100, y: 50 }, { id: 'b', x: 10, y: 20 }], 7, PIN_COLOR)
+  assert.equal(data.length, 2 * 6 * PIN_VERTEX_STRIDE)
+  const xs = [data[0]!, data[7]!, data[14]!, data[21]!, data[28]!, data[35]!]
+  assert.deepEqual(xs.slice().sort((left, right) => left - right), [93, 93, 93, 107, 107, 107])
+  const first = Array.from(data.slice(0, 7))
+  assert.equal(first[2], -1)
+  assert.equal(first[3], -1)
+  assert.ok(Math.abs(first[4]! - 226 / 255) < 1e-6)
+  assert.ok(Math.abs(first[5]! - 69 / 255) < 1e-6)
+  assert.ok(Math.abs(first[6]! - 47 / 255) < 1e-6)
+})
+
+test('buildLineVertices：段 quad + 接头 12 边形，少于两点为空', () => {
+  assert.equal(buildLineVertices([{ x: 0, y: 0 }], 2, '#ffffff').length, 0)
+  const two = buildLineVertices([{ x: 0, y: 0 }, { x: 10, y: 0 }], 2, '#ffffff')
+  assert.equal(two.length, 6 * LINE_VERTEX_STRIDE)
+  const three = buildLineVertices([{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }], 2, '#ffffff')
+  assert.equal(three.length, (2 * 6 + 1 * 36) * LINE_VERTEX_STRIDE)
+})
+
+test('hitTestPins：命中半径内最近的一枚，半径外返回 null', () => {
+  const pins = [{ id: 'a', x: 10, y: 10 }, { id: 'b', x: 18, y: 10 }]
+  assert.equal(hitTestPins?.(pins, 12, 10, 5), 'a')
+  assert.equal(hitTestPins(pins, 17, 10, 5), 'b')
+  assert.equal(hitTestPins(pins, 40, 40, 5), null)
+})
+
+test('findPinCenters：按颜色取连通域质心，丢弃小碎片', () => {
+  const width = 60
+  const height = 30
+  const pixels = new Uint8Array(width * height * 4)
+  const paint = (cx: number, cy: number, radius: number): void => {
+    for (let y = cy - radius; y <= cy + radius; y += 1) {
+      for (let x = cx - radius; x <= cx + radius; x += 1) {
+        const index = (y * width + x) * 4
+        pixels[index] = 226
+        pixels[index + 1] = 69
+        pixels[index + 2] = 47
+        pixels[index + 3] = 255
+      }
+    }
+  }
+  paint(10, 10, 3)
+  paint(40, 20, 4)
+  paint(55, 3, 1)
+  const centers = findPinCenters(pixels, width, height, PIN_COLOR, 10, 24)
+  assert.equal(centers.length, 2)
+  assert.ok(Math.abs(centers[0]!.x - 10) < 0.01)
+  assert.ok(Math.abs(centers[0]!.y - 10) < 0.01)
+  assert.equal(centers[0]!.area, 49)
+  assert.ok(Math.abs(centers[1]!.x - 40) < 0.01)
+  assert.equal(centers[1]!.area, 81)
+})
+
+test('matchPinCenters：最近邻配对，超出阈值记 null', () => {
+  const expected = [{ id: 'a', x: 10, y: 10 }, { id: 'b', x: 50, y: 50 }]
+  const matched = matchPinCenters(expected, [{ x: 11, y: 10, area: 30 }], 5)
+  assert.deepEqual(matched[0], { id: 'a', x: 11, y: 10 })
+  assert.equal(matched[1], null)
+})

@@ -9,7 +9,9 @@
  * 产物：.tmp/n3/fps-<label>.json、.tmp/n3/shots/<label>.png（median-frames.py 拿三张做中位合成）。
  * 只读页面：不注入业务代码，数据全部来自 window.__mapProbe 与 DOM rect。
  */
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, rm, writeFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { spawn, spawnSync } from 'node:child_process'
 import { resolve } from 'node:path'
 
 const argv = process.argv.slice(2)
@@ -18,16 +20,86 @@ function arg(name, fallback) {
   return index >= 0 && argv[index + 1] ? argv[index + 1] : fallback
 }
 
-const URL_TARGET = arg('url', 'http://localhost:3016/map?measure=dom&fixture=pins200&lat=31.2304&lng=121.4737&zoom=16&bearing=0')
+const URL_TARGET = arg('url', 'http://localhost:3013/map?overlay=webgpu&measure=off&fixture=pins200&lat=31.2304&lng=121.4737&zoom=16&bearing=0')
 const PORT = Number(arg('port', '9222'))
 const LABEL = arg('label', 'n0')
 const DURATION = Number(arg('duration', '3000'))
 const DRAG = arg('drag', 'on') === 'on'
 const BURST = arg('burst', 'none')
+const PINS_SAMPLE = arg('pins', 'auto')
 const OUT_DIR = resolve(arg('out', '.tmp/n3'))
 const WIDTH = Number(arg('width', '390'))
 const HEIGHT = Number(arg('height', '844'))
 const DPR = Number(arg('dpr', '2'))
+const LAUNCH = arg('launch', 'auto')
+
+const CHROME_CANDIDATES = [
+  'C:/Program Files/Google/Chrome/Application/chrome.exe',
+  'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe',
+  '/usr/bin/google-chrome',
+  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+]
+let launchedChrome = null
+let launchedProfile = null
+
+async function portAlive() {
+  try {
+    await fetch('http://127.0.0.1:' + PORT + '/json/version')
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** 端口不通时自己起一个 headless Chrome；退出时由 finally 关进程树并删专属 profile。 */
+async function launchChrome() {
+  if (await portAlive()) return
+  if (LAUNCH === 'off') throw new Error('调试端口 ' + PORT + ' 不通且 --launch off')
+  const executable = process.env.CHROME_PATH || CHROME_CANDIDATES.find(candidate => existsSync(candidate))
+  if (!executable) throw new Error('找不到 Chrome：设置 CHROME_PATH，或先手动起调试端口')
+  launchedProfile = resolve(OUT_DIR, 'chrome-' + LABEL + '-' + process.pid)
+  await mkdir(launchedProfile, { recursive: true })
+  launchedChrome = spawn(executable, [
+    '--headless=new',
+    '--remote-debugging-port=' + PORT,
+    '--user-data-dir=' + launchedProfile,
+    '--no-first-run',
+    '--no-default-browser-check',
+    '--hide-scrollbars',
+    '--enable-unsafe-webgpu',
+    '--use-webgpu-adapter=swiftshader',
+    '--user-agent=Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Mobile Safari/537.36'
+  ], { stdio: 'ignore' })
+  launchedChrome.on('error', () => {
+    launchedChrome = null
+  })
+  const deadline = Date.now() + 30000
+  while (Date.now() < deadline) {
+    if (await portAlive()) return
+    await new Promise(res => setTimeout(res, 300))
+  }
+  throw new Error('Chrome 已启动但调试端口 30s 内未就绪')
+}
+
+async function closeLaunchedChrome() {
+  if (!launchedChrome) return
+  const pid = launchedChrome.pid
+  launchedChrome = null
+  if (!pid) return
+  if (process.platform === 'win32') {
+    spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' })
+  } else {
+    try {
+      process.kill(-pid, 'SIGKILL')
+    } catch {
+      // 已退出
+    }
+  }
+  if (launchedProfile) {
+    await rm(launchedProfile, { recursive: true, force: true }).catch(() => undefined)
+    launchedProfile = null
+  }
+}
 
 class Cdp {
   constructor(socket) {
@@ -84,6 +156,7 @@ async function waitFor(cdp, expression, timeoutMs = 20000, intervalMs = 120) {
 const MEASURE_BODY = [
   'window.__probeResult = null',
   'const startedAt = performance.now()',
+  'const sampleEnabled = SAMPLE_PINS',
   'const deltas = []',
   'const pinMeanSamples = []',
   'const pinFrameStats = []',
@@ -101,7 +174,7 @@ const MEASURE_BODY = [
   '  for (const pin of snapshot.pinExpected) map.set(pin.id, pin)',
   '  return map',
   '}',
-  'const samplePins = () => {',
+  'const sampleDomPins = () => {',
   '  const expected = expectedByPin()',
   '  const nodes = document.querySelectorAll("[data-pin-id]")',
   '  if (!nodes.length || !expected.size) return',
@@ -124,11 +197,56 @@ const MEASURE_BODY = [
   '  pinFrameStats.push({ frames: frames, p95: pct(distances, 0.95), max: max, mean: sum / count, count: count })',
   '  pinFrames.push({ frames: frames, distances: distances })',
   '}',
-  'const tick = (now) => {',
+  'const finite = (value) => typeof value === "number" && Number.isFinite(value)',
+  'let previousOverlay = null',
+  'const sampleOverlayPins = async (now) => {',
+  '  const overlayProbe = window.__mapOverlayProbe',
+  '  if (!overlayProbe || typeof overlayProbe.readPins !== "function") return',
+  '  const readback = await overlayProbe.readPins()',
+  '  if (!readback || !Array.isArray(readback.expected)) return',
+  '  const distances = []',
+  '  const moved = []',
+  '  let missing = 0',
+  '  const current = new Map()',
+  '  for (let index = 0; index < readback.expected.length; index += 1) {',
+  '    const pin = readback.expected[index]',
+  '    const actual = readback.actual ? readback.actual[index] : null',
+  '    if (!actual) { missing += 1; continue }',
+  '    current.set(pin.id, actual)',
+  '    if (finite(pin.x) && finite(pin.y)) distances.push(Math.hypot(actual.x - pin.x, actual.y - pin.y))',
+  '    const previous = previousOverlay && previousOverlay.get(pin.id)',
+  '    if (previous) moved.push(Math.hypot(actual.x - previous.x, actual.y - previous.y))',
+  '  }',
+  '  previousOverlay = current',
+  '  const mean = distances.length ? distances.reduce((sum, value) => sum + value, 0) / distances.length : null',
+  '  const stats = {',
+  '    frames: frames,',
+  '    at: Number((now - startedAt).toFixed(1)),',
+  '    count: distances.length,',
+  '    missing: missing,',
+  '    p95: distances.length ? pct(distances, 0.95) : null,',
+  '    max: distances.length ? Math.max(...distances) : null,',
+  '    mean: mean,',
+  '    displacementMax: moved.length ? Math.max(...moved) : null,',
+  '    displacementP95: moved.length ? pct(moved, 0.95) : null',
+  '  }',
+  '  if (distances.length) pinMeanSamples.push(mean)',
+  '  if (distances.length || missing) pinFrameStats.push(stats)',
+  '  if (distances.length) pinFrames.push({ frames: frames, distances: distances })',
+  '}',
+  'const samplePins = async (now) => {',
+  '  const snapshot = window.__mapProbe || {}',
+  '  if (snapshot.overlay === "webgpu" && window.__mapOverlayProbe) {',
+  '    await sampleOverlayPins(now)',
+  '    return',
+  '  }',
+  '  sampleDomPins()',
+  '}',
+  'const tick = async (now) => {',
   '  deltas.push(now - last)',
   '  last = now',
   '  frames += 1',
-  '  samplePins()',
+  '  if (sampleEnabled) await samplePins(now)',
   '  if (now - startedAt < LIMIT_MS) {',
   '    requestAnimationFrame(tick)',
   '    return',
@@ -147,6 +265,7 @@ const MEASURE_BODY = [
   '    camera: snapshot.camera || null,',
   '    overlay: snapshot.glass ? { glass: snapshot.glass, overlay: snapshot.overlay, fixture: snapshot.fixture, measure: snapshot.measure } : null,',
   '    pinCount: snapshot.pinCount || 0,',
+  '    pinMode: snapshot.overlay === "webgpu" && window.__mapOverlayProbe ? "gpu-readback" : "dom-rect",',
   '    anchors: snapshot.anchors || null,',
   '    marks: Array.from(document.querySelectorAll("[data-anchor-id]")).map(node => ({ id: node.dataset.anchorId, x: node.getBoundingClientRect().left, y: node.getBoundingClientRect().top }))',
   '  }',
@@ -156,7 +275,8 @@ const MEASURE_BODY = [
 ].join('\n')
 
 function measureExpression(durationMs) {
-  return '(function () {' + MEASURE_BODY.replace('LIMIT_MS', String(durationMs)) + '})()'
+  const sample = PINS_SAMPLE === 'on' || (PINS_SAMPLE !== 'off' && (DRAG || BURST !== 'none'))
+  return '(function () {' + MEASURE_BODY.replace('LIMIT_MS', String(durationMs)).replace('SAMPLE_PINS', String(sample)) + '})()'
 }
 
 function percentile(values, ratio) {
@@ -168,6 +288,7 @@ function percentile(values, ratio) {
 
 async function main() {
   await mkdir(resolve(OUT_DIR, 'shots'), { recursive: true })
+  await launchChrome()
   const version = await (await fetch('http://127.0.0.1:' + PORT + '/json/version')).json()
   const tab = await (await fetch('http://127.0.0.1:' + PORT + '/json/new?' + encodeURIComponent('about:blank'), { method: 'PUT' })).json()
   const cdp = await Cdp.connect(tab.webSocketDebuggerUrl)
@@ -194,6 +315,7 @@ async function main() {
       burstAt = Number(((await evaluate(cdp, 'performance.now()')) - measureStart).toFixed(1))
       if (BURST === 'theme') {
         await evaluate(cdp, 'document.documentElement.classList.toggle("dark")')
+        await evaluate(cdp, 'window.__mapOverlayProbe && window.__mapOverlayProbe.redraw()')
       } else {
         await cdp.send('Emulation.setDeviceMetricsOverride', { width: WIDTH + 1, height: HEIGHT, deviceScaleFactor: DPR, mobile: false })
         await cdp.send('Emulation.setDeviceMetricsOverride', { width: WIDTH, height: HEIGHT, deviceScaleFactor: DPR, mobile: false })
@@ -247,6 +369,13 @@ async function main() {
     const burstIndex = burstAt === null ? -1 : Math.floor((burstAt / measured.durationMs) * deltas.length)
     const burstWindow = burstIndex >= 0 ? deltas.slice(burstIndex, burstIndex + 6) : []
     const pinSamples = measured.pinMeanSamples
+    const baselineViewportChanges = baseline.viewportChanges
+    const viewportChangesDelta = measured.viewportChanges === null || baselineViewportChanges === undefined || baselineViewportChanges === null
+      ? null
+      : Math.max(0, measured.viewportChanges - baselineViewportChanges)
+    const afterBurst = burstAt === null
+      ? []
+      : measured.pinFrameStats.filter(item => typeof item.at === 'number' && item.at >= burstAt).slice(0, 3)
 
     const report = {
       label: LABEL,
@@ -261,10 +390,17 @@ async function main() {
       paintBurst: burstWindow.length ? Number(Math.max.apply(null, burstWindow).toFixed(2)) : null,
       burstAt: burstAt,
       baseline: baseline,
-      viewportChanges: measured.viewportChanges,
+      viewportChanges: viewportChangesDelta,
+      viewportChangesTotal: measured.viewportChanges,
+      viewportChangesBaseline: baselineViewportChanges === undefined ? null : baselineViewportChanges,
       pinTrack: {
         measured: measured.pinCount > 0,
+        mode: measured.pinMode,
         pinCount: measured.pinCount,
+        afterBurst: afterBurst,
+        afterBurstMaxDisplacement: afterBurst.length
+          ? Number(Math.max.apply(null, afterBurst.map(item => item.displacementMax === null ? 0 : item.displacementMax)).toFixed(4))
+          : null,
         frames: measured.pinFrameCount,
         pinP95: pinSamples.length ? Number(percentile(pinSamples, 0.95).toFixed(2)) : null,
         maxPinP95: measured.pinFrameStats.length ? Number(Math.max.apply(null, measured.pinFrameStats.map(item => item.p95)).toFixed(4)) : null,
@@ -282,10 +418,11 @@ async function main() {
 
     const jsonPath = resolve(OUT_DIR, 'fps-' + LABEL + '.json')
     await writeFile(jsonPath, JSON.stringify(report, null, 2) + '\n')
-    console.log(JSON.stringify({ jsonPath: jsonPath, shotPath: shotPath, frames: report.frames, avg: report.avg, p95: report.p95, fps: report.fps, viewportChanges: report.viewportChanges, pinP95: report.pinTrack.pinP95 }, null, 2))
+    console.log(JSON.stringify({ jsonPath: jsonPath, shotPath: shotPath, frames: report.frames, avg: report.avg, p95: report.p95, fps: report.fps, viewportChanges: report.viewportChanges, pinMode: report.pinTrack.mode, pinP95: report.pinTrack.pinP95, afterBurstMaxDisplacement: report.pinTrack.afterBurstMaxDisplacement }, null, 2))
   } finally {
     cdp.close()
     await fetch('http://127.0.0.1:' + PORT + '/json/close/' + tab.id).catch(() => {})
+    await closeLaunchedChrome()
   }
 }
 
