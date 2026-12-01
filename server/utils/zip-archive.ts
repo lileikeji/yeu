@@ -21,6 +21,15 @@ function crc32(data: Uint8Array): number {
   return (crc ^ 0xffffffff) >>> 0
 }
 
+/** 分块累计 CRC：大文件不能整块进内存，边读边算。 */
+function crc32Update(seed: number, chunk: Uint8Array): number {
+  let crc = seed
+  for (const byte of chunk) {
+    crc = CRC_TABLE[(crc ^ byte) & 0xff]! ^ (crc >>> 8)
+  }
+  return crc >>> 0
+}
+
 interface ZipEntry {
   name: string
   data: Uint8Array
@@ -155,6 +164,67 @@ export class StreamingZip {
     record.writeUInt32LE(0, 38)
     record.writeUInt32LE(localOffset, 42)
     this.directory.push(Buffer.concat([record, nameBytes]))
+  }
+
+  /**
+   * 流式写入一个大文件：边读边算 CRC，数据块直接落盘，内存里只留当前一块。
+   * 用 data descriptor（通用标志位 3）让目录项带真实 CRC 与长度，这样不必
+   * 先把整个文件读一遍；决赛视频单条 450MB，全进内存会把 3.6G 的机器打死。
+   */
+  async addStream(name: string, chunks: AsyncIterable<Uint8Array>): Promise<number> {
+    const nameBytes = Buffer.from(name, 'utf8')
+    const localOffset = this.offset
+    const header = Buffer.alloc(30)
+    header.writeUInt32LE(0x04034b50, 0)
+    header.writeUInt16LE(20, 4)
+    header.writeUInt16LE(0x0808, 6)
+    header.writeUInt16LE(0, 8)
+    header.writeUInt16LE(this.stamp.time, 10)
+    header.writeUInt16LE(this.stamp.date, 12)
+    header.writeUInt32LE(0, 14)
+    header.writeUInt32LE(0, 18)
+    header.writeUInt32LE(0, 22)
+    header.writeUInt16LE(nameBytes.length, 26)
+    header.writeUInt16LE(0, 28)
+    await this.write(Buffer.concat([header, nameBytes]))
+
+    let seed = 0xffffffff
+    let size = 0
+    for await (const chunk of chunks) {
+      if (!chunk.length) continue
+      seed = crc32Update(seed, chunk)
+      size += chunk.length
+      await this.write(Buffer.from(chunk))
+    }
+    const crc = (seed ^ 0xffffffff) >>> 0
+
+    const descriptor = Buffer.alloc(16)
+    descriptor.writeUInt32LE(0x08074b50, 0)
+    descriptor.writeUInt32LE(crc, 4)
+    descriptor.writeUInt32LE(size, 8)
+    descriptor.writeUInt32LE(size, 12)
+    await this.write(descriptor)
+
+    const record = Buffer.alloc(46)
+    record.writeUInt32LE(0x02014b50, 0)
+    record.writeUInt16LE(20, 4)
+    record.writeUInt16LE(20, 6)
+    record.writeUInt16LE(0x0808, 8)
+    record.writeUInt16LE(0, 10)
+    record.writeUInt16LE(this.stamp.time, 12)
+    record.writeUInt16LE(this.stamp.date, 14)
+    record.writeUInt32LE(crc, 16)
+    record.writeUInt32LE(size, 20)
+    record.writeUInt32LE(size, 24)
+    record.writeUInt16LE(nameBytes.length, 28)
+    record.writeUInt16LE(0, 30)
+    record.writeUInt16LE(0, 32)
+    record.writeUInt16LE(0, 34)
+    record.writeUInt16LE(0, 36)
+    record.writeUInt32LE(0, 38)
+    record.writeUInt32LE(localOffset, 42)
+    this.directory.push(Buffer.concat([record, nameBytes]))
+    return size
   }
 
   async finish(): Promise<number> {

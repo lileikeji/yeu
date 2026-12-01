@@ -28,7 +28,7 @@ import { VIDEO_FILE_EXTENSIONS, VIDEO_MIME_BY_EXTENSION, ZIP_FILE_EXTENSIONS } f
 import { MAX_UPLOADED_AUDIO_BYTES, detectUploadedAudioType, storeUploadedAudio } from '../../utils/uploaded-audio'
 import { createZip, StreamingZip } from '../../utils/zip-archive'
 import { captureVideoPoster, posterOffsetFor, probeVideoCodec, probeVideoDuration, videoCodecLabel } from '../../utils/media-probe'
-import { createWriteStream } from 'node:fs'
+import { createReadStream, createWriteStream } from 'node:fs'
 import { mkdtemp, readFile, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { Readable } from 'node:stream'
@@ -7816,6 +7816,18 @@ export async function submitAccompanimentByThreeFactors(
   return getSongEditor(client, contentId, input)
 }
 
+/** 从对象存储边拉边给 zip 写：单条决赛视频 450MB，整块进内存会把生产机打死。 */
+async function* streamCosObject(config: CosConfig, key: string): AsyncIterable<Uint8Array> {
+  const response = await fetch(presignCosGet(config, key, 900))
+  if (!response.ok || !response.body) throw new Error(`COS 读取失败：${response.status}`)
+  const stream = Readable.fromWeb(response.body as Parameters<typeof Readable.fromWeb>[0])
+  for await (const chunk of stream) yield chunk as Uint8Array
+}
+
+async function* streamLocalFileOf(path: string): AsyncIterable<Uint8Array> {
+  for await (const chunk of createReadStream(path)) yield chunk as Uint8Array
+}
+
 /** 后台导出伴奏：按出场顺序，一人一个文件夹（含曲目.txt）。 */
 /**
  * 流式版本：一次只把一个伴奏读进内存写进 zip 文件，原件包（~500MB）不会把进程撑爆。
@@ -7832,7 +7844,26 @@ export async function buildAccompanimentArchiveToFile(
   const singerById = new Map(singers.map(singer => [singer.id, singer]))
   const directory = uploadDirectory()
   const config = cosConfig()
+  // 决赛两轮才需要配第二首的背景视频；第一轮的条目里本来就只有伴奏。
+  const videoBySinger = new Map(
+    (round.key === 'final' || round.key === 'final2'
+      ? client.db.select().from(competitionFinalSongs)
+          .where(and(
+            eq(competitionFinalSongs.eventId, round.eventId),
+            eq(competitionFinalSongs.slot, 2)
+          ))
+          .all()
+      : []).map(row => [row.singerId, row])
+  )
   const zip = new StreamingZip(options.targetPath)
+  const writeArchiveFile = async (targetName: string, url: string): Promise<void> => {
+    const cosKey = url.startsWith('cos:') ? url.slice(4) : ''
+    if (cosKey && config) {
+      await zip.addStream(targetName, streamCosObject(config, cosKey))
+      return
+    }
+    await zip.addStream(targetName, streamLocalFileOf(join(directory, url.split('/').at(-1) ?? '')))
+  }
   let index = 0
   options.onProgress?.(0, entries.length)
   for (const entry of entries) {
@@ -7850,21 +7881,39 @@ export async function buildAccompanimentArchiveToFile(
     const originalUrl = (originalRow.originalUrl ?? '').trim()
     const usingOriginal = useOriginal && Boolean(originalUrl)
     const url = (usingOriginal ? originalUrl : (entry.accompanimentUrl ?? '')).trim()
-    if (!url) continue
     const extension = url.split('.').at(-1)?.toLowerCase() || 'mp3'
-    const cosKey = url.startsWith('cos:') ? url.slice(4) : ''
-    const storedName = (usingOriginal ? (originalRow.originalName ?? '').trim() : (entry.accompanimentName ?? '').trim())
-    const displayName = storedName && !storedName.toLowerCase().endsWith(`.${extension}`)
-      ? storedName.replace(/\.[a-z0-9]{2,5}$/i, '') + `.${extension}`
-      : storedName
-    const fileName = displayName || accompanimentDisplayName(singer.name, song, extension)
-    try {
-      const data = cosKey && config
-        ? new Uint8Array(await (await fetch(presignCosGet(config, cosKey, 900))).arrayBuffer())
-        : await readFile(join(directory, url.split('/').at(-1) ?? ''))
-      await zip.add(`${folder}/${sanitizeFileName(fileName)}`, data)
-    } catch {
-      await zip.add(`${folder}/伴奏缺失.txt`, new TextEncoder().encode('文件读取失败，让选手重新上传一次。\n'))
+    const audioIsVideo = (VIDEO_FILE_EXTENSIONS as readonly string[]).includes(extension)
+    if (url) {
+      const storedName = (usingOriginal ? (originalRow.originalName ?? '').trim() : (entry.accompanimentName ?? '').trim())
+      const displayName = storedName && !storedName.toLowerCase().endsWith(`.${extension}`)
+        ? storedName.replace(/\.[a-z0-9]{2,5}$/i, '') + `.${extension}`
+        : storedName
+      const fileName = displayName || accompanimentDisplayName(singer.name, song, extension)
+      try {
+        await writeArchiveFile(`${folder}/${sanitizeFileName(fileName)}`, url)
+      } catch {
+        await zip.add(`${folder}/伴奏缺失.txt`, new TextEncoder().encode('文件读取失败，让选手重新上传一次。\n'))
+      }
+    }
+
+    // 决赛条目里只有第一首的伴奏；第二首的背景视频单独存在「决赛两首歌」，一并打进包里，
+    // 否则后台「下载全部」拿到的只有音频（2026-12-01 反馈）。
+    const videoRow = videoBySinger.get(entry.singerId)
+    if (videoRow && !audioIsVideo) {
+      const originalVideoUrl = (videoRow.videoOriginalUrl ?? '').trim()
+      const playableVideoUrl = (videoRow.videoUrl ?? '').trim()
+      const videoUrl = useOriginal ? (originalVideoUrl || playableVideoUrl) : (playableVideoUrl || originalVideoUrl)
+      if (videoUrl) {
+        const videoExtension = videoUrl.split('.').at(-1)?.toLowerCase() || 'mp4'
+        const videoSong = (videoRow.song ?? '').trim() || song
+        const suffix = useOriginal && originalVideoUrl ? '-原件' : ''
+        const videoName = `${sanitizeFileName(videoSong)}-背景视频${suffix}.${videoExtension}`
+        try {
+          await writeArchiveFile(`${folder}/${videoName}`, videoUrl)
+        } catch {
+          await zip.add(`${folder}/背景视频缺失.txt`, new TextEncoder().encode('视频读取失败，让选手重新上传一次。\n'))
+        }
+      }
     }
     options.onProgress?.(index, entries.length)
   }

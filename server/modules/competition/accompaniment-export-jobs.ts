@@ -2,11 +2,13 @@ import { createHash, randomUUID } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { and, eq } from 'drizzle-orm'
+import { competitionFinalSongs } from '../../database/schema'
 import {
   contentTypeForKey,
   headCosObject,
   presignCosGet,
-  putCosObjectFromFile
+  putCosObjectFromFileMultipart
 } from '../../utils/cos-storage'
 import { buildAccompanimentArchiveToFile, listRoundEntryRows } from './service'
 import type { DatabaseClient } from '../../database/client'
@@ -53,6 +55,18 @@ export function accompanimentExportCacheKey(
     .update(round.id)
     .update(useOriginal ? '|original' : '|mp3')
     .update(listRoundEntryRows(client, round.id).map(row => `${row.id}:${row.sortOrder}:${row.accompanimentUrl ?? ''}`).sort().join(','))
+    // 决赛包现在会带上第二首背景视频，视频换了/转码完成必须换一个新包。
+    .update((round.key === 'final' || round.key === 'final2'
+      ? client.db.select().from(competitionFinalSongs)
+          .where(and(
+            eq(competitionFinalSongs.eventId, round.eventId),
+            eq(competitionFinalSongs.slot, 2)
+          ))
+          .all()
+          .map(row => `${row.singerId}:${row.videoUrl ?? ''}:${row.videoOriginalUrl ?? ''}:${row.videoSize ?? 0}`)
+          .sort()
+          .join(',')
+      : ''))
     .digest('hex')
     .slice(0, 12)
   return `${config.prefix}/exports/${round.key}-${useOriginal ? 'original' : 'mp3'}-${fingerprint}.zip`
@@ -128,7 +142,7 @@ async function runJob(
       }
     })
     job.filename = archive.filename
-    await putCosObjectFromFile(config, cacheKey, target, contentTypeForKey(cacheKey))
+    await putCosObjectFromFileMultipart(config, cacheKey, target, contentTypeForKey(cacheKey))
     job.size = archive.size
     job.url = presignCosGet(config, cacheKey, 60 * 60, 'application/zip')
     job.done = job.total

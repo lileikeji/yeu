@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -69,6 +69,7 @@ import {
   submitSongByThreeFactors,
   submitAccompanimentByThreeFactors,
   buildAccompanimentArchive,
+  buildAccompanimentArchiveToFile,
   confirmReceiptByToken,
   createNextEdition,
   listEditions,
@@ -89,7 +90,7 @@ import { closeDatabase, getDatabase } from '../server/database/client'
 import { verifyPassword } from '../server/utils/password'
 import { StreamingZip } from '../server/utils/zip-archive'
 import { runMigrations } from '../server/database/migrate'
-import { competitionJudges, contents } from '../server/database/schema'
+import { competitionFinalSongs, competitionJudges, contents } from '../server/database/schema'
 import { competitionSingerSchema } from '../shared/schemas/server'
 
 function scoresForAll(value: number): Record<string, number> {
@@ -3079,4 +3080,95 @@ test('数据库：导出里的出场顺序按当天重排，第二天从 1 起�
   assert.equal(orderOf.get('第二天乙'), '2')
 
   closeDatabase(':memory:')
+})
+
+test('数据库：后台「下载全部」把决赛第二首背景视频一起打进 zip', async () => {
+  const uploadRoot = mkdtempSync(join(tmpdir(), 'yeu-archive-video-'))
+  const previousUploadDir = process.env.NUXT_UPLOAD_DIR
+  process.env.NUXT_UPLOAD_DIR = uploadRoot
+
+  const client = getDatabase(':memory:')
+  runMigrations(client)
+
+  const musicId = randomUUID()
+  client.db.insert(contents).values({
+    id: musicId,
+    kind: 'club',
+    slug: 'music-association',
+    title: '音乐协会',
+    summary: 'test',
+    status: 'published'
+  }).run()
+
+  const event = ensureCompetitionEventPinned(client, musicId)
+  const singer = createSinger(client, event.id, {
+    name: '甲一',
+    song: '晴天',
+    className: '26测试1班',
+    studentNo: '123456789012',
+    phone: '13800000000',
+    qq: '3651784006',
+    email: 'a@example.com'
+  })
+  checkInEntries(client, musicId)
+
+  // 初赛 → 复赛 → 决赛，一路晋级，决赛名单里才有这位选手。
+  const prelimRound = getRoundByKey(client, event.id, 'prelim')
+  updateRound(client, prelimRound, { status: 'open', judgeCount: 1 })
+  checkInEntries(client, musicId)
+  const prelimJudges = await createJudgeAccounts(client, prelimRound, 1)
+  submitJudgeScore(client, { ...prelimJudges[0]!, eventId: event.id, roundId: prelimRound.id }, singer.id, { scores: scoresForAll(8) })
+  updateRound(client, getRoundByKey(client, event.id, 'prelim'), { status: 'closed', advanceCount: 1 })
+  confirmAdvanceRoster(client, getRoundByKey(client, event.id, 'prelim'))
+
+  const semiRound = getRoundByKey(client, event.id, 'semi')
+  updateRound(client, semiRound, { status: 'open', judgeCount: 1 })
+  checkInEntries(client, musicId)
+  const semiJudges = await createJudgeAccounts(client, semiRound, 1)
+  submitJudgeScore(client, { ...semiJudges[0]!, eventId: event.id, roundId: semiRound.id }, singer.id, { scores: scoresForAll(8) })
+  updateRound(client, getRoundByKey(client, event.id, 'semi'), { status: 'closed', advanceCount: 1 })
+  confirmAdvanceRoster(client, getRoundByKey(client, event.id, 'semi'))
+
+  // 第二首的背景视频存在「决赛两首歌」里，不在轮次条目的伴奏字段上。
+  const playableFile = `${randomUUID()}.mp4`
+  const originalFile = `${randomUUID()}.mov`
+  writeFileSync(join(uploadRoot, playableFile), Buffer.from('playable-mp4-bytes'))
+  writeFileSync(join(uploadRoot, originalFile), Buffer.from('original-mov-bytes'))
+  client.db.insert(competitionFinalSongs).values({
+    id: randomUUID(),
+    eventId: event.id,
+    singerId: singer.id,
+    slot: 2,
+    song: '后来',
+    videoUrl: `/uploads/${playableFile}`,
+    videoName: '甲一《后来》.mp4',
+    videoSize: 17,
+    videoOriginalUrl: `/uploads/${originalFile}`,
+    videoOriginalName: '甲一《后来》.mov',
+    videoOriginalSize: 17,
+    version: 1
+  }).run()
+
+  const finalRound = getRoundByKey(client, event.id, 'final')
+  const target = join(uploadRoot, 'bundle.zip')
+  const archive = await buildAccompanimentArchiveToFile(client, finalRound, { targetPath: target })
+  const data = readFileSync(target)
+  assert.match(archive.filename, /^competition-final-accompaniment-\d+\.zip$/)
+  assert.ok(data.includes(Buffer.from('01-甲一/曲目.txt', 'utf8')))
+  // 处理后版本：给能直接放的那份
+  assert.ok(data.includes(Buffer.from('01-甲一/后来-背景视频.mp4', 'utf8')), '决赛包缺少第二首背景视频')
+  assert.ok(data.includes(Buffer.from('playable-mp4-bytes', 'utf8')))
+  assert.equal(data.includes(Buffer.from('original-mov-bytes', 'utf8')), false)
+
+  // 原件包：选手上传的那份 MOV
+  const originTarget = join(uploadRoot, 'bundle-original.zip')
+  await buildAccompanimentArchiveToFile(client, finalRound, { targetPath: originTarget, useOriginal: true })
+  const originalData = readFileSync(originTarget)
+  assert.ok(originalData.includes(Buffer.from('01-甲一/后来-背景视频-原件.mov', 'utf8')))
+  assert.ok(originalData.includes(Buffer.from('original-mov-bytes', 'utf8')))
+
+  closeDatabase(':memory:')
+  if (previousUploadDir === undefined) delete process.env.NUXT_UPLOAD_DIR
+  else process.env.NUXT_UPLOAD_DIR = previousUploadDir
+  rmSync(uploadRoot, { recursive: true, force: true })
 })

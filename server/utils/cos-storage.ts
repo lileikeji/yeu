@@ -349,3 +349,67 @@ export async function putCosObjectFromFile(
     })
   }
 }
+
+/**
+ * 大文件上传：超过一个阈值就走分片。
+ * 决赛包把视频打进去后接近 600MB，单次 PUT 会挂（2026-12-01 就是 socket hang up），
+ * 分片每片 8MB，断了还能靠 listCosMultipartParts 收口。
+ */
+export async function putCosObjectFromFileMultipart(
+  config: CosConfig,
+  key: string,
+  filePath: string,
+  contentType: string
+): Promise<void> {
+  const { open, stat } = await import('node:fs/promises')
+  const size = (await stat(filePath)).size
+  if (size <= COS_MULTIPART_PART_SIZE * 4) {
+    await putCosObjectFromFile(config, key, filePath, contentType)
+    return
+  }
+  const partCount = Math.ceil(size / COS_MULTIPART_PART_SIZE)
+  if (partCount > COS_MULTIPART_MAX_PARTS) {
+    throw createError({
+      statusCode: 500,
+      statusMessage: 'Archive too large',
+      data: { code: 'STORAGE_UPLOAD_FAILED', message: `打包结果 ${size} 字节，超出对象存储分片上限，请分批导出` }
+    })
+  }
+  const handle = await open(filePath, 'r')
+  const uploadId = await startCosMultipart(config, key)
+  try {
+    let position = 0
+    let partNumber = 0
+    while (position < size) {
+      partNumber += 1
+      const length = Math.min(COS_MULTIPART_PART_SIZE, size - position)
+      const buffer = Buffer.allocUnsafe(length)
+      const { bytesRead } = await handle.read(buffer, 0, length, position)
+      if (bytesRead !== length) throw new Error(`读取打包结果失败：期望 ${length} 字节，实际 ${bytesRead}`)
+      position += length
+      const url = presignCosMultipartPart(config, key, uploadId, partNumber, 3600)
+      const response = await fetch(url, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/octet-stream' },
+        body: buffer
+      })
+      if (!response.ok) {
+        throw createError({
+          statusCode: 502,
+          statusMessage: 'Storage upload failed',
+          data: {
+            code: 'STORAGE_UPLOAD_FAILED',
+            message: `对象存储第 ${partNumber} 片上传失败（${response.status}）：${(await response.text()).slice(0, 200)}`
+          }
+        })
+      }
+    }
+    const parts = await listCosMultipartParts(config, key, uploadId)
+    await completeCosMultipart(config, key, uploadId, parts)
+  } catch (error) {
+    await abortCosMultipart(config, key, uploadId).catch(() => undefined)
+    throw error
+  } finally {
+    await handle.close()
+  }
+}
