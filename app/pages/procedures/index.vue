@@ -575,11 +575,18 @@ onBeforeUnmount(() => {
   }
 }
 
+@keyframes mpro-fade {
+  from {
+    opacity: 0;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .mpro__title,
   .mpro__sub,
   .mpro__search {
-    animation: none;
+    animation: mpro-fade var(--motion-quick, 120ms) linear both;
+    animation-duration: var(--motion-quick, 120ms) !important;
   }
 
   .mpro__bar {

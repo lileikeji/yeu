@@ -36,7 +36,7 @@ test('可访问性：trigger 带 aria-expanded/aria-controls，panel 收起时�
 test('M5 动效：grid-template-rows 220ms，内容 160ms 且展开后延迟 60ms', () => {
   assert.match(accordion, /transition: grid-template-rows var\(--motion-normal, 220ms\) var\(--ease-standard, ease\);/)
   assert.match(accordion, /transition: opacity var\(--motion-fast, 160ms\) linear;/)
-  assert.match(accordion, /transition-delay: 60ms;/)
+  assert.match(accordion, /transition-delay: var\(--stagger-2, 60ms\);/) // 60ms 走 --stagger-2，不写字面量
   // 箭头只在展开时转 180°，收起回正
   assert.match(accordion, /\.acc__group\.is-open \.acc__chevron \{\s*transform: rotate\(180deg\);/)
 })
@@ -52,6 +52,14 @@ test('降级：prefers-reduced-motion 下所有过渡关闭', () => {
   assert.match(reduced, /\.acc__trigger,/)
   assert.match(reduced, /\.acc__panel,/)
   assert.match(reduced, /transition: none;/)
+})
+
+test('办事页降级：标题/副题/搜索保留 120ms 淡入，并顶住全局 .01ms', () => {
+  const reduced = page.split('@media (prefers-reduced-motion: reduce)')[1] ?? ''
+  assert.match(reduced, /animation: mpro-fade var\(--motion-quick, 120ms\) linear both;/)
+  assert.match(reduced, /animation-duration: var\(--motion-quick, 120ms\) !important;/)
+  assert.doesNotMatch(reduced, /animation: none;/)
+  assert.match(page, /@keyframes mpro-fade\s*\{/)
 })
 
 /** 取出某个选择器的规则块，避免全页正则互相串味。 */

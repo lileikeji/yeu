@@ -57,7 +57,7 @@ test('吸顶搜索胶囊：sticky top 0 + page-bg 72% 渐隐收口', () => {
 test('M7 进场：每片 60ms 只给首屏前四片，key 与 delay 都用 slug', () => {
   assert.match(tile, /animation: gtile-in var\(--motion-slow, 320ms\)/)
   assert.match(tile, /@keyframes gtile-in \{\s*from \{\s*opacity: 0;\s*transform: scale\(1\.02\);/)
-  assert.match(page, /delays\.set\(item\.slug, index < 4 \? `\$\{index \* 60\}ms` : '0ms'\)/)
+  assert.match(page, /delays\.set\(item\.slug, index < 4 \? `calc\(var\(--stagger-2, 60ms\) \* \$\{index\}\)` : '0ms'\)/)
   assert.match(page, /:key="item\.slug"/)
   assert.match(page, /:style="\{ animationDelay: tileDelay\.get\(item\.slug\) \}"/)
   assert.doesNotMatch(page, /tileDelay\.get\(item\.id\)/)
@@ -69,7 +69,7 @@ test('M1/M2：搜索与标题同组 0ms、副题 40ms、分组 80ms，都用 240
   const bar = page.match(/\.mgal__bar-sticky \{[\s\S]*?\}/)?.[0] ?? ''
   assert.match(bar, /animation: mgal-rise var\(--motion-medium, 240ms\) var\(--ease-standard, ease\) both;/)
   assert.doesNotMatch(bar, /\s40ms\sboth;/) // 注意 240ms 里也含 40ms，必须锚住延迟位
-  assert.match(page, /animation: mgal-rise var\(--motion-medium, 240ms\) var\(--ease-standard, ease\) 80ms both;/)
+  assert.match(page, /animation: mgal-rise var\(--motion-medium, 240ms\) var\(--ease-standard, ease\) calc\(var\(--stagger-1, 40ms\) \* 2\) both;/) // 链路：80ms = --stagger-1 × 2
 })
 
 test('M3 按压 120ms：背景与缩放都带过渡', () => {

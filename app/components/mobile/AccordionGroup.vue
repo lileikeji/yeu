@@ -230,7 +230,7 @@ function toggle(id: string): void {
 
 .acc__group.is-open .acc__list {
   opacity: 1;
-  transition-delay: 60ms;
+  transition-delay: var(--stagger-2, 60ms);
 }
 
 /* 分隔线画在行盒内，避免 56 + 1 变成 57。 */

@@ -36,7 +36,7 @@ const tileDelay = computed(() => {
   let index = 0
   for (const group of groups.value) {
     for (const item of group.items) {
-      delays.set(item.slug, index < 4 ? `${index * 60}ms` : '0ms')
+      delays.set(item.slug, index < 4 ? `calc(var(--stagger-2, 60ms) * ${index})` : '0ms')
       index += 1
     }
   }
@@ -321,7 +321,7 @@ const groups = computed(() => guideListCategories
 
 .mgal__group-label {
   /* M2：正文分组随进场错开 40ms。 */
-  animation: mgal-rise var(--motion-medium, 240ms) var(--ease-standard, ease) 80ms both;
+  animation: mgal-rise var(--motion-medium, 240ms) var(--ease-standard, ease) calc(var(--stagger-1, 40ms) * 2) both;
   display: flex;
   grid-column: 1 / -1;
   align-items: baseline;
