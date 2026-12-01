@@ -56,13 +56,13 @@ const items = computed<DropdownMenuItem[][]>(() => {
       <span class="flex dark:hidden">
         <UIcon
           name="i-lucide-sun"
-          class="size-5"
+          class="size-5 text-[20px]"
         />
       </span>
       <span class="hidden dark:flex">
         <UIcon
           name="i-lucide-moon"
-          class="size-5"
+          class="size-5 text-[20px]"
         />
       </span>
     </UButton>

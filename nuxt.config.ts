@@ -94,6 +94,16 @@ export default defineNuxtConfig({
   css: [
     '~/assets/css/main.css'
   ],
+  // @nuxt/color-mode 默认按系统偏好改写 <html> 的 dark 类，与本项目自己的 yeu-theme 存储打架：
+  // 系统深色 + 网页选浅色时，首帧先被它刷成深色再被 useThemeMode 刷回来，表现为黑→白闪一下。
+  // 让它读同一份存储、同一个类名，两边结论一致；过渡动画关掉，避免切色时整页淡变。
+  colorMode: {
+    storageKey: 'yeu-theme',
+    preference: 'system',
+    fallback: 'light',
+    classSuffix: '',
+    disableTransition: true
+  },
 
   runtimeConfig: {
     databasePath: './data/yeu.sqlite',
