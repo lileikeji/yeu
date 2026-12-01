@@ -11,6 +11,10 @@ export const PIN_COLOR = '#e2452f'
 export const LINE_COLOR = '#dc2626'
 export const LINE_WIDTH = 2.5
 
+/** 校车车标与线路色（与 provider 车标蓝保持一致，N2 双画时按颜色区分 POI 与车标）。 */
+export const BUS_COLOR = '#1a6cf5'
+export const BUS_LINE_COLOR = '#1a6cf5'
+
 /** 屏幕空间点（地图容器坐标，CSS px）。 */
 export interface ScreenPoint {
   x: number
@@ -19,4 +23,6 @@ export interface ScreenPoint {
 
 export interface PinInstance extends ScreenPoint {
   id: string
+  /** 可选填充色；缺省用 PIN_COLOR（POI 红），校车车标用 BUS_COLOR。 */
+  color?: string
 }

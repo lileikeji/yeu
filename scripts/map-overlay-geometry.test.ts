@@ -3,6 +3,7 @@ import test from 'node:test'
 
 import {
   buildLineVertices,
+  buildLinesVertices,
   buildPinVertices,
   findPinCenters,
   hitTestPins,
@@ -72,4 +73,22 @@ test('matchPinCenters：最近邻配对，超出阈值记 null', () => {
   const matched = matchPinCenters(expected, [{ x: 11, y: 10, area: 30 }], 5)
   assert.deepEqual(matched[0], { id: 'a', x: 11, y: 10 })
   assert.equal(matched[1], null)
+})
+
+test('逐钉颜色覆盖底色，顶点颜色按钉取值', () => {
+  const pins = [{ id: 'a', x: 10, y: 20 }, { id: 'b', x: 30, y: 40, color: '#1a6cf5' }]
+  const vertices = buildPinVertices(pins, 7, '#e2452f')
+  assert.equal(vertices.length, 2 * 6 * 7)
+  assert.deepEqual(Array.from(vertices.slice(4, 7)).map(value => Math.round(value * 255)), [226, 69, 47])
+  const second = 6 * 7
+  assert.deepEqual(Array.from(vertices.slice(second + 4, second + 7)).map(value => Math.round(value * 255)), [26, 108, 245])
+})
+
+test('buildLinesVertices 把多条线各自建段后拼接', () => {
+  const first = [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }]
+  const second = [{ x: 50, y: 50 }, { x: 60, y: 60 }]
+  const merged = buildLinesVertices([first, second], 2, '#dc2626')
+  assert.equal(buildLineVertices(first, 2, '#dc2626').length, 48 * 5)
+  assert.equal(buildLineVertices(second, 2, '#dc2626').length, 6 * 5)
+  assert.equal(merged.length, 48 * 5 + 6 * 5)
 })

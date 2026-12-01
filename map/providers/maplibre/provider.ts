@@ -477,6 +477,16 @@ export class MapLibrePreviewProvider implements MapProvider {
     return visibility
   }
 
+  /** 业务图层总开关：overlay=webgpu 时把 provider 自画的 POI / 校车 / 公交图层设为 none，避免双画。 */
+  setBusinessLayersVisible(visible: boolean): void {
+    const map = this.map
+    if (!map) return
+    for (const id of OBSERVED_LAYER_IDS) {
+      if (!/(poi|bus|transit|cluster)/.test(id) || !map.getLayer(id)) continue
+      map.setLayoutProperty(id, 'visibility', visible ? 'visible' : 'none')
+    }
+  }
+
   /** 调试参数落位用：直接跳相机，不播过场。 */
   setCamera(target: MapCameraTarget): void {
     const map = this.map

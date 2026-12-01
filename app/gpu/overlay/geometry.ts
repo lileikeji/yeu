@@ -20,10 +20,11 @@ const PIN_CORNERS: ReadonlyArray<readonly [number, number]> = [
 
 /** 每枚图钉 6 个顶点，local 用来在片元里裁成圆。 */
 export function buildPinVertices(pins: readonly PinInstance[], radius: number, color: string): Float32Array {
-  const [r, g, b] = parseHex(color)
+  const fallback = parseHex(color)
   const out = new Float32Array(pins.length * PIN_CORNERS.length * PIN_VERTEX_STRIDE)
   let offset = 0
   for (const pin of pins) {
+    const [r, g, b] = pin.color ? parseHex(pin.color) : fallback
     for (const [lx, ly] of PIN_CORNERS) {
       out[offset++] = pin.x + lx * radius
       out[offset++] = pin.y + ly * radius
@@ -77,6 +78,19 @@ export function buildLineVertices(points: readonly ScreenPoint[], width: number,
       push(center.x + Math.cos(a0) * half, center.y + Math.sin(a0) * half)
       push(center.x + Math.cos(a1) * half, center.y + Math.sin(a1) * half)
     }
+  }
+  return out
+}
+
+/** 多条折线各建一段，拼成一个顶点缓冲；线路之间不能连成一条，否则会出现跨线跳笔。 */
+export function buildLinesVertices(lines: readonly (readonly ScreenPoint[])[], width: number, color: string): Float32Array {
+  const parts = lines.map(line => buildLineVertices(line, width, color))
+  const total = parts.reduce((sum, part) => sum + part.length, 0)
+  const out = new Float32Array(total)
+  let offset = 0
+  for (const part of parts) {
+    out.set(part, offset)
+    offset += part.length
   }
   return out
 }

@@ -1,5 +1,5 @@
 import { getSharedDevice, hasWebGpu } from '../device'
-import { buildLineVertices, buildPinVertices, findPinCenters, matchPinCenters, LINE_VERTEX_STRIDE, PIN_VERTEX_STRIDE } from './geometry'
+import { buildLinesVertices, buildPinVertices, findPinCenters, matchPinCenters, LINE_VERTEX_STRIDE, PIN_VERTEX_STRIDE } from './geometry'
 import type { PinInstance, ScreenPoint } from './levels'
 import { LINE_COLOR, LINE_WIDTH, PIN_COLOR, PIN_RADIUS } from './levels'
 
@@ -72,10 +72,29 @@ export interface OverlayReadback {
   margin: number
 }
 
+/** 全量内容签名：颜色与全部坐标都进哈希，字符数相同但内容不同也不会误跳过。 */
+function sceneSignature(pins: readonly PinInstance[], lines: readonly (readonly ScreenPoint[])[]): string {
+  let hash = 0x811c9dc5
+  const feed = (text: string): void => {
+    for (let index = 0; index < text.length; index += 1) {
+      hash ^= text.charCodeAt(index)
+      hash = Math.imul(hash, 0x01000193)
+    }
+  }
+  for (const pin of pins) feed(pin.id + ',' + pin.x.toFixed(2) + ',' + pin.y.toFixed(2) + ',' + (pin.color ?? ''))
+  feed('|')
+  for (const line of lines) {
+    feed(String(line.length) + ':')
+    for (const point of line) feed(point.x.toFixed(1) + ',' + point.y.toFixed(1) + ';')
+  }
+  return pins.length + ':' + lines.length + ':' + (hash >>> 0).toString(16)
+}
+
 export class OverlayRenderer {
   private canvas: HTMLCanvasElement | null = null
   private context: GPUCanvasContext | null = null
   private device: GPUDevice | null = null
+
   private pipelines = new Map<GPUTextureFormat, PipelineSet>()
   private uniform: GPUBuffer | null = null
   private pinBuffer: GPUBuffer | null = null
@@ -85,7 +104,7 @@ export class OverlayRenderer {
   private height = 1
   private dpr = 1
   private pins: PinInstance[] = []
-  private line: ScreenPoint[] = []
+  private lines: ScreenPoint[][] = []
   private pinVertexCount = 0
   private lineVertexCount = 0
   private signature = ''
@@ -126,11 +145,11 @@ export class OverlayRenderer {
     return this.pins
   }
 
-  /** 图钉与折线都是地图容器 CSS 坐标；坐标没变就不重画（静止零帧）。 */
-  setScene(pins: readonly PinInstance[], line: readonly ScreenPoint[]): void {
-    const signature = pins.length + ':' + pins.map(pin => pin.id + ',' + pin.x.toFixed(2) + ',' + pin.y.toFixed(2)).join(';').length + ':' + pins[0]?.x.toFixed(2) + ',' + pins[0]?.y.toFixed(2) + ':' + line.length
+  /** 图钉与折线都是地图容器 CSS 坐标；内容（含颜色）没变就不重画（静止零帧）。 */
+  setScene(pins: readonly PinInstance[], lines: readonly (readonly ScreenPoint[])[]): void {
+    const signature = sceneSignature(pins, lines)
     this.pins = pins.map(pin => ({ ...pin }))
-    this.line = line.map(point => ({ ...point }))
+    this.lines = lines.map(line => line.map(point => ({ ...point })))
     if (signature === this.signature) return
     this.signature = signature
     this.upload()
@@ -158,11 +177,32 @@ export class OverlayRenderer {
 
   /** GPU readback：同一套管线渲染到离屏纹理，扫描图钉色连通域质心。 */
   readPins(): Promise<OverlayReadback> {
-    const expected = this.pins.map(pin => ({ ...pin }))
+    const expected = this.pins.filter(pin => (pin.color ?? PIN_COLOR) === PIN_COLOR).map(pin => ({ ...pin }))
     const run = () => this.readPinsNow(expected)
     const next = this.readQueue.then(run, run)
     this.readQueue = next.catch(() => undefined)
     return next
+  }
+
+  /** 可见 canvas 采样：读用户实际看到的那张画布，证明 GPU 画出来的图钉就在期望位置。 */
+  async readVisible(): Promise<OverlayReadback> {
+    const expected = this.pins.filter(pin => (pin.color ?? PIN_COLOR) === PIN_COLOR).map(pin => ({ ...pin }))
+    const empty = { expected, actual: expected.map(() => null), width: this.width, height: this.height, margin: 0 }
+    if (!this.canvas || typeof createImageBitmap !== 'function') return empty
+    const bitmap = await createImageBitmap(this.canvas)
+    const surface = new OffscreenCanvas(bitmap.width, bitmap.height)
+    const context = surface.getContext('2d')
+    if (!context) {
+      bitmap.close()
+      return empty
+    }
+    context.drawImage(bitmap, 0, 0)
+    bitmap.close()
+    const image = context.getImageData(0, 0, surface.width, surface.height)
+    const scale = this.width > 0 ? surface.width / this.width : 1
+    const centers = findPinCenters(new Uint8Array(image.data.buffer), surface.width, surface.height, PIN_COLOR, 12, 24)
+      .map(center => ({ ...center, x: center.x / scale, y: center.y / scale }))
+    return { expected, actual: matchPinCenters(expected, centers, 30), width: this.width, height: this.height, margin: 0 }
   }
 
   destroy(): void {
@@ -236,7 +276,7 @@ export class OverlayRenderer {
     const device = this.device
     if (!device) return
     const pinData = buildPinVertices(pins, PIN_RADIUS, PIN_COLOR)
-    const lineData = buildLineVertices(this.line, LINE_WIDTH, LINE_COLOR)
+    const lineData = buildLinesVertices(this.lines, LINE_WIDTH, LINE_COLOR)
     this.pinVertexCount = pinData.length / PIN_VERTEX_STRIDE
     this.lineVertexCount = lineData.length / LINE_VERTEX_STRIDE
     if (!this.pinBuffer || this.pinBuffer.size < pinData.byteLength) {

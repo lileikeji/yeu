@@ -117,6 +117,8 @@ export interface MapProvider {
   getCamera?(): MapCamera
   /** 各业务图层当前 visibility（键 = provider 自己的图层 id），探针读它出 providerLayers。 */
   getLayerVisibility?(): Record<string, boolean>
+  /** 业务图层总开关：overlay=webgpu 时关掉 provider 自画的 POI / 校车 / 公交，避免双画；provider 可不实现。 */
+  setBusinessLayersVisible?(visible: boolean): void
   /** 相机直设，供 ?lat/?lng/?zoom/?bearing 调试参数落位；provider 可不实现。 */
   setCamera?(camera: MapCameraTarget): void
   clearRoute(): void
