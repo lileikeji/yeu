@@ -47,11 +47,18 @@ test('几何：收起组 46px、展开组 52px、条目 56px，都高于 44px �
   assert.match(accordion, /min-height: 56px;/)
 })
 
-test('降级：prefers-reduced-motion 下所有过渡关闭', () => {
+test('降级：折叠与箭头关过渡，展开内容保留 120ms 淡入', () => {
   const reduced = accordion.split('@media (prefers-reduced-motion: reduce)')[1] ?? ''
-  assert.match(reduced, /\.acc__trigger,/)
-  assert.match(reduced, /\.acc__panel,/)
-  assert.match(reduced, /transition: none;/)
+  const listBlock = reduced.split('.acc__list {')[1]?.split('}')[0] ?? ''
+  assert.match(listBlock, /transition: opacity var\(--motion-quick, 120ms\) linear;/)
+  assert.match(listBlock, /transition-duration: var\(--motion-quick, 120ms\) !important;/)
+  assert.match(listBlock, /transition-delay: 0s !important;/)
+  assert.doesNotMatch(listBlock, /transition:\s*none/)
+  const others = reduced.split('.acc__list {')[0] ?? ''
+  assert.match(others, /\.acc__trigger,/)
+  assert.match(others, /\.acc__chevron,/)
+  assert.match(others, /\.acc__panel\s*\{/)
+  assert.match(others, /transition: none;/)
 })
 
 test('办事页降级：标题/副题/搜索保留 120ms 淡入，并顶住全局 .01ms', () => {

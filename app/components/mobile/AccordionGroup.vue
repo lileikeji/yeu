@@ -304,9 +304,17 @@ function toggle(id: string): void {
 @media (prefers-reduced-motion: reduce) {
   .acc__trigger,
   .acc__chevron,
-  .acc__panel,
-  .acc__list {
+  .acc__panel {
     transition: none;
+  }
+
+  /* 展开内容保留 120ms 淡入，时长用 !important 顶住全局 .01ms。 */
+  .acc__list {
+    transition: opacity var(--motion-quick, 120ms) linear;
+    transition-duration: var(--motion-quick, 120ms) !important;
+    /* 降级下不再错开：否则展开后先空白 60ms 再淡入。 */
+    transition-delay: 0s !important;
+    /* 降级下不再错开：否则展开后先空白 60ms 再淡入。 */
   }
 }
 </style>
