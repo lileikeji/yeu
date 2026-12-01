@@ -55,7 +55,7 @@ const groups = computed(() => guideListCategories
       label: category.label,
       count: items.length,
       items: items.slice(0, 8).map(item => ({
-        id: item.id,
+        id: item.slug,
         slug: item.slug,
         title: item.title,
         meta: item.summary,
