@@ -20,7 +20,7 @@ useSeoMeta({
   description: '报到等事项的办理步骤、要带的材料、去哪儿办，以及现在就能准备的。'
 })
 
-// 移动端办事页自带 44px 状态条 + 44px 顶栏，窄屏下隐藏布局顶栏与页脚。
+// 移动端办事页自带 44px 顶栏，窄屏下隐藏布局顶栏与页脚。
 useHead({
   bodyAttrs: { class: 'is-mobile-shell' }
 })
@@ -138,44 +138,6 @@ onBeforeUnmount(() => {
 <template>
   <div class="mpro">
     <div class="mpro__shell">
-      <div
-        class="mpro__status"
-        aria-hidden="true"
-      >
-        <span>9:41</span>
-        <span class="mpro__battery">
-          <svg
-            viewBox="0 0 26 12"
-            width="26"
-            height="12"
-            fill="none"
-          >
-            <rect
-              x="0.5"
-              y="0.5"
-              width="22"
-              height="11"
-              rx="3"
-              stroke="currentColor"
-              stroke-opacity="0.45"
-            />
-            <rect
-              x="2"
-              y="2"
-              width="17"
-              height="8"
-              rx="1.8"
-              fill="currentColor"
-            />
-            <path
-              d="M24 4.2c1.3.4 1.3 3.2 0 3.6V4.2Z"
-              fill="currentColor"
-              fill-opacity="0.45"
-            />
-          </svg>
-        </span>
-      </div>
-
       <div class="mpro__barclip">
         <header
           class="mpro__bar"
@@ -315,6 +277,7 @@ onBeforeUnmount(() => {
 .mpro__shell {
   position: fixed;
   inset: 0;
+  padding-top: env(safe-area-inset-top, 0px);
   z-index: 40;
   display: flex;
   flex-direction: column;
@@ -323,28 +286,11 @@ onBeforeUnmount(() => {
   color: var(--ink);
 }
 
-.mpro__status {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: space-between;
-  height: 44px;
-  padding: 0 22px;
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: -0.1px;
-}
-
-.mpro__battery {
-  display: inline-flex;
-  color: var(--ink);
-}
-
 /* M6：滚动超过 24px 收起顶栏，回顶时复现。顶栏落在 44px 的裁剪层里，只动 transform：
    收起时滑出裁剪层被裁掉，不会盖到状态条上，内容也不回流。 */
 .mpro__barclip {
   position: absolute;
-  top: 44px;
+  top: env(safe-area-inset-top, 0px);
   right: 0;
   left: 0;
   z-index: 2;
@@ -609,7 +555,6 @@ onBeforeUnmount(() => {
     overflow: visible;
   }
 
-  .mpro__status,
   .mpro__barclip {
     display: none;
   }

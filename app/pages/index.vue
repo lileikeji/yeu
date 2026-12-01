@@ -10,7 +10,7 @@ useSeoMeta({
   description: '本科与专升本新生的报到、校园地图、宿舍、校园网和校园生活入口。'
 })
 
-// 移动端首页自带 44px 状态条 + 44px 顶栏，窄屏下隐藏布局顶栏（桌面仍沿用站点顶栏）。
+// 移动端首页自带 44px 顶栏，窄屏下隐藏布局顶栏（桌面仍沿用站点顶栏）。
 useHead({
   bodyAttrs: { class: 'is-mobile-shell' }
 })
@@ -162,44 +162,6 @@ const noticeRows = computed(() => {
       v-show="activeHomeMode === 'full'"
       class="mhome__shell"
     >
-      <div
-        class="mhome__status"
-        aria-hidden="true"
-      >
-        <span>9:41</span>
-        <span class="mhome__battery">
-          <svg
-            viewBox="0 0 26 12"
-            width="26"
-            height="12"
-            fill="none"
-          >
-            <rect
-              x="0.5"
-              y="0.5"
-              width="22"
-              height="11"
-              rx="3"
-              stroke="currentColor"
-              stroke-opacity="0.45"
-            />
-            <rect
-              x="2"
-              y="2"
-              width="17"
-              height="8"
-              rx="1.8"
-              fill="currentColor"
-            />
-            <path
-              d="M24 4.2c1.3.4 1.3 3.2 0 3.6V4.2Z"
-              fill="currentColor"
-              fill-opacity="0.45"
-            />
-          </svg>
-        </span>
-      </div>
-
       <header class="mhome__bar">
         <p class="mhome__brand">
           迎新指南<span>学生整理 · 非官方</span>
@@ -371,28 +333,12 @@ const noticeRows = computed(() => {
 .mhome__shell {
   position: fixed;
   inset: 0;
+  padding-top: env(safe-area-inset-top, 0px);
   z-index: 40;
   display: flex;
   flex-direction: column;
   overflow: hidden;
   background: var(--page-bg);
-  color: var(--ink);
-}
-
-.mhome__status {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: space-between;
-  height: 44px;
-  padding: 0 22px;
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: -0.1px;
-}
-
-.mhome__battery {
-  display: inline-flex;
   color: var(--ink);
 }
 
@@ -869,7 +815,6 @@ const noticeRows = computed(() => {
     overflow: visible;
   }
 
-  .mhome__status,
   .mhome__bar {
     display: none;
   }
