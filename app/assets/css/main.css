@@ -134,6 +134,19 @@
   /* M3：行与瓦片按压底色。主值走 --surface-sunken（各 palette 覆盖），未定义时退回 6% 墨色混表面。 */
   --press-bg: var(--surface-sunken, color-mix(in oklab, var(--ink) 6%, var(--surface)));
 
+  /* 液态玻璃（glass.md §1.1）：强玻璃填充走 fill-top→bottom 渐变，中玻璃走 card-fill。
+     边框、rim 与颗粒由 GlassShell 分层绘制，这里只存可主题化的数值。 */
+  --glass-fill-top: 74%;
+  --glass-fill-bottom: 54%;
+  --glass-card-fill-top: 62%;
+  --glass-card-fill-bottom: 38%;
+  --glass-rim: 78%;
+  --glass-border: color-mix(in oklab, var(--ink) 13%, transparent);
+  --glass-grain: 3%;
+  --glass-blur: 18px;
+  --glass-refract-strength: 0.14;
+  --glass-refract-width: 0.18;
+
   /* 表面下沉档：卡片内的凹槽、表头、分段控件的槽底。四套 palette 各自覆盖。 */
   --surface-sunken: #f4f4f4;
 }
@@ -228,6 +241,17 @@ html.dark {
   --line: #262626;
   --sheet-hairline: rgb(255 255 255 / 14%);
   --surface-sunken: #0f0f0f;
+  /* 液态玻璃暗色覆盖（glass.md §1.1）：填充更透、模糊更大、颗粒更明显。 */
+  --glass-fill-top: 34%;
+  --glass-fill-bottom: 22%;
+  --glass-card-fill-top: 30%;
+  --glass-card-fill-bottom: 18%;
+  --glass-rim: 26%;
+  --glass-border: color-mix(in oklab, var(--ink) 22%, transparent);
+  --glass-grain: 4%;
+  --glass-blur: 22px;
+  --glass-refract-strength: 0.18;
+  --glass-refract-width: 0.18;
   --accent-warm: #ff7a45;
   --accent-blue: #6b9bff;
   /* 暗色暖橙：#c2410c 压深面板只有 3.3:1，换亮橙；白字压亮橙仅 2.26:1，故橙底用深字。 */
