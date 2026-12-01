@@ -74,6 +74,7 @@ const groups = computed(() => guideListCategories
         <p class="mgal__brand">
           迎新指南<span>学生整理 · 非官方</span>
         </p>
+        <ThemeModeToggle />
         <button
           type="button"
           class="mgal__menu"
@@ -172,7 +173,7 @@ const groups = computed(() => guideListCategories
   display: flex;
   align-items: baseline;
   gap: 6px;
-  margin: 0;
+  margin: 0 auto 0 0;
   font-size: 13px;
   font-weight: 700;
   letter-spacing: -0.2px;
