@@ -157,6 +157,13 @@ function onSubmit() {
   outline: none;
 }
 
+/* WCAG 2.4.7：键盘聚焦必须有可见指示；--ink 压 --surface / --surface-sunken 在四套 palette 与暗色下都远超 3:1。 */
+.mobile-search__input:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
 .mobile-search__input::placeholder {
   color: var(--muted-ink);
 }

@@ -109,6 +109,11 @@ export class OverlayRenderer {
   private lineVertexCount = 0
   private signature = ''
   private disposed = false
+  /** device lost 之后置位：ready 变 false，所有提交入口直接返回。 */
+  private deviceLost = false
+
+  /** readback 专用图钉顶点缓冲：与显示用的 pinBuffer 分开，readPins() 不再改写画面。 */
+  private readPinBuffer: GPUBuffer | null = null
 
   private readTexture: GPUTexture | null = null
   private readBuffer: GPUBuffer | null = null
@@ -123,6 +128,11 @@ export class OverlayRenderer {
     const device = await getSharedDevice()
     if (!device || this.disposed) return
     this.device = device
+    this.deviceLost = false
+    // device lost 后立刻退场：继续向 lost device 提交只会永久空白。
+    void device.lost.then(() => {
+      if (this.device === device) this.handleDeviceLost()
+    })
     const context = canvas.getContext('webgpu') as GPUCanvasContext | null
     if (!context) return
     this.context = context
@@ -138,7 +148,7 @@ export class OverlayRenderer {
   }
 
   get ready(): boolean {
-    return this.device !== null && this.context !== null
+    return this.device !== null && this.context !== null && !this.deviceLost
   }
 
   get pinPositions(): readonly PinInstance[] {
@@ -209,12 +219,14 @@ export class OverlayRenderer {
     this.disposed = true
     this.readTexture?.destroy()
     this.readBuffer?.destroy()
+    this.readPinBuffer?.destroy()
     this.pinBuffer?.destroy()
     this.lineBuffer?.destroy()
     this.uniform?.destroy()
     this.context?.unconfigure()
     this.readTexture = null
     this.readBuffer = null
+    this.readPinBuffer = null
     this.pinBuffer = null
     this.lineBuffer = null
     this.uniform = null
@@ -298,7 +310,11 @@ export class OverlayRenderer {
     width: number,
     height: number,
     offsetX: number,
-    format: GPUTextureFormat
+    format: GPUTextureFormat,
+    pins: { buffer: GPUBuffer | null, count: number } = {
+      buffer: this.pinBuffer,
+      count: this.pinVertexCount
+    }
   ): GPUCommandEncoder {
     const device = this.device!
     device.queue.writeBuffer(this.uniform!, 0, new Float32Array([width, height, offsetX, 0]))
@@ -316,17 +332,24 @@ export class OverlayRenderer {
       pass.setVertexBuffer(0, this.lineBuffer)
       pass.draw(this.lineVertexCount)
     }
-    if (this.pinBuffer) {
+    if (pins.buffer) {
       pass.setPipeline(set.pins)
       pass.setBindGroup(0, device.createBindGroup({
         layout: set.pins.getBindGroupLayout(0),
         entries: [{ binding: 0, resource: { buffer: this.uniform! } }]
       }))
-      pass.setVertexBuffer(0, this.pinBuffer)
-      pass.draw(this.pinVertexCount)
+      pass.setVertexBuffer(0, pins.buffer)
+      pass.draw(pins.count)
     }
     pass.end()
     return encoder
+  }
+
+  /** device 丢失：停掉后续提交，宿主重建 renderer 前 ready 恒 false。 */
+  private handleDeviceLost(): void {
+    this.deviceLost = true
+    this.context = null
+    this.device = null
   }
 
   private drawCanvas(): void {
@@ -360,9 +383,20 @@ export class OverlayRenderer {
     const width = this.width + MARGIN * 2
     const height = this.height
     this.ensureReadTarget(width, height)
-    // 用调用开始时的快照绘制：否则拖拽期间 setScene 换了 pins，会出现「画的是新位置、比的是旧位置」。
-    this.upload(expected)
-    const encoder = this.encode(this.readTexture!.createView(), width, height, MARGIN, 'rgba8unorm')
+    // 用调用开始时的快照画到独立缓冲：显示用的 pinBuffer 不能被 readback 改写，
+    // 否则之后的 drawCanvas()/readVisible() 会拿 POI 子集冒充整张场景。
+    const pinData = buildPinVertices(expected, PIN_RADIUS, PIN_COLOR)
+    if (pinData.byteLength) {
+      if (!this.readPinBuffer || this.readPinBuffer.size < pinData.byteLength) {
+        this.readPinBuffer?.destroy()
+        this.readPinBuffer = device.createBuffer({ size: pinData.byteLength, usage: 0x20 | 0x8 })
+      }
+      device.queue.writeBuffer(this.readPinBuffer, 0, pinData)
+    }
+    const encoder = this.encode(this.readTexture!.createView(), width, height, MARGIN, 'rgba8unorm', {
+      buffer: this.readPinBuffer,
+      count: pinData.length / PIN_VERTEX_STRIDE
+    })
     encoder.copyTextureToBuffer(
       { texture: this.readTexture! },
       { buffer: this.readBuffer!, bytesPerRow: this.readBytesPerRow },

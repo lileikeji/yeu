@@ -972,7 +972,14 @@ export class MapLibrePreviewProvider implements MapProvider {
 
   destroy(): void {
     ++this.lifecycleVersion
-    this.disposeMap()
+    try {
+      this.disposeMap()
+    } finally {
+      if (import.meta.dev && typeof window !== 'undefined') {
+        // map 已释放，留着全局会让量测脚本拿到指向死地图的 project()。
+        delete (window as unknown as { __mapDevProject?: unknown }).__mapDevProject
+      }
+    }
     this.pois = []
     this.selectedPoiId = null
     this.pointPickedHandler = null

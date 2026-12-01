@@ -34,8 +34,3 @@ export function getSharedDevice(): Promise<GPUDevice | null> {
   sharedDevice = pending
   return pending
 }
-
-/** 测试与热更新用：丢弃缓存（不销毁正在使用的 device）。 */
-export function resetSharedDevice(): void {
-  sharedDevice = null
-}

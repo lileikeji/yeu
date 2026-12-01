@@ -207,9 +207,8 @@ test('H15: 六档时长与交错/编排延迟 token 与 motion.md 完全一致',
   )
 })
 
-test('H16: 三条曲线 token 存在，弹簧是 linear() 且带 @supports 降级', () => {
+test('H16: 两条曲线 token 存在，弹簧是 linear() 且带 @supports 降级', () => {
   assert.equal(cssTokenValue('--ease-standard'), 'cubic-bezier(0.2, 0, 0, 1)')
-  assert.equal(cssTokenValue('--ease-exit'), 'cubic-bezier(0.4, 0, 1, 1)')
   assert.equal(cssTokenValue('--ease-spring'), SPRING_FULL, '弹簧曲线被截断或改写')
   const fallbackBlock = css.match(/@supports not \(transition-timing-function: linear\(0, 1\)\)\s*\{([\s\S]*?)\n\}/)?.[1] ?? ''
   assert.ok(fallbackBlock, 'linear() 不支持时缺少 --ease-spring 的贝塞尔降级')
@@ -262,7 +261,6 @@ const MOTION_TOKEN_NAMES = new Set<string>([
   '--motion-rise',
   '--motion-press-scale',
   '--ease-standard',
-  '--ease-exit',
   '--ease-spring'
 ])
 

@@ -2,27 +2,21 @@
 /**
  * 液态玻璃外壳（P-017 glass.md）。只渲染材质层，内容由调用方通过默认插槽放进 content 层。
  *
- * 降级链：有底图来源且 WebGPU 可用 → WebGPU 实现；否则 CSS backdrop-filter 兜底。
- * 没有来源时不上 WebGPU（空纹理会只剩填充色），data-glass-level 如实标 css。
+ * 材质只有一条实现：能 backdrop-filter 就用 CssGlassSurface，否则 data-glass-level 标 flat。
  */
 import { onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import type { GlassParams, GlassSurface } from '~/gpu/glass/surface'
 import { CssGlassSurface, GLASS_DOCK_PARAMS } from '~/gpu/glass/css'
-import { WebGpuGlassSurface } from '~/gpu/glass/webgpu'
-import { hasWebGpu } from '~/gpu/device'
 
 const props = withDefaults(defineProps<{
-  /** 底图来源；由调用方提供（覆盖物/固定背景），没有就走 CSS 兜底。 */
-  source?: HTMLCanvasElement | null
   /** strong＝dock 与搜索外壳（四层全开）；medium＝卡片/rail/图集（无折射颗粒）。 */
   tone?: 'strong' | 'medium'
 }>(), {
-  source: null,
   tone: 'strong'
 })
 
 const canvas = ref<HTMLCanvasElement | null>(null)
-const level = ref<'webgpu' | 'css' | 'flat'>('flat')
+const level = ref<'css' | 'flat'>('flat')
 const surface = shallowRef<GlassSurface | null>(null)
 let resizeObserver: ResizeObserver | null = null
 let themeObserver: MutationObserver | null = null
@@ -64,32 +58,19 @@ function syncSize(): void {
   surface.value.resize(parent.clientWidth || 1, parent.clientHeight || 1, window.devicePixelRatio || 1)
 }
 
-onMounted(async () => {
+onMounted(() => {
   const el = canvas.value
   if (!el) return
-  if (props.source && hasWebGpu()) {
-    const gpu = new WebGpuGlassSurface()
-    await gpu.mount(el)
-    if (gpu.ready) {
-      surface.value = gpu
-      level.value = 'webgpu'
-      gpu.setSource(props.source)
-    } else {
-      gpu.destroy()
-    }
-  }
-  if (!surface.value) {
-    const canBlur = typeof CSS === 'undefined'
-      || CSS.supports('backdrop-filter', 'blur(1px)')
-      || CSS.supports('-webkit-backdrop-filter', 'blur(1px)')
-    if (canBlur) {
-      const css = new CssGlassSurface()
-      css.mount(el)
-      surface.value = css
-      level.value = 'css'
-    } else {
-      level.value = 'flat'
-    }
+  const canBlur = typeof CSS === 'undefined'
+    || CSS.supports('backdrop-filter', 'blur(1px)')
+    || CSS.supports('-webkit-backdrop-filter', 'blur(1px)')
+  if (canBlur) {
+    const css = new CssGlassSurface()
+    css.mount(el)
+    surface.value = css
+    level.value = 'css'
+  } else {
+    level.value = 'flat'
   }
   syncParams()
   syncSize()
@@ -165,16 +146,6 @@ defineExpose({ level })
   width: 100%;
   height: 100%;
   opacity: 0;
-}
-
-.glass-shell[data-glass-level='webgpu'] .glass-shell__canvas {
-  opacity: 1;
-}
-
-.glass-shell[data-glass-level='webgpu'] .glass-shell__fill,
-.glass-shell[data-glass-level='webgpu'] .glass-shell__rim,
-.glass-shell[data-glass-level='webgpu'] .glass-shell__grain {
-  display: none;
 }
 
 .glass-shell__fill {

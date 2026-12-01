@@ -74,21 +74,20 @@ test('P3: RowTile 52px 主行、1px --line 分隔，有 to 才渲染链接与箭
 })
 
 test('P4: GlassSurface 接口冻结，块 1 不放任何实现', () => {
-  for (const method of ['mount', 'setSource', 'setParams', 'setFrozen', 'resize', 'destroy']) {
+  for (const method of ['mount', 'setParams', 'setFrozen', 'resize', 'destroy']) {
     assert.match(surface, new RegExp(method + ': \\('), `接口缺少 ${method}`)
   }
   assert.match(surface, /setFrozen: \(paused: boolean\) => void/)
   assert.match(surface, /resize: \(width: number, height: number, dpr: number\) => void/)
   assert.doesNotMatch(surface, /implements GlassSurface/)
   assert.doesNotMatch(surface, /navigator\.gpu/)
-  assert.deepEqual([...GLASS_LEVELS], ['webgpu', 'css', 'flat'])
+  assert.deepEqual([...GLASS_LEVELS], ['css', 'flat'])
 })
 
 test('P5: setFrozen 在实现侧只做布尔开合，接口可直接实例化', () => {
   const calls: boolean[] = []
   const fixture: GlassSurface = {
     mount: () => {},
-    setSource: () => {},
     setParams: () => {},
     setFrozen: (paused: boolean) => { calls.push(paused) },
     resize: () => {},

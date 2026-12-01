@@ -208,6 +208,8 @@ function toggle(id: string): void {
 .acc__panel {
   display: grid;
   grid-template-rows: 0fr;
+  /* motion.md §3：位移动画前先隔离布局，展开不会把下方行一起推着重排。 */
+  contain: layout;
   transition: grid-template-rows var(--motion-normal, 220ms) var(--ease-standard, ease);
 }
 

@@ -7,15 +7,6 @@ import type {
   MapProvider,
   MapProviderId
 } from '~~/map/core/provider'
-import {
-  buildFixturePolyline,
-  buildPinFixture,
-  DEV_ANCHORS,
-  DEV_ANCHOR_SCREEN,
-  DEV_PROBE_GLOBAL,
-  measureDevAnchors,
-  parseMapDevQuery
-} from '~~/map/core/dev-probe'
 import type { MapDevProbeSnapshot, MapDevQuery } from '~~/map/core/dev-probe'
 import { officialSources } from '~~/data/seeds/public-content'
 import { haversineMeters } from '~~/shared/utils/bus-route-progress'
@@ -1005,20 +996,27 @@ const pinAnchor = shallowRef<{ x: number, y: number } | null>(null)
 // dev-only 调试探针（webgpu.md §8 N0 / §8.1）：参数白名单 + ?fixture=pins200 + ?measure=dom。
 // 生产构建 import.meta.dev 为 false，整段不执行，window.__mapProbe 也不会创建。
 // ---------------------------------------------------------------------------
-const mapDevQuery: MapDevQuery | null = import.meta.dev && typeof window !== 'undefined'
-  ? parseMapDevQuery(window.location.search)
-  : null
+type MapDevProbeModule = typeof import('~~/map/core/dev-probe')
+const mapDevProbe = shallowRef<MapDevProbeModule | null>(null)
+const mapDevQuery = shallowRef<MapDevQuery | null>(null)
+if (import.meta.dev && typeof window !== 'undefined') {
+  // 探针实现只在 dev 里按需拉取：静态 import 会把它整段打进生产首页 chunk。
+  void import('~~/map/core/dev-probe').then((module) => {
+    mapDevProbe.value = module
+    mapDevQuery.value = module.parseMapDevQuery(window.location.search)
+  })
+}
 interface MapDevPin { id: string, x: number, y: number, color?: string }
 const mapDevPins = shallowRef<MapDevPin[]>([])
 const mapDevLine = shallowRef('')
 const mapDevOverlayCanvas = ref<HTMLCanvasElement | null>(null)
 let mapDevOverlay: import('~/gpu/overlay/renderer').OverlayRenderer | null = null
 let mapDevGeometry: typeof import('~/gpu/overlay/geometry') | null = null
-const mapDevMarks = DEV_ANCHORS.map(anchor => ({
+const mapDevMarks = computed(() => (mapDevProbe.value?.DEV_ANCHORS ?? []).map(anchor => ({
   id: anchor.id,
-  x: DEV_ANCHOR_SCREEN[anchor.id]?.x ?? 0,
-  y: DEV_ANCHOR_SCREEN[anchor.id]?.y ?? 0
-}))
+  x: mapDevProbe.value?.DEV_ANCHOR_SCREEN[anchor.id]?.x ?? 0,
+  y: mapDevProbe.value?.DEV_ANCHOR_SCREEN[anchor.id]?.y ?? 0
+})))
 let mapDevFrame = 0
 let mapDevRefreshQueued = 0
 let mapDevViewportChanges = 0
@@ -1028,23 +1026,33 @@ interface MapDevBusLike { busId: string, lng: number, lat: number }
 interface MapDevRouteLike { routeId: string, polyline?: Array<{ lng: number, lat: number }> }
 const mapDevTransit = shallowRef<{ routes: MapDevRouteLike[], buses: MapDevBusLike[] }>({ routes: [], buses: [] })
 
-const mapDevFixturePins = mapDevQuery?.fixture === 'pins200'
-  ? buildPinFixture({ lng: mapDevQuery.lng, lat: mapDevQuery.lat, crs: 'WGS84' })
-  : []
-const mapDevFixtureLine = mapDevQuery?.fixture === 'pins200'
-  ? buildFixturePolyline({ lng: mapDevQuery.lng, lat: mapDevQuery.lat, crs: 'WGS84' })
-  : []
+const mapDevFixturePins = computed(() => {
+  const query = mapDevQuery.value
+  const probe = mapDevProbe.value
+  return query?.fixture === 'pins200' && probe
+    ? probe.buildPinFixture({ lng: query.lng, lat: query.lat, crs: 'WGS84' })
+    : []
+})
+const mapDevFixtureLine = computed(() => {
+  const query = mapDevQuery.value
+  const probe = mapDevProbe.value
+  return query?.fixture === 'pins200' && probe
+    ? probe.buildFixturePolyline({ lng: query.lng, lat: query.lat, crs: 'WGS84' })
+    : []
+})
 
 /** 同一份数据挂到 window：探针只读它，不反过来调页面函数。 */
 function publishMapDevProbe(payload: MapDevProbeSnapshot): void {
-  ;(window as unknown as Record<string, unknown>)[DEV_PROBE_GLOBAL] = payload
+  const globalKey = mapDevProbe.value?.DEV_PROBE_GLOBAL
+  if (!globalKey) return
+  ;(window as unknown as Record<string, unknown>)[globalKey] = payload
 }
 
 const round2 = (value: number): number => Math.round(value * 100) / 100
 
 /** 逐帧重算覆盖物：POI / 校车 / 折线 / 三点锚 / 图层 visibility 一次性写进 window.__mapProbe。 */
 function refreshMapDevOverlay(): void {
-  const query = mapDevQuery
+  const query = mapDevQuery.value
   const provider = mapProvider.value
   const element = mapElement.value
   if (!query || !provider || !element) return
@@ -1061,13 +1069,13 @@ function refreshMapDevOverlay(): void {
   const pins: MapDevPin[] = []
   const lines: MapDevPin[][] = []
   if (query.fixture === 'pins200') {
-    for (let index = 0; index < mapDevFixturePins.length; index += 1) {
-      const screen = project(mapDevFixturePins[index]!)
+    for (let index = 0; index < mapDevFixturePins.value.length; index += 1) {
+      const screen = project(mapDevFixturePins.value[index]!)
       if (screen) pins.push({ id: String(index), x: round2(screen.x), y: round2(screen.y) })
     }
     const fixtureLine: MapDevPin[] = []
-    for (let index = 0; index < mapDevFixtureLine.length; index += 1) {
-      const screen = project(mapDevFixtureLine[index]!)
+    for (let index = 0; index < mapDevFixtureLine.value.length; index += 1) {
+      const screen = project(mapDevFixtureLine.value[index]!)
       if (screen) fixtureLine.push({ id: 'line-' + index, x: round2(screen.x), y: round2(screen.y) })
     }
     if (fixtureLine.length > 1) lines.push(fixtureLine)
@@ -1111,7 +1119,7 @@ function refreshMapDevOverlay(): void {
     measure: query.measure,
     pinCount: pins.length,
     pinExpected: pins.map(pin => ({ id: pin.id, x: pin.x, y: pin.y })),
-    anchors: measureDevAnchors(project),
+    anchors: mapDevProbe.value?.measureDevAnchors(project) ?? [],
     viewportChanges: mapDevViewportChanges,
     viewport: { width: element.clientWidth, height: element.clientHeight }
   })
@@ -1119,16 +1127,44 @@ function refreshMapDevOverlay(): void {
 
 /** 单发刷新：tick 与视口回调都只排一次，避免每帧重入。 */
 function scheduleMapDevRefresh(): void {
-  if (!mapDevQuery?.active || mapDevRefreshQueued) return
+  if (!mapDevQuery.value?.active || mapDevRefreshQueued) return
   mapDevRefreshQueued = requestAnimationFrame(() => {
     mapDevRefreshQueued = 0
     refreshMapDevOverlay()
   })
 }
 
-if (mapDevQuery?.active) {
-  watch(mapDevOverlayCanvas, async (canvas, _previous, cleanup) => {
-    if (!canvas || mapDevQuery?.overlay !== 'webgpu') return
+let mapDevDprQuery: MediaQueryList | null = null
+let mapDevDprListener: (() => void) | null = null
+
+/**
+ * 只换 DPR（拖窗到另一块屏、系统缩放变化）时 CSS 尺寸不变，ResizeObserver 不会触发，
+ * 背衬尺寸还停在旧 DPR 上，画面会糊。按当前 DPR 挂一次性监听，命中后重建并重新武装。
+ */
+function watchMapDevDpr(canvas: HTMLCanvasElement): void {
+  stopMapDevDpr()
+  const query = window.matchMedia('(resolution: ' + (window.devicePixelRatio || 1) + 'dppx)')
+  const onChange = (): void => {
+    mapDevOverlay?.resize(canvas.clientWidth, canvas.clientHeight, window.devicePixelRatio || 1)
+    refreshMapDevOverlay()
+    watchMapDevDpr(canvas)
+  }
+  query.addEventListener('change', onChange, { once: true })
+  mapDevDprQuery = query
+  mapDevDprListener = onChange
+}
+
+function stopMapDevDpr(): void {
+  if (!mapDevDprQuery || !mapDevDprListener) return
+  mapDevDprQuery.removeEventListener('change', mapDevDprListener)
+  mapDevDprQuery = null
+  mapDevDprListener = null
+}
+
+watch(mapDevQuery, (state, _outerPrevious, cleanup) => {
+  if (!state?.active) return
+  const stopCanvas = watch(mapDevOverlayCanvas, async (canvas, _previous, cleanup) => {
+    if (!canvas || mapDevQuery.value?.overlay !== 'webgpu') return
     const [rendererModule, geometryModule] = await Promise.all([
       import('~/gpu/overlay/renderer'),
       import('~/gpu/overlay/geometry')
@@ -1145,12 +1181,14 @@ if (mapDevQuery?.active) {
       refreshMapDevOverlay()
     })
     observer.observe(canvas)
+    watchMapDevDpr(canvas)
     cleanup(() => {
+      stopMapDevDpr()
       observer.disconnect()
       renderer.destroy()
       if (mapDevOverlay === renderer) mapDevOverlay = null
     })
-  })
+  }, { immediate: true })
   ;(window as unknown as Record<string, unknown>).__mapOverlayProbe = {
     readPins: () => mapDevOverlay?.readPins() ?? null,
     readVisible: () => mapDevOverlay?.readVisible() ?? null,
@@ -1158,13 +1196,13 @@ if (mapDevQuery?.active) {
     hitTest: (x: number, y: number) => mapDevGeometry?.hitTestPins(mapDevPins.value, x, y, 7) ?? null,
     get pinCount() { return mapDevPins.value.length }
   }
-  watch(mapProvider, (provider, _previous, cleanup) => {
-    if (!provider || !mapDevQuery) return
+  const stopProvider = watch([mapDevQuery, mapProvider], ([query, provider], _previous, cleanup) => {
+    if (!provider || !query?.active) return
     mapDevLayersHidden = false
     const desired = {
-      center: { lng: mapDevQuery.lng, lat: mapDevQuery.lat, crs: 'WGS84' as const },
-      zoom: mapDevQuery.zoom,
-      bearing: mapDevQuery.bearing
+      center: { lng: query.lng, lat: query.lat, crs: 'WGS84' as const },
+      zoom: query.zoom,
+      bearing: query.bearing
     }
     let settleFrames = 0
     const tick = (): void => {
@@ -1192,7 +1230,11 @@ if (mapDevQuery?.active) {
       mapDevRefreshQueued = 0
     })
   }, { immediate: true })
-}
+  cleanup(() => {
+    stopCanvas()
+    stopProvider()
+  })
+})
 /** 锚点是合成的（地点没有坐标 / 地图未就绪）：不画箭头。 */
 const pinDetached = shallowRef(false)
 let pinAnchorRaf = 0
@@ -1837,12 +1879,11 @@ const {
 })
 
 // N2：真实校车线路 / 车标投影要等 useMapTransit 初始化后才能读到，dev 层用这个 ref 后置接线。
-if (mapDevQuery?.active) {
-  watch([busRoutes, busVehicles], ([routes, buses]) => {
-    mapDevTransit.value = { routes, buses }
-    scheduleMapDevRefresh()
-  }, { immediate: true })
-}
+watch([mapDevQuery, busRoutes, busVehicles], ([query, routes, buses]) => {
+  if (!query?.active) return
+  mapDevTransit.value = { routes, buses }
+  scheduleMapDevRefresh()
+}, { immediate: true })
 
 // 跟车停跟的真实落点：上面那份读取器在这里拿到实现。
 vehicleFollowStopper = closeVehicleDetails

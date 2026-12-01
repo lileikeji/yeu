@@ -4,7 +4,7 @@
  *
  * 填充/rim/颗粒的 DOM 层由 GlassShell 统一渲染，这里只负责背景模糊与参数镜像。
  */
-import type { GlassParams, GlassSource, GlassSurface } from './surface'
+import type { GlassParams, GlassSurface } from './surface'
 
 /** 强玻璃默认参数，与 glass.md §1.1 的浅色档一致；暗色由 CSS token 覆盖。 */
 export const GLASS_DOCK_PARAMS: Readonly<GlassParams> = {
@@ -17,16 +17,6 @@ export const GLASS_DOCK_PARAMS: Readonly<GlassParams> = {
   refractWidth: 0.18
 }
 
-export const GLASS_DOCK_PARAMS_DARK: Readonly<GlassParams> = {
-  fillTop: 34,
-  fillBottom: 22,
-  blur: 22,
-  rim: 26,
-  grain: 4,
-  refractStrength: 0.18,
-  refractWidth: 0.18
-}
-
 export class CssGlassSurface implements GlassSurface {
   private host: HTMLElement | null = null
   private params: GlassParams = { ...GLASS_DOCK_PARAMS }
@@ -34,10 +24,6 @@ export class CssGlassSurface implements GlassSurface {
   mount(canvas: HTMLCanvasElement): void {
     this.host = canvas.parentElement
     this.apply()
-  }
-
-  setSource(_source: GlassSource): void {
-    // CSS 实现的背景是真实 DOM，不需要底图纹理。
   }
 
   setParams(params: Partial<GlassParams>): void {

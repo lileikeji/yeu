@@ -1,13 +1,8 @@
 /**
- * 液态玻璃统一接口（P-017 glass.md §3.2）。块 1 只冻结签名，
- * WebGPU 与 CSS 两个实现都在块 6；上层组件只认这里。
+ * 液态玻璃统一接口（P-017 glass.md §3.2）。只有 CSS 兜底与 flat 两档，WebGPU 玻璃已删；
+ * 上层组件只认这里。
  */
-export const GLASS_LEVELS = ['webgpu', 'css', 'flat'] as const
-
-export type GlassLevel = (typeof GLASS_LEVELS)[number]
-
-/** 底图来源：WebGPU 实现接纹理，CSS 实现只关心 canvas。 */
-export type GlassSource = HTMLCanvasElement | ImageBitmap | null
+export const GLASS_LEVELS = ['css', 'flat'] as const
 
 export interface GlassParams {
   /** 渐变填充百分比（上→下），对应 --glass-fill-top / --glass-fill-bottom。 */
@@ -27,7 +22,6 @@ export interface GlassParams {
 
 export interface GlassSurface {
   mount: (canvas: HTMLCanvasElement) => void
-  setSource: (source: GlassSource) => void
   setParams: (params: Partial<GlassParams>) => void
   /** 过渡期停掉底图采样；320ms 结束后解冻（motion.md M12）。 */
   setFrozen: (paused: boolean) => void

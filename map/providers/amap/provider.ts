@@ -170,6 +170,8 @@ export class AMapProvider implements MapProvider {
   private viewportEventsBound = false
   private lastHotspotSelectedAt = 0
   private markerCluster: AMapMarkerCluster | null = null
+  /** 业务覆盖物（标点 / 聚合 / 选中项）总开关：关闭时从图上摘掉但保留数据。 */
+  private businessLayersVisible = true
   private walking: AMapWalking | null = null
   private selectedMarker: AMapMarker | null = null
   private selectedMarkerClickHandler: ((event: AMapMouseEvent) => void) | null = null
@@ -525,12 +527,45 @@ export class AMapProvider implements MapProvider {
     return { zoom: this.map?.getZoom() ?? 0, bearing: 0, pitch: 0 }
   }
 
-  /** 高德侧的业务覆盖物都在 DOM / 原生 Marker 上，这里只报聚合与标点两组。 */
+  /**
+   * 高德侧的业务覆盖物都在 DOM / 原生 Marker 上，这里报聚合、标点与两类线路覆盖物。
+   * 键名要和页面侧的双画检测匹配（app/pages/map/index.vue 用 /(poi|bus|transit|cluster)/）。
+   */
   getLayerVisibility(): Record<string, boolean> {
     return {
-      'amap-markers': this.markers.size > 0 || this.plainMarkers.length > 0,
-      'amap-cluster': Boolean(this.markerCluster)
+      'amap-markers': this.businessLayersVisible && (this.markers.size > 0 || this.plainMarkers.length > 0),
+      'amap-cluster': this.businessLayersVisible && Boolean(this.markerCluster),
+      'amap-bus': this.businessLayersVisible
+        && (this.busMarkers.size > 0 || this.busRoutePolylines.length > 0 || this.busStopMarkers.length > 0),
+      'amap-transit': this.businessLayersVisible
+        && (this.transitRoutePolylines.length > 0 || this.transitStopMarkers.length > 0 || this.transitVehicleMarkers.length > 0)
     }
+  }
+
+  /**
+   * 业务覆盖物总开关（N1③）：高德的标点与聚合都是原生 Marker，不能像瓦片层那样调透明度，
+   * 只能整组从图上摘掉。数据与坐标缓存保留，重新打开时直接挂回，不重算坐标。
+   */
+  setBusinessLayersVisible(visible: boolean): void {
+    if (this.businessLayersVisible === visible) return
+    this.businessLayersVisible = visible
+    this.markerCluster?.setMap(visible ? this.map : null)
+    const map = this.map
+    if (!map) return
+    // 与覆盖层共用同一开关：POI、校车、校外公交整组摘挂，避免 webgpu 覆盖层与 provider 双画。
+    const overlays: Array<AMapMarker | AMapPolyline> = [
+      ...this.plainMarkers.map(record => record.marker),
+      ...this.busMarkers.values().map(record => record.marker),
+      ...this.busRoutePolylines,
+      ...this.busStopMarkers,
+      ...this.transitRoutePolylines,
+      ...this.transitStopMarkers,
+      ...this.transitVehicleMarkers
+    ]
+    if (this.selectedMarker) overlays.push(this.selectedMarker)
+    if (!overlays.length) return
+    if (visible) map.add(overlays)
+    else map.remove(overlays)
   }
 
   setCamera(target: MapCameraTarget): void {
@@ -690,7 +725,7 @@ export class AMapProvider implements MapProvider {
         })
         const icon = chip.querySelector<HTMLElement>('[data-bus-icon]')
         this.busMarkers.set(bus.id, { marker, token, icon })
-        map.add(marker)
+        if (this.businessLayersVisible) map.add(marker)
       }
       if (bus.point.crs === 'GCJ-02') {
         draw([bus.point.lng, bus.point.lat])
@@ -830,7 +865,7 @@ export class AMapProvider implements MapProvider {
             zIndex: 800
           })
           this.busRoutePolylines.push(line)
-          mapNow.add(line)
+          if (this.businessLayersVisible) mapNow.add(line)
         }
         route.stops.forEach((stop, stopIndex) => {
           const position = positions[stopIndex]
@@ -845,7 +880,7 @@ export class AMapProvider implements MapProvider {
             zIndex: isTerminal ? 910 : 850
           })
           this.busStopMarkers.push(marker)
-          mapNow.add(marker)
+          if (this.businessLayersVisible) mapNow.add(marker)
         })
       })
     }
@@ -904,7 +939,7 @@ export class AMapProvider implements MapProvider {
             lineJoin: 'round'
           })
           this.transitRoutePolylines.push(line)
-          mapNow.add(line)
+          if (this.businessLayersVisible) mapNow.add(line)
         }
         terminals.forEach((stop, index) => {
           const position = allPositions[linePoints.length + index]
@@ -916,7 +951,7 @@ export class AMapProvider implements MapProvider {
             zIndex: 905
           })
           this.transitStopMarkers.push(marker)
-          mapNow.add(marker)
+          if (this.businessLayersVisible) mapNow.add(marker)
         })
       })
     }
@@ -1011,7 +1046,7 @@ export class AMapProvider implements MapProvider {
           zIndex: 940
         })
         this.transitVehicleMarkers.push(marker)
-        mapNow.add(marker)
+        if (this.businessLayersVisible) mapNow.add(marker)
       })
     })
   }
@@ -1528,6 +1563,7 @@ export class AMapProvider implements MapProvider {
         )
         cluster.on('click', this.handleClusterClick)
         this.markerCluster = cluster
+        if (!this.businessLayersVisible) cluster.setMap(null)
       } catch {
         this.renderPlainMarkers(converted, amap, map)
       }
@@ -1723,7 +1759,7 @@ export class AMapProvider implements MapProvider {
       marker.on('click', clickHandler)
       this.plainMarkers.push({ marker, clickHandler })
     }
-    map.add(this.plainMarkers.map(record => record.marker))
+    if (this.businessLayersVisible) map.add(this.plainMarkers.map(record => record.marker))
   }
 
   private createMarkerContent(
@@ -1878,7 +1914,7 @@ export class AMapProvider implements MapProvider {
     marker.on('click', clickHandler)
     this.selectedMarker = marker
     this.selectedMarkerClickHandler = clickHandler
-    this.map.add(marker)
+    if (this.businessLayersVisible) this.map.add(marker)
   }
 
   private clearSelectedMarker(): void {

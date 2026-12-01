@@ -9,7 +9,7 @@ interface AuditPage {
 }
 
 const auditPages: AuditPage[] = [
-  { name: '首页', path: '/', heading: '2026级新生入学指南' },
+  { name: '首页', path: '/', heading: '今天先办三件事' },
   { name: '全站搜索', path: '/search', heading: '找地点、办事和校园信息' },
   { name: '联系我们', path: '/contact', heading: '有问题，直接来找我' },
   { name: '校园地图', path: '/map', heading: '校园与周边' },
