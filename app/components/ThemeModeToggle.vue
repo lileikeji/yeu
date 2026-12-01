@@ -294,7 +294,14 @@ onBeforeUnmount(removeListeners)
   }
 }
 
-.theme-toggle:hover {
+/* 触屏没有 hover：只给按下态，避免点完一直保持高亮（iOS 会保留 :hover）。 */
+@media (hover: hover) and (pointer: fine) {
+  .theme-toggle:hover {
+    background: var(--press-bg);
+  }
+}
+
+.theme-toggle:active {
   background: var(--press-bg);
 }
 
@@ -381,7 +388,13 @@ onBeforeUnmount(removeListeners)
   cursor: pointer;
 }
 
-.theme-menu__item:hover {
+@media (hover: hover) and (pointer: fine) {
+  .theme-menu__item:hover {
+    background: var(--press-bg);
+  }
+}
+
+.theme-menu__item:active {
   background: var(--press-bg);
 }
 
