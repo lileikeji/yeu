@@ -760,6 +760,10 @@ export interface CompetitionPopularityPublicState {
   allowWithdraw: boolean
   /** 当前有没有可撤回的票。 */
   canWithdraw: boolean
+  /** 被风控/人工复核作废的票数（不计入有效票，但占用本轮额度且不显示撤回入口）。 */
+  moderationVoidedCount?: number
+  /** 正在风控复核中的冻结票数（复核期间暂不支持撤回）。 */
+  quarantinedCount?: number
   /** 公众号领票是否需要两位数字口令；false = 直接发「投票」即可。 */
   passcodeRequired: boolean
   /** 本机签名设备令牌；存 localStorage，清 cookie 后仍能识别同一浏览器。 */

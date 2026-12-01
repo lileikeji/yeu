@@ -645,6 +645,8 @@ function canVoteFor(singerId: string): boolean {
   return !(slotMode.value && !allowRepeatVote.value && voteCountOf(singerId) > 0)
 }
 const hasBallot = computed(() => votesUsed.value > 0)
+const moderationVoidedCount = computed(() => Math.max(0, state.value?.moderationVoidedCount ?? 0))
+const quarantinedCount = computed(() => Math.max(0, state.value?.quarantinedCount ?? 0))
 const hasGuideCard = computed(() => {
   if (!state.value) return false
   if (state.value.requiresWechatTicket) return true
@@ -1211,6 +1213,18 @@ onBeforeUnmount(() => {
             </button>
           </div>
         </Transition>
+
+        <div
+          v-if="moderationVoidedCount > 0 || quarantinedCount > 0"
+          class="space-y-1 rounded-2xl border border-amber-400/60 bg-amber-500/10 px-4 py-2.5 text-xs leading-relaxed text-amber-900 dark:text-amber-200"
+        >
+          <p v-if="moderationVoidedCount > 0">
+            有 {{ moderationVoidedCount }} 票经风控复核未计入有效票，相关票额不再返还且不显示撤回入口；如系误判，请联系现场工作人员复核恢复。
+          </p>
+          <p v-if="quarantinedCount > 0">
+            有 {{ quarantinedCount }} 票正在风控复核中，复核期间暂不支持撤回。
+          </p>
+        </div>
 
         <div
           v-if="candidateGroups.length > 0"

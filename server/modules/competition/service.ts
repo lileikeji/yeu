@@ -2728,6 +2728,8 @@ export function getPopularityPublicState(
     maxChanges: Number(settings.maxChanges),
     allowWithdraw,
     canWithdraw: allowWithdraw && status === 'open' && activeMine.some(ballot => Number(ballot.quarantined) === 0),
+    moderationVoidedCount: moderationVoidedMine.length,
+    quarantinedCount: activeMine.filter(ballot => Number(ballot.quarantined) === 1).length,
     passcodeRequired: Boolean(settings.passcodeRotate),
     votesPerVoter,
     wechatBonusVotes,
@@ -2968,8 +2970,8 @@ function evaluateRealtimeBallotSuspicion(
     // 同一设备换指纹环境：真实观众在一次投票里不会换 UA/时区/屏幕组合，换环境即视为掩饰身份。
     const deviceEnvRow = client.sqlite.prepare(
       `SELECT COUNT(DISTINCT env_hash) AS n FROM competition_popularity_ballots
-       WHERE event_id = ? AND device_hash = ? AND env_hash IS NOT NULL AND created_at > ?`
-    ).get(eventId, input.deviceHash, since) as { n: number } | undefined
+       WHERE event_id = ? AND device_hash = ? AND env_hash IS NOT NULL AND env_hash != ? AND created_at > ?`
+    ).get(eventId, input.deviceHash, envHash, since) as { n: number } | undefined
     const deviceEnvCount = Number(deviceEnvRow?.n ?? 0) + 1
     if (deviceEnvCount >= 3) {
       score += 35
