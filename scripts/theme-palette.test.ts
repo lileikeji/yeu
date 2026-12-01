@@ -24,7 +24,7 @@ const vueSource = readFileSync(resolve('app/components/ThemeModeToggle.vue'), 'u
 
 function relativeLuminance(hex: string): number {
   const value = hex.replace('#', '')
-  const [r, g, b] = [0, 2, 4].map(offset => {
+  const [r, g, b] = [0, 2, 4].map((offset) => {
     const channel = Number.parseInt(value.slice(offset, offset + 2), 16) / 255
     return channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4
   })
@@ -73,13 +73,13 @@ test('A4: isThemePalette 只认在册四套', () => {
 test('B5: boot script 白名单与 THEME_PALETTE_IDS 一致，仍写 data-palette', () => {
   assert.ok(THEME_BOOT_SCRIPT.includes('yeu-palette'), 'boot script 未读取 yeu-palette')
   assert.ok(THEME_BOOT_SCRIPT.includes('data-palette'), 'boot script 未写 data-palette')
-  assert.ok(THEME_BOOT_SCRIPT.includes("'paper'"), 'boot script 白名单缺少 paper')
-  assert.ok(!THEME_BOOT_SCRIPT.includes("'green'"), 'boot script 仍残留 green 白名单')
+  assert.ok(THEME_BOOT_SCRIPT.includes('\'paper\''), 'boot script 白名单缺少 paper')
+  assert.ok(!THEME_BOOT_SCRIPT.includes('\'green\''), 'boot script 仍残留 green 白名单')
 })
 
 test('B6: boot script 保留暗色切换', () => {
-  assert.ok(THEME_BOOT_SCRIPT.includes("classList.toggle('dark'"))
-  assert.ok(THEME_BOOT_SCRIPT.includes("classList.toggle('light'"))
+  assert.ok(THEME_BOOT_SCRIPT.includes('classList.toggle(\'dark\''))
+  assert.ok(THEME_BOOT_SCRIPT.includes('classList.toggle(\'light\''))
 })
 
 // C. main.css 结构
@@ -166,7 +166,8 @@ test('G14: 品牌 logo 与主题按钮图标由 CSS 切明暗，不按 isDark �
   assert.ok(vueSource.includes('i-lucide-sun'), '主题按钮缺少太阳图标')
   assert.ok(vueSource.includes('i-lucide-moon'), '主题按钮缺少月亮图标')
   assert.ok(
-    vueSource.includes('dark:hidden') && vueSource.includes('dark:block'),
+    // 图标外包自绘 span 再挂工具类：@nuxt/icon 的 .iconify 规则会盖掉 svg 自身的 hidden/dark:hidden
+    vueSource.includes('flex dark:hidden') && vueSource.includes('hidden dark:flex'),
     '主题按钮图标未用 CSS 切明暗'
   )
   assert.doesNotMatch(vueSource, /:icon="/, '主题按钮仍条件绑定图标，首屏会 hydration mismatch')

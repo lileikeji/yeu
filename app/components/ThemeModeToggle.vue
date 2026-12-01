@@ -50,15 +50,21 @@ const items = computed<DropdownMenuItem[][]>(() => {
       aria-label="外观主题：点击切换浅色/深色/跟随系统与配色"
       class="justify-center min-h-10 min-w-10 md:min-h-11 md:min-w-11"
     >
-      <!-- 两枚图标由 CSS 切：SSR 不知道用户存的是暗色，条件 icon 会造成 hydration mismatch -->
-      <UIcon
-        name="i-lucide-sun"
-        class="size-5 dark:hidden"
-      />
-      <UIcon
-        name="i-lucide-moon"
-        class="hidden size-5 dark:block"
-      />
+      <!-- 两枚图标由 CSS 切：SSR 不知道用户存的是暗色，条件 icon 会造成 hydration mismatch。
+           用自绘包裹层切换而非 hidden/dark:hidden：@nuxt/icon 的 .iconify 规则在应用样式之后注入，
+           会盖掉同名工具类，导致两枚图标同时出现。 -->
+      <span class="flex dark:hidden">
+        <UIcon
+          name="i-lucide-sun"
+          class="size-5"
+        />
+      </span>
+      <span class="hidden dark:flex">
+        <UIcon
+          name="i-lucide-moon"
+          class="size-5"
+        />
+      </span>
     </UButton>
   </UDropdownMenu>
 </template>
