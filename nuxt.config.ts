@@ -75,6 +75,17 @@ export default defineNuxtConfig({
   },
   app: {
     head: {
+      // Tailwind 的 @layer 顺序由样式表里第一条 @layer 语句决定。开发态下 map 页的非 scoped <style>
+      // 会带一个 @layer utilities 块先被 Vite 注入，把 utilities 提前到 base/properties 之前，
+      // 于是 base 里的 h1{font-size:inherit} 与 preflight 反压所有工具类（/login 标题 16px、输入框无圆角）。
+      // 打包产物按源顺序输出没有这个问题。这里在 head 最前面先声明规范层序，让两种模式一致。
+      style: [
+        {
+          key: 'yeu-layer-order',
+          innerHTML: '@layer theme, properties, base, components, utilities;',
+          tagPosition: 'head'
+        }
+      ],
       script: [
         {
           key: 'yeu-edge-route-bootstrap',
