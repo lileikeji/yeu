@@ -190,9 +190,9 @@ const groups = computed(() => guideListCategories
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
-  margin-right: -6px;
+  width: 40px;
+  height: 40px;
+  margin-right: -8px;
   border: 0;
   border-radius: 8px;
   background: transparent;

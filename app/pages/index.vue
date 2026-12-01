@@ -373,9 +373,9 @@ const noticeRows = computed(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 44px;
-  height: 44px;
-  margin-right: -12px;
+  width: 40px;
+  height: 40px;
+  margin-right: -8px;
   border: 0;
   border-radius: 8px;
   background: transparent;

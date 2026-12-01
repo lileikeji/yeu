@@ -98,6 +98,7 @@ function onSubmit() {
 }
 
 .mobile-search[data-variant='procedures'] {
+  gap: 10px;
   height: 48px;
   padding: 0;
   border: 0;
@@ -109,7 +110,7 @@ function onSubmit() {
   margin: var(--mobile-search-body-inset, 0);
   padding: 0 0 0 14px;
   border: 1px solid color-mix(in oklab, var(--ink) 14%, transparent);
-  border-radius: 14px 0 0 14px;
+  border-radius: 14px;
   background: var(--surface);
 }
 
@@ -173,7 +174,7 @@ function onSubmit() {
   height: 48px;
   margin: 0;
   border: 0;
-  border-radius: 0 14px 14px 0;
+  border-radius: 14px;
   background: var(--ink);
   color: var(--surface);
   font-size: 18px;

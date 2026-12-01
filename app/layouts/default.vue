@@ -188,7 +188,7 @@ function shareCurrentPage(): void {
           </button>
         </div>
 
-        <div class="relative z-20 flex shrink-0 items-center gap-0 md:gap-1">
+        <div class="relative z-20 flex shrink-0 items-center gap-1 md:gap-1.5">
           <UButton
             v-if="!isAuthenticated"
             to="/login"

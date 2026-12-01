@@ -338,9 +338,9 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
-  margin-right: -6px;
+  width: 40px;
+  height: 40px;
+  margin-right: -8px;
   border: 0;
   border-radius: 8px;
   background: transparent;
@@ -382,19 +382,6 @@ onBeforeUnmount(() => {
   font-size: 12px;
   animation: mpro-rise var(--motion-medium, 240ms) var(--ease-standard, ease) both;
   animation-delay: var(--stagger-1, 40ms);
-}
-
-.mpro__search :deep(.mobile-search[data-variant='procedures']) {
-  gap: 8px;
-}
-
-.mpro__search :deep(.mobile-search[data-variant='procedures'] .mobile-search__body) {
-  border-radius: 14px;
-}
-
-/* 视觉稿里筛选键是独立圆角方块，共用件默认贴成一体，这里按稿分开。 */
-.mpro__search :deep(.mobile-search[data-variant='procedures'] .mobile-search__filter) {
-  border-radius: 14px;
 }
 
 .mpro__search {
