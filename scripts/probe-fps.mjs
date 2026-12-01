@@ -1,0 +1,295 @@
+#!/usr/bin/env node
+/**
+ * 真 Chrome 帧探针（webgpu.md §8.1 的 N0 版）。
+ *
+ * 用法：先用调试端口起 Chrome，再跑本脚本。
+ *   chrome --remote-debugging-port=9222 --user-data-dir=.tmp/chrome-profile
+ *   node scripts/probe-fps.mjs --url "http://localhost:3016/map?measure=dom&fixture=pins200&lat=31.2304&lng=121.4737&zoom=16&bearing=0" --label n0-base
+ *
+ * 产物：.tmp/n3/fps-<label>.json、.tmp/n3/shots/<label>.png（median-frames.py 拿三张做中位合成）。
+ * 只读页面：不注入业务代码，数据全部来自 window.__mapProbe 与 DOM rect。
+ */
+import { mkdir, writeFile } from 'node:fs/promises'
+import { resolve } from 'node:path'
+
+const argv = process.argv.slice(2)
+function arg(name, fallback) {
+  const index = argv.indexOf('--' + name)
+  return index >= 0 && argv[index + 1] ? argv[index + 1] : fallback
+}
+
+const URL_TARGET = arg('url', 'http://localhost:3016/map?measure=dom&fixture=pins200&lat=31.2304&lng=121.4737&zoom=16&bearing=0')
+const PORT = Number(arg('port', '9222'))
+const LABEL = arg('label', 'n0')
+const DURATION = Number(arg('duration', '3000'))
+const DRAG = arg('drag', 'on') === 'on'
+const BURST = arg('burst', 'none')
+const OUT_DIR = resolve(arg('out', '.tmp/n3'))
+const WIDTH = Number(arg('width', '390'))
+const HEIGHT = Number(arg('height', '844'))
+const DPR = Number(arg('dpr', '2'))
+
+class Cdp {
+  constructor(socket) {
+    this.socket = socket
+    this.nextId = 1
+    this.pending = new Map()
+  }
+
+  static async connect(wsUrl) {
+    const socket = new WebSocket(wsUrl)
+    await new Promise((res, rej) => {
+      socket.onopen = res
+      socket.onerror = () => rej(new Error('ws error ' + wsUrl))
+    })
+    const cdp = new Cdp(socket)
+    socket.onmessage = (event) => {
+      const message = JSON.parse(event.data)
+      if (!message.id) return
+      const slot = cdp.pending.get(message.id)
+      if (!slot) return
+      cdp.pending.delete(message.id)
+      if (message.error) slot.reject(new Error(message.error.message))
+      else slot.resolve(message.result)
+    }
+    return cdp
+  }
+
+  send(method, params = {}) {
+    const id = this.nextId++
+    this.socket.send(JSON.stringify({ id, method, params }))
+    return new Promise((ok, no) => this.pending.set(id, { resolve: ok, reject: no }))
+  }
+
+  close() {
+    this.socket.close()
+  }
+}
+
+async function evaluate(cdp, expression) {
+  const result = await cdp.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: false })
+  if (result.exceptionDetails) throw new Error('evaluate failed: ' + JSON.stringify(result.exceptionDetails).slice(0, 400))
+  return result.result.value
+}
+
+async function waitFor(cdp, expression, timeoutMs = 20000, intervalMs = 120) {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    if (await evaluate(cdp, expression)) return true
+    await new Promise(res => setTimeout(res, intervalMs))
+  }
+  return false
+}
+
+const MEASURE_BODY = [
+  'window.__probeResult = null',
+  'const startedAt = performance.now()',
+  'const deltas = []',
+  'const pinMeanSamples = []',
+  'const pinFrameStats = []',
+  'const pinFrames = []',
+  'const pct = (values, ratio) => {',
+  '  const sorted = values.slice().sort((a, b) => a - b)',
+  '  return sorted[Math.min(sorted.length - 1, Math.max(0, Math.round(ratio * (sorted.length - 1))))]',
+  '}',
+  'let frames = 0',
+  'let last = startedAt',
+  'const expectedByPin = () => {',
+  '  const snapshot = window.__mapProbe',
+  '  const map = new Map()',
+  '  if (!snapshot || !Array.isArray(snapshot.pinExpected)) return map',
+  '  for (const pin of snapshot.pinExpected) map.set(pin.id, pin)',
+  '  return map',
+  '}',
+  'const samplePins = () => {',
+  '  const expected = expectedByPin()',
+  '  const nodes = document.querySelectorAll("[data-pin-id]")',
+  '  if (!nodes.length || !expected.size) return',
+  '  const distances = []',
+  '  let sum = 0',
+  '  let max = 0',
+  '  let count = 0',
+  '  for (const node of nodes) {',
+  '    const pin = expected.get(node.dataset.pinId)',
+  '    if (!pin) continue',
+  '    const rect = node.getBoundingClientRect()',
+  '    const distance = Math.hypot(rect.left - pin.x, rect.top - pin.y)',
+  '    distances.push(distance)',
+  '    sum += distance',
+  '    if (distance > max) max = distance',
+  '    count += 1',
+  '  }',
+  '  if (!count) return',
+  '  pinMeanSamples.push(sum / count)',
+  '  pinFrameStats.push({ frames: frames, p95: pct(distances, 0.95), max: max, mean: sum / count, count: count })',
+  '  pinFrames.push({ frames: frames, distances: distances })',
+  '}',
+  'const tick = (now) => {',
+  '  deltas.push(now - last)',
+  '  last = now',
+  '  frames += 1',
+  '  samplePins()',
+  '  if (now - startedAt < LIMIT_MS) {',
+  '    requestAnimationFrame(tick)',
+  '    return',
+  '  }',
+  '  const snapshot = window.__mapProbe || {}',
+  '  window.__probeResult = {',
+  '    durationMs: now - startedAt,',
+  '    frames: frames,',
+  '    deltas: deltas,',
+  '    pinMeanSamples: pinMeanSamples,',
+  '    pinFrameStats: pinFrameStats,',
+  '    pinFrameCount: pinFrameStats.length,',
+  '    pinFrames: pinFrames.slice(-3),',
+  '    viewportChanges: snapshot.viewportChanges === undefined ? null : snapshot.viewportChanges,',
+  '    providerLayers: snapshot.providerLayers || null,',
+  '    camera: snapshot.camera || null,',
+  '    overlay: snapshot.glass ? { glass: snapshot.glass, overlay: snapshot.overlay, fixture: snapshot.fixture, measure: snapshot.measure } : null,',
+  '    pinCount: snapshot.pinCount || 0,',
+  '    anchors: snapshot.anchors || null,',
+  '    marks: Array.from(document.querySelectorAll("[data-anchor-id]")).map(node => ({ id: node.dataset.anchorId, x: node.getBoundingClientRect().left, y: node.getBoundingClientRect().top }))',
+  '  }',
+  '}',
+  'requestAnimationFrame(tick)',
+  'true'
+].join('\n')
+
+function measureExpression(durationMs) {
+  return '(function () {' + MEASURE_BODY.replace('LIMIT_MS', String(durationMs)) + '})()'
+}
+
+function percentile(values, ratio) {
+  if (!values.length) return null
+  const sorted = values.slice().sort((a, b) => a - b)
+  const index = Math.min(sorted.length - 1, Math.max(0, Math.round(ratio * (sorted.length - 1))))
+  return sorted[index]
+}
+
+async function main() {
+  await mkdir(resolve(OUT_DIR, 'shots'), { recursive: true })
+  const version = await (await fetch('http://127.0.0.1:' + PORT + '/json/version')).json()
+  const tab = await (await fetch('http://127.0.0.1:' + PORT + '/json/new?' + encodeURIComponent('about:blank'), { method: 'PUT' })).json()
+  const cdp = await Cdp.connect(tab.webSocketDebuggerUrl)
+  try {
+    await cdp.send('Page.enable')
+    await cdp.send('Runtime.enable')
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: WIDTH, height: HEIGHT, deviceScaleFactor: DPR, mobile: false })
+    await cdp.send('Page.navigate', { url: URL_TARGET })
+    const ready = await waitFor(cdp, 'Boolean(window.__mapProbe)', 60000)
+    if (!ready) throw new Error('window.__mapProbe 未出现：页面没进 dev 调试层（参数被忽略？）')
+    await new Promise(res => setTimeout(res, 1500))
+
+    const container = await evaluate(cdp, '(() => { const node = document.querySelector("[data-map-dev-overlay]") || document.querySelector("canvas"); if (!node) return null; const rect = node.getBoundingClientRect(); return { left: rect.left, top: rect.top, width: rect.width, height: rect.height } })()')
+    await evaluate(cdp, measureExpression(DURATION))
+    // 拖拽会平移地图，锚点必须在拖拽前采一次基线；burst 时间戳也要和 rAF 起始对齐。
+    const measureStart = await evaluate(cdp, 'performance.now()')
+    const baseline = await evaluate(cdp, '(() => { const probe = window.__mapProbe || {}; return { camera: probe.camera, anchors: probe.anchors, pinCount: probe.pinCount, viewportChanges: probe.viewportChanges, providerLayers: probe.providerLayers } })()')
+
+    let burstAt = null
+    const burstPromise = (async () => {
+      if (BURST !== 'theme' && BURST !== 'resize') return
+      const wait = (DURATION / 2) - ((await evaluate(cdp, 'performance.now()')) - measureStart)
+      if (wait > 0) await new Promise(res => setTimeout(res, wait))
+      burstAt = Number(((await evaluate(cdp, 'performance.now()')) - measureStart).toFixed(1))
+      if (BURST === 'theme') {
+        await evaluate(cdp, 'document.documentElement.classList.toggle("dark")')
+      } else {
+        await cdp.send('Emulation.setDeviceMetricsOverride', { width: WIDTH + 1, height: HEIGHT, deviceScaleFactor: DPR, mobile: false })
+        await cdp.send('Emulation.setDeviceMetricsOverride', { width: WIDTH, height: HEIGHT, deviceScaleFactor: DPR, mobile: false })
+      }
+    })()
+
+    const drag = { enabled: DRAG, start: null, end: null, steps: 0, startedAt: null, endedAt: null, durationMs: null }
+    if (DRAG && container) {
+      const startX = Math.round(container.left + container.width / 2)
+      const startY = Math.round(container.top + container.height / 2)
+      const endX = startX + 200
+      drag.start = { x: startX, y: startY }
+      drag.end = { x: endX, y: startY }
+      drag.startedAt = Number(((await evaluate(cdp, 'performance.now()')) - measureStart).toFixed(1))
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: startX, y: startY, button: 'left', clickCount: 1 })
+      // 按实际时钟把 20 步铺满测量窗（每步一次 CDP 往返，固定延时会被往返开销拖长或截短）。
+      const dragClock = Date.now()
+      for (let step = 1; step <= 20; step += 1) {
+        await cdp.send('Input.dispatchMouseEvent', {
+          type: 'mouseMoved',
+          x: Math.round(startX + ((endX - startX) * step) / 20),
+          y: startY,
+          button: 'left',
+          buttons: 1
+        })
+        drag.steps = step
+        const targetOffset = (DURATION / 20) * step
+        const remaining = targetOffset - (Date.now() - dragClock)
+        if (remaining > 0) await new Promise(res => setTimeout(res, remaining))
+      }
+    }
+    if (DRAG && drag.start) {
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: drag.end.x, y: drag.end.y, button: 'left', clickCount: 1 })
+      drag.endedAt = Number(((await evaluate(cdp, 'performance.now()')) - measureStart).toFixed(1))
+      drag.durationMs = Number((drag.endedAt - drag.startedAt).toFixed(1))
+    }
+    await burstPromise
+
+    const finished = await waitFor(cdp, 'Boolean(window.__probeResult)', DURATION + 20000, 150)
+    if (!finished) throw new Error('探针未在超时内产出结果')
+    const measured = await evaluate(cdp, 'window.__probeResult')
+
+    const shot = await cdp.send('Page.captureScreenshot', { format: 'png' })
+    const shotPath = resolve(OUT_DIR, 'shots', LABEL + '.png')
+    await writeFile(shotPath, Buffer.from(shot.data, 'base64'))
+
+    const deltas = measured.deltas.slice(1)
+    const total = deltas.reduce((sum, value) => sum + value, 0)
+    const avg = deltas.length ? Number((total / deltas.length).toFixed(2)) : null
+    const p95 = deltas.length ? Number(percentile(deltas, 0.95).toFixed(2)) : null
+    const burstIndex = burstAt === null ? -1 : Math.floor((burstAt / measured.durationMs) * deltas.length)
+    const burstWindow = burstIndex >= 0 ? deltas.slice(burstIndex, burstIndex + 6) : []
+    const pinSamples = measured.pinMeanSamples
+
+    const report = {
+      label: LABEL,
+      url: URL_TARGET,
+      viewport: { width: WIDTH, height: HEIGHT, dpr: DPR },
+      frames: measured.frames,
+      avg: avg,
+      p95: p95,
+      fps: Number((measured.frames / (measured.durationMs / 1000)).toFixed(1)),
+      durationMs: Number(measured.durationMs.toFixed(1)),
+      drag: drag,
+      paintBurst: burstWindow.length ? Number(Math.max.apply(null, burstWindow).toFixed(2)) : null,
+      burstAt: burstAt,
+      baseline: baseline,
+      viewportChanges: measured.viewportChanges,
+      pinTrack: {
+        measured: measured.pinCount > 0,
+        pinCount: measured.pinCount,
+        frames: measured.pinFrameCount,
+        pinP95: pinSamples.length ? Number(percentile(pinSamples, 0.95).toFixed(2)) : null,
+        maxPinP95: measured.pinFrameStats.length ? Number(Math.max.apply(null, measured.pinFrameStats.map(item => item.p95)).toFixed(4)) : null,
+        maxDisplacement: measured.pinFrameStats.length ? Number(Math.max.apply(null, measured.pinFrameStats.map(item => item.max)).toFixed(4)) : null,
+        perFrame: measured.pinFrameStats,
+        lastFrame: measured.pinFrames
+      },
+      marks: measured.marks,
+      providerLayers: measured.providerLayers,
+      overlay: measured.overlay,
+      camera: measured.camera,
+      anchors: measured.anchors,
+      browser: { product: version.Browser || null, protocolVersion: version['Protocol-Version'] || null }
+    }
+
+    const jsonPath = resolve(OUT_DIR, 'fps-' + LABEL + '.json')
+    await writeFile(jsonPath, JSON.stringify(report, null, 2) + '\n')
+    console.log(JSON.stringify({ jsonPath: jsonPath, shotPath: shotPath, frames: report.frames, avg: report.avg, p95: report.p95, fps: report.fps, viewportChanges: report.viewportChanges, pinP95: report.pinTrack.pinP95 }, null, 2))
+  } finally {
+    cdp.close()
+    await fetch('http://127.0.0.1:' + PORT + '/json/close/' + tab.id).catch(() => {})
+  }
+}
+
+main().catch((error) => {
+  console.error('[probe-fps] ' + (error && error.message ? error.message : error))
+  process.exit(1)
+})

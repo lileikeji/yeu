@@ -7,6 +7,16 @@ import type {
   MapProvider,
   MapProviderId
 } from '~~/map/core/provider'
+import {
+  buildFixturePolyline,
+  buildPinFixture,
+  DEV_ANCHORS,
+  DEV_ANCHOR_SCREEN,
+  DEV_PROBE_GLOBAL,
+  measureDevAnchors,
+  parseMapDevQuery
+} from '~~/map/core/dev-probe'
+import type { MapDevProbeSnapshot, MapDevQuery } from '~~/map/core/dev-probe'
 import { officialSources } from '~~/data/seeds/public-content'
 import { haversineMeters } from '~~/shared/utils/bus-route-progress'
 import { gcj02ToWgs84 } from '~~/shared/utils/coordinate-convert'
@@ -990,6 +1000,131 @@ interface PinSelection {
 
 const pinSelection = shallowRef<PinSelection | null>(null)
 const pinAnchor = shallowRef<{ x: number, y: number } | null>(null)
+
+// ---------------------------------------------------------------------------
+// dev-only 调试探针（webgpu.md §8 N0 / §8.1）：参数白名单 + ?fixture=pins200 + ?measure=dom。
+// 生产构建 import.meta.dev 为 false，整段不执行，window.__mapProbe 也不会创建。
+// ---------------------------------------------------------------------------
+const mapDevQuery: MapDevQuery | null = import.meta.dev && typeof window !== 'undefined'
+  ? parseMapDevQuery(window.location.search)
+  : null
+const mapDevPins = shallowRef<Array<{ id: string, x: number, y: number }>>([])
+const mapDevLine = shallowRef('')
+const mapDevMarks = DEV_ANCHORS.map(anchor => ({
+  id: anchor.id,
+  x: DEV_ANCHOR_SCREEN[anchor.id]?.x ?? 0,
+  y: DEV_ANCHOR_SCREEN[anchor.id]?.y ?? 0
+}))
+let mapDevFrame = 0
+let mapDevViewportChanges = 0
+let mapDevSignature = ''
+
+const mapDevFixturePins = mapDevQuery?.fixture === 'pins200'
+  ? buildPinFixture({ lng: mapDevQuery.lng, lat: mapDevQuery.lat, crs: 'WGS84' })
+  : []
+const mapDevFixtureLine = mapDevQuery?.fixture === 'pins200'
+  ? buildFixturePolyline({ lng: mapDevQuery.lng, lat: mapDevQuery.lat, crs: 'WGS84' })
+  : []
+
+/** 同一份数据挂到 window：探针只读它，不反过来调页面函数。 */
+function publishMapDevProbe(payload: MapDevProbeSnapshot): void {
+  ;(window as unknown as Record<string, unknown>)[DEV_PROBE_GLOBAL] = payload
+}
+
+/** 逐帧重算覆盖物：图钉 / 折线 / 三点锚 / 图层 visibility 一次性写进 window.__mapProbe。 */
+function refreshMapDevOverlay(): void {
+  const query = mapDevQuery
+  const provider = mapProvider.value
+  const element = mapElement.value
+  if (!query || !provider || !element) return
+  const project = (point: GeoPoint): { x: number, y: number } | null => provider.projectToScreen?.(point) ?? null
+  const pins: Array<{ id: string, x: number, y: number }> = []
+  for (let index = 0; index < mapDevFixturePins.length; index += 1) {
+    const screen = project(mapDevFixturePins[index]!)
+    if (!screen) continue
+    pins.push({ id: String(index), x: Math.round(screen.x * 100) / 100, y: Math.round(screen.y * 100) / 100 })
+  }
+  const line = mapDevFixtureLine
+    .map(point => project(point))
+    .filter((screen): screen is { x: number, y: number } => Boolean(screen))
+    .map(screen => `${screen.x.toFixed(1)},${screen.y.toFixed(1)}`)
+    .join(' ')
+  const rect = element.getBoundingClientRect()
+  const anchors = measureDevAnchors(project)
+  // 逐帧重算，但坐标没变就不写 ref，避免 200 个图钉每帧触发 Vue 重渲染、污染 fps 基线。
+  const signature = `${pins.length}:${pins[0]?.x ?? 0},${pins[0]?.y ?? 0}:${pins[pins.length - 1]?.x ?? 0},${pins[pins.length - 1]?.y ?? 0}`
+  if (signature !== mapDevSignature) {
+    mapDevSignature = signature
+    mapDevPins.value = pins
+    mapDevLine.value = line
+  }
+  publishMapDevProbe({
+    provider: provider.id,
+    camera: provider.getCamera?.() ?? { zoom: 0, bearing: 0, pitch: 0 },
+    providerLayers: provider.getLayerVisibility?.() ?? {},
+    glass: query.glass,
+    overlay: query.overlay,
+    fixture: query.fixture,
+    measure: query.measure,
+    pinCount: pins.length,
+    // 期望值换算到页面坐标，探针拿 DOM rect 直接相减。
+    pinExpected: pins.map(pin => ({ id: pin.id, x: pin.x + rect.left, y: pin.y + rect.top })),
+    anchors,
+    viewportChanges: mapDevViewportChanges,
+    viewport: { width: rect.width, height: rect.height }
+  })
+}
+
+function scheduleMapDevRefresh(): void {
+  if (!mapDevQuery || mapDevFrame) return
+  mapDevFrame = requestAnimationFrame(() => {
+    mapDevFrame = 0
+    refreshMapDevOverlay()
+  })
+}
+
+if (mapDevQuery?.active) {
+  watch(mapProvider, (provider, _previous, onCleanup) => {
+    if (!provider) return
+    ;(window as unknown as Record<string, unknown>).__mapDevProvider = provider
+    const desired = {
+      center: { lng: mapDevQuery.lng, lat: mapDevQuery.lat, crs: 'WGS84' as const },
+      zoom: mapDevQuery.zoom,
+      bearing: mapDevQuery.bearing
+    }
+    mapDevViewportChanges = 0
+    // 地图 mount 后会自己 fitView 到校园范围，且 load 前的 jumpTo 会被丢掉：逐帧纠偏相机，
+    // 同时逐帧重算覆盖物（Vue 侧按签名去抖，坐标没变就不写 ref）。
+    let settleAttempts = 0
+    const tick = () => {
+      const camera = provider.getCamera?.()
+      const drifted = !camera
+        || Math.abs(camera.zoom - desired.zoom) > 0.01
+        || Math.abs(camera.bearing - desired.bearing) > 0.01
+      if (drifted && settleAttempts < 240) {
+        settleAttempts += 1
+        provider.setCamera?.(desired)
+      }
+      refreshMapDevOverlay()
+      mapDevFrame = requestAnimationFrame(tick)
+    }
+    const stop = provider.onViewportChange?.(() => {
+      mapDevViewportChanges += 1
+      scheduleMapDevRefresh()
+    })
+    mapDevFrame = requestAnimationFrame(tick)
+    onCleanup(() => {
+      stop?.()
+      if (mapDevFrame) cancelAnimationFrame(mapDevFrame)
+      mapDevFrame = 0
+    })
+  }, { immediate: true })
+
+  onBeforeUnmount(() => {
+    if (mapDevFrame) cancelAnimationFrame(mapDevFrame)
+    mapDevFrame = 0
+  })
+}
 /** 锚点是合成的（地点没有坐标 / 地图未就绪）：不画箭头。 */
 const pinDetached = shallowRef(false)
 let pinAnchorRaf = 0
@@ -2972,6 +3107,39 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
           class="h-full w-full outline-none"
         />
       </div>
+      <!-- dev-only 调试层（webgpu.md §8 N0）：?fixture=pins200 的 200 个图钉与 30 点折线、
+           ?measure=dom 的 1px data-pin-id 调试块。生产构建 mapDevQuery 恒为 null，这里不渲染。 -->
+      <div
+        v-if="mapDevQuery && mapDevQuery.active"
+        class="pointer-events-none absolute inset-0 z-[var(--z-glass-top)]"
+        aria-hidden="true"
+        data-map-dev-overlay
+      >
+        <svg class="absolute inset-0 h-full w-full" fill="none">
+          <polyline :points="mapDevLine" stroke="rgb(220, 38, 38)" stroke-width="1.5" />
+        </svg>
+        <span
+          v-for="pin in mapDevPins"
+          :key="pin.id"
+          class="absolute left-0 top-0 size-3.5 rounded-full bg-[#0f766e]"
+          :style="{ transform: `translate3d(${pin.x}px, ${pin.y}px, 0)`, marginLeft: '-7px', marginTop: '-7px' }"
+          :data-pin-at="pin.id"
+        >
+          <i
+            v-if="mapDevQuery.measure === 'dom'"
+            class="absolute left-1/2 top-1/2 block size-px opacity-0"
+            :data-pin-id="pin.id"
+          />
+        </span>
+        <span
+          v-for="mark in mapDevMarks"
+          :key="`mark-${mark.id}`"
+          class="absolute left-0 top-0 size-2 bg-[#dc2626]"
+          :style="{ transform: `translate3d(${mark.x}px, ${mark.y}px, 0)`, marginLeft: '-4px', marginTop: '-4px' }"
+          :data-anchor-id="mark.id"
+        />
+      </div>
+
       <!-- 玻璃折射画布：由 useMapGlassRefraction.attach() 在这里建 canvas。
            必须在地图之上、所有浮层之下（z-18）；浮层自己只留白纱，弯折的底图由这一层画。 -->
       <div

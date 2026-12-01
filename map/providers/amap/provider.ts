@@ -5,9 +5,12 @@ import type {
   MapErrorHandler,
   MapBaseStyle,
   MapDisplayOptions,
+  MapCamera,
+  MapCameraTarget,
   MapProvider,
   MapUserLocation,
   PoiSelectHandler,
+  ViewportChangeHandler,
   PointPickedHandler,
   RouteSummary
 } from '../../core/provider'
@@ -162,6 +165,9 @@ export class AMapProvider implements MapProvider {
   private areaLabels: AreaLabelRecord[] = []
   private baseLayers: AMapTileLayer[] = []
   private hotspotInfoWindow: AMapInfoWindow | null = null
+
+  private readonly viewportChangeHandlers = new Set<ViewportChangeHandler>()
+  private viewportEventsBound = false
   private lastHotspotSelectedAt = 0
   private markerCluster: AMapMarkerCluster | null = null
   private walking: AMapWalking | null = null
@@ -276,6 +282,7 @@ export class AMapProvider implements MapProvider {
     this.applyBasemapLabels()
     ;(map as unknown as { on(event: string, handler: () => void): void }).on('zoomchange', this.handleZoomChange)
     ;(map as unknown as { on(event: string, handler: () => void): void }).on('moveend', this.handleViewChange)
+    this.bindViewportEvents()
     this.lastPoiZoom = map.getZoom()
     await Promise.all([this.rebuildMarkers(), this.rebuildAreas()])
 
@@ -469,6 +476,72 @@ export class AMapProvider implements MapProvider {
   setSelectedArea(id: string | null): void {
     this.selectedAreaId = id && this.areas.some(area => area.id === id) ? id : null
     this.refreshAreaSelection()
+  }
+
+  /**
+   * 高德没有 readyState 式的订阅口子，这里挂到地图自身的 move / zoom / resize，
+   * 保留原 handler 字段以支持取消订阅（页面只订阅一次）。
+   */
+  onViewportChange(handler: ViewportChangeHandler): () => void {
+    this.viewportChangeHandlers.add(handler)
+    this.bindViewportEvents()
+    return () => {
+      this.viewportChangeHandlers.delete(handler)
+      if (this.viewportChangeHandlers.size === 0) this.unbindViewportEvents()
+    }
+  }
+
+  /** 多个订阅者共用同一组地图事件，避免每个订阅都挂一份闭包（否则每次事件会重复回调）。 */
+  private bindViewportEvents(): void {
+    if (this.viewportEventsBound) return
+    const map = this.map as unknown as {
+      on?: (event: string, callback: () => void) => void
+    } | null
+    map?.on?.('mapmove', this.handleViewportChange)
+    map?.on?.('zoomchange', this.handleViewportChange)
+    map?.on?.('moveend', this.handleViewportChange)
+    map?.on?.('resize', this.handleViewportChange)
+    this.viewportEventsBound = true
+  }
+
+  private unbindViewportEvents(): void {
+    if (!this.viewportEventsBound) return
+    const map = this.map as unknown as {
+      off?: (event: string, callback: () => void) => void
+    } | null
+    map?.off?.('mapmove', this.handleViewportChange)
+    map?.off?.('zoomchange', this.handleViewportChange)
+    map?.off?.('moveend', this.handleViewportChange)
+    map?.off?.('resize', this.handleViewportChange)
+    this.viewportEventsBound = false
+  }
+
+  private readonly handleViewportChange = (): void => {
+    for (const handler of this.viewportChangeHandlers) handler()
+  }
+
+  /** 2D 栅格底图不旋转、不倾斜，bearing / pitch 恒为 0。 */
+  getCamera(): MapCamera {
+    return { zoom: this.map?.getZoom() ?? 0, bearing: 0, pitch: 0 }
+  }
+
+  /** 高德侧的业务覆盖物都在 DOM / 原生 Marker 上，这里只报聚合与标点两组。 */
+  getLayerVisibility(): Record<string, boolean> {
+    return {
+      'amap-markers': this.markers.size > 0 || this.plainMarkers.length > 0,
+      'amap-cluster': Boolean(this.markerCluster)
+    }
+  }
+
+  setCamera(target: MapCameraTarget): void {
+    const map = this.map
+    if (!map) return
+    if (target.center && typeof target.zoom === 'number') {
+      map.setZoomAndCenter(target.zoom, [target.center.lng, target.center.lat])
+      return
+    }
+    if (target.center) map.setCenter?.([target.center.lng, target.center.lat])
+    if (typeof target.zoom === 'number') map.setZoom?.(target.zoom)
   }
 
   getZoom(): number {
@@ -2316,6 +2389,7 @@ export class AMapProvider implements MapProvider {
     this.clearAreas()
     this.clearUserLocation()
     if (this.map) {
+      this.unbindViewportEvents()
       this.map.off('click', this.handleMapClick)
       this.map.off('hotspotclick', this.handleHotspotClick)
       this.hotspotInfoWindow?.close()

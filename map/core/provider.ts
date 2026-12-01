@@ -22,6 +22,21 @@ export interface MapFeatureSelection {
 export type FeatureSelectHandler = (selection: MapFeatureSelection | null) => void
 export type ViewportChangeHandler = () => void
 
+/** 只读相机（调试探针用）：2D 底图（离线示意 / 高德栅格）的 bearing、pitch 恒为 0。 */
+export interface MapCamera {
+  zoom: number
+  bearing: number
+  pitch: number
+}
+
+/** 相机直设（调试 / 测试用，不播过场动画）；生产路径不调用。 */
+export interface MapCameraTarget {
+  center?: GeoPoint
+  zoom?: number
+  bearing?: number
+  pitch?: number
+}
+
 export type MapProviderId = 'maplibre-dev' | 'amap' | 'offline'
 export type MapBaseStyle = 'standard' | 'satellite'
 export type MapLabelSize = 'extra-small' | 'small' | 'medium' | 'large'
@@ -98,6 +113,12 @@ export interface MapProvider {
    * 地图未就绪、点不可渲染时返回 null，调用方需判空跳过。provider 可不实现。
    */
   projectToScreen?(point: GeoPoint): { x: number, y: number } | null
+  /** 只读相机，供调试探针断言「覆盖物没改写相机」；provider 可不实现。 */
+  getCamera?(): MapCamera
+  /** 各业务图层当前 visibility（键 = provider 自己的图层 id），探针读它出 providerLayers。 */
+  getLayerVisibility?(): Record<string, boolean>
+  /** 相机直设，供 ?lat/?lng/?zoom/?bearing 调试参数落位；provider 可不实现。 */
+  setCamera?(camera: MapCameraTarget): void
   clearRoute(): void
   onPoiSelect(handler: PoiSelectHandler): () => void
   /** 非 POI 要素（簇 / 车辆 / 站点）被点；provider 可不实现。 */
