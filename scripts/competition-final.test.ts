@@ -607,6 +607,18 @@ test('决赛两轮：两首歌提交、版本冲突、第一轮前六、第二�
     .find(entry => entry.singer.id === singers[6]!.id)
   assert.equal(adminWithoutVideo?.finalSongs?.secondVideo, null)
 
+  // 换过封装的原片要能在后台「下载原始文件」里拿到：两首歌表的三列跟着视频一起序列化出去。
+  client.sqlite.prepare(
+    'UPDATE competition_final_songs SET video_original_url = ?, video_original_name = ?, video_original_size = ? WHERE singer_id = ? AND slot = 2'
+  ).run('cos:final/video-two.mov', '选手1-决赛二曲1.mov', 98765, singers[0]!.id)
+  const withOriginal = roundView(getAdminCompetitionPayload(client, contentId), 'final').entries
+    .find(entry => entry.singer.id === singers[0]!.id)
+  assert.equal(withOriginal?.finalSongs?.secondVideo?.original?.name, '选手1-决赛二曲1.mov')
+  assert.equal(withOriginal?.finalSongs?.secondVideo?.original?.url, 'cos:final/video-two.mov')
+  assert.equal(withOriginal?.finalSongs?.secondVideo?.original?.size, 98765)
+  // 原片和转码后的文件是两个地址，后台两个下载链接各拿各的。
+  assert.equal(withOriginal?.finalSongs?.secondVideo?.url, 'cos:final/video-two.mp4')
+
   closeDatabase(path)
   rmSync(join(path, '..'), { recursive: true, force: true })
 })
@@ -617,6 +629,18 @@ test('迁移 0084：两首歌表各自保存视频地址、文件名、大小和
   const columns = client.sqlite.prepare('PRAGMA table_info(competition_final_songs)').all() as Array<{ name: string }>
   const names = columns.map(column => column.name)
   for (const name of ['video_url', 'video_name', 'video_size', 'video_updated_at']) {
+    assert.ok(names.includes(name), `缺少 ${name}`)
+  }
+  closeDatabase(path)
+  rmSync(join(path, '..'), { recursive: true, force: true })
+})
+
+test('迁移 0106：两首歌表保存换封装前的原片地址、文件名、大小', () => {
+  const { client, path } = temporaryDatabase()
+  runMigrations(client)
+  const columns = client.sqlite.prepare('PRAGMA table_info(competition_final_songs)').all() as Array<{ name: string }>
+  const names = columns.map(column => column.name)
+  for (const name of ['video_original_url', 'video_original_name', 'video_original_size']) {
     assert.ok(names.includes(name), `缺少 ${name}`)
   }
   closeDatabase(path)

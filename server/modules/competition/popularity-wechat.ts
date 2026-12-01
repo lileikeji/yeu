@@ -13,6 +13,43 @@ import {
 import { recordPopularityFollow } from './popularity-visits'
 
 const VOTE_COMMAND_PATTERN = /^(?:人气奖?投票|歌手投票|投票|人气|tp)(?:[\s:：+-]*(\d{2,4}))?$/i
+const PASSCODE_FAILURE_WINDOW_MS = 60_000
+const MAX_PASSCODE_FAILURES_PER_MINUTE = 5
+const MAX_PASSCODE_FAILURE_ENTRIES = 10_000
+const passcodeFailureAttempts = new Map<string, { count: number, resetAt: number }>()
+
+function isPasscodeRateLimited(userKey: string, now: number): boolean {
+  const entry = passcodeFailureAttempts.get(userKey)
+  if (!entry) return false
+  if (entry.resetAt <= now) {
+    passcodeFailureAttempts.delete(userKey)
+    return false
+  }
+  return entry.count >= MAX_PASSCODE_FAILURES_PER_MINUTE
+}
+
+function recordPasscodeFailure(userKey: string, now: number): void {
+  if (passcodeFailureAttempts.size >= MAX_PASSCODE_FAILURE_ENTRIES) {
+    for (const [key, entry] of passcodeFailureAttempts) {
+      if (entry.resetAt <= now) passcodeFailureAttempts.delete(key)
+    }
+    while (passcodeFailureAttempts.size >= MAX_PASSCODE_FAILURE_ENTRIES) {
+      const oldest = passcodeFailureAttempts.keys().next().value
+      if (!oldest) break
+      passcodeFailureAttempts.delete(oldest)
+    }
+  }
+  const existing = passcodeFailureAttempts.get(userKey)
+  if (!existing || existing.resetAt <= now) {
+    passcodeFailureAttempts.set(userKey, { count: 1, resetAt: now + PASSCODE_FAILURE_WINDOW_MS })
+    return
+  }
+  existing.count += 1
+}
+
+export function clearPasscodeFailureAttemptsForTests(): void {
+  passcodeFailureAttempts.clear()
+}
 
 export interface WechatMpPopularityReplyInput {
   fromUserName: string
@@ -63,8 +100,16 @@ export function handleWechatMpPopularityMessage(
   }
 
   const code = (match[1] || '').trim()
-  if (settings.passcodeRotate && (!code || !verifyPopularityWechatPasscode(input.secret, eventRow.id, code, now))) {
-    return '口令不正确或已过期。\n请查看现场大屏当前显示的 2 位数字口令，回复「投票 + 两位数」（例如：投票 58）领取专属投票链接。'
+  const failureKey = `${eventRow.id}:${input.fromUserName}`
+  if (settings.passcodeRotate) {
+    if (isPasscodeRateLimited(failureKey, now)) {
+      return '口令错误次数过多，请 1 分钟后核对现场大屏口令再试。'
+    }
+    if (!code || !verifyPopularityWechatPasscode(input.secret, eventRow.id, code, now)) {
+      recordPasscodeFailure(failureKey, now)
+      return '口令不正确或已过期。\n请查看现场大屏当前显示的 2 位数字口令，回复「投票 + 两位数」（例如：投票 58）领取专属投票链接。'
+    }
+    passcodeFailureAttempts.delete(failureKey)
   }
 
   const openIdHash = popularityOpenIdHash(input.secret, eventRow.id, input.fromUserName)
@@ -119,6 +164,13 @@ export function handleWechatMpPopularityFollow(
   }
   if (adminState.status === 'closed') {
     return `${welcome}\n本场「人气奖投票」已截止，感谢参与！`
+  }
+
+  if (settings.passcodeRotate) {
+    return [
+      welcome,
+      '本场人气奖投票已开启现场动态口令，请查看大屏当前显示的 2 位数字口令，回复「投票 + 两位数」（例如：投票 58）领取你的专属投票链接。'
+    ].join('\n')
   }
 
   const now = input.now ?? Date.now()

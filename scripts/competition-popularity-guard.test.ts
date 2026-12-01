@@ -31,7 +31,11 @@ import {
   runPopularityInspectionNow,
   sweepPopularityInspectionBacklog
 } from '../server/modules/competition/popularity-inspector'
-import { handleWechatMpPopularityMessage } from '../server/modules/competition/popularity-wechat'
+import {
+  clearPasscodeFailureAttemptsForTests,
+  handleWechatMpPopularityFollow,
+  handleWechatMpPopularityMessage
+} from '../server/modules/competition/popularity-wechat'
 import {
   applyPopularityAction,
   createSinger,
@@ -41,19 +45,23 @@ import {
   getRoundByKey,
   recordPopularityBallot,
   updatePopularityDisplaySessionHash,
-  updatePopularitySettings
+  updatePopularitySettings,
+  withdrawPopularityBallot
 } from '../server/modules/competition/service'
 import {
+  clearConsumedPageTicketNoncesForTests,
   computePopularityWechatPasscode,
   detectAutomatedPopularityAgent,
   hasBrowserFetchMetadata,
   hasMatchingPopularityDeviceCookie,
   HYBRID_FIRST_VOTE_MIN_DWELL_MS,
+  issuePopularityDeviceToken,
   issuePopularityPageTicket,
   issuePopularityToken,
   issuePopularityWechatTicket,
   popularityIpHash,
   popularityOpenIdHash,
+  signPopularityDeviceCookie,
   summarizePopularityUserAgent,
   verifyPopularityPageTicket,
   verifyPopularityToken,
@@ -64,7 +72,8 @@ import { hashOpaqueToken } from '../server/utils/security'
 import type { PopularityInspectionDigest } from '../server/modules/competition/popularity-inspector'
 import type { H3Event } from 'h3'
 import { createApp, createError, createRouter, eventHandler, getHeader, getMethod, getRequestURL, readRawBody, setHeader, toWebHandler } from 'h3'
-import { handlePopularityVote } from '../server/modules/competition/popularity-vote'
+import { handlePopularityVote, handlePopularityWithdraw } from '../server/modules/competition/popularity-vote'
+import { createCaptchaChallengeForTests } from '../server/utils/captcha'
 import { solvePopularityVotePow } from '../shared/utils/popularity-pow'
 
 function tempDb(): { client: DatabaseClient, path: string } {
@@ -162,8 +171,12 @@ test('迁移 0086：防刷流水表、AI巡检表与扩展列就绪，pageTicket
   )
 
   const fakeCookieId = 'c'.repeat(32)
+  const signedFakeCookie = signPopularityDeviceCookie(secret, fakeCookieId)
   const expectedDeviceHash = hashOpaqueToken(secret, 'competition-popularity-device', fakeCookieId)
   const fakeReqEvent = {
+    node: { req: { headers: { cookie: `yeu_popularity_device=${signedFakeCookie}` } } }
+  } as unknown as H3Event
+  const unsignedCookieEvent = {
     node: { req: { headers: { cookie: `yeu_popularity_device=${fakeCookieId}` } } }
   } as unknown as H3Event
   const missingCookieEvent = {
@@ -171,6 +184,7 @@ test('迁移 0086：防刷流水表、AI巡检表与扩展列就绪，pageTicket
   } as unknown as H3Event
   assert.equal(hasMatchingPopularityDeviceCookie(fakeReqEvent, secret, expectedDeviceHash), true)
   assert.equal(hasMatchingPopularityDeviceCookie(fakeReqEvent, secret, 'mismatch-hash'), false)
+  assert.equal(hasMatchingPopularityDeviceCookie(unsignedCookieEvent, secret, expectedDeviceHash), false, '未签名 Cookie 必须被拒绝')
   assert.equal(hasMatchingPopularityDeviceCookie(missingCookieEvent, secret, expectedDeviceHash), false)
 
   cleanup(client, path)
@@ -807,6 +821,7 @@ test('混合模式第一票防刷与单人多票免误伤：无PoW/短停留/缺
     const webHandler = toWebHandler(app)
 
     const deviceId = 'a'.repeat(32)
+    const signedDeviceCookie = signPopularityDeviceCookie(testSecret, deviceId)
     const deviceHash = hashOpaqueToken(testSecret, 'competition-popularity-device', deviceId)
     const deviceToken = `${Buffer.from(`${event.id}.${deviceId}`).toString('base64url')}`
     void deviceToken
@@ -819,7 +834,7 @@ test('混合模式第一票防刷与单人多票免误伤：无PoW/短停留/缺
         'content-type': 'application/json',
         'origin': 'https://yx.huiliyill.cn',
         'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) MicroMessenger/8.0.47',
-        'cookie': `yeu_popularity_device=${deviceId}`,
+        'cookie': `yeu_popularity_device=${signedDeviceCookie}`,
         'sec-fetch-mode': 'cors',
         'sec-fetch-dest': 'empty'
       },
@@ -842,7 +857,7 @@ test('混合模式第一票防刷与单人多票免误伤：无PoW/短停留/缺
         'content-type': 'application/json',
         'origin': 'https://yx.huiliyill.cn',
         'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) MicroMessenger/8.0.47',
-        'cookie': `yeu_popularity_device=${deviceId}`,
+        'cookie': `yeu_popularity_device=${signedDeviceCookie}`,
         'sec-fetch-mode': 'cors',
         'sec-fetch-dest': 'empty'
       },
@@ -866,7 +881,7 @@ test('混合模式第一票防刷与单人多票免误伤：无PoW/短停留/缺
         'content-type': 'application/json',
         'origin': 'https://yx.huiliyill.cn',
         'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) MicroMessenger/8.0.47',
-        'cookie': `yeu_popularity_device=${deviceId}`,
+        'cookie': `yeu_popularity_device=${signedDeviceCookie}`,
         'sec-fetch-mode': 'cors',
         'sec-fetch-dest': 'empty'
       },
@@ -903,7 +918,7 @@ test('混合模式第一票防刷与单人多票免误伤：无PoW/短停留/缺
         'content-type': 'application/json',
         'origin': 'https://yx.huiliyill.cn',
         'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) MicroMessenger/8.0.47',
-        'cookie': `yeu_popularity_device=${deviceId}`,
+        'cookie': `yeu_popularity_device=${signedDeviceCookie}`,
         'sec-fetch-mode': 'cors',
         'sec-fetch-dest': 'empty'
       },
@@ -919,14 +934,14 @@ test('混合模式第一票防刷与单人多票免误伤：无PoW/短停留/缺
     assert.equal(flaggedBody.data?.blockCode, 'CAPTCHA_REQUIRED')
 
     // 后台开关：关掉「可疑流量弹验证码」后，即便设备已被判定也直接放行。
-    const castGuestVote = (deviceId: string, ticket: string, pow: string, singerId: string, revision: number) =>
+    const castGuestVote = (rawDeviceId: string, ticket: string, pow: string, singerId: string, revision: number) =>
       webHandler(new Request('https://yx.huiliyill.cn/api/public/competition/popularity/vote', {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
           'origin': 'https://yx.huiliyill.cn',
           'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) MicroMessenger/8.0.47',
-          'cookie': `yeu_popularity_device=${deviceId}`,
+          'cookie': `yeu_popularity_device=${signPopularityDeviceCookie(testSecret, rawDeviceId)}`,
           'sec-fetch-mode': 'cors',
           'sec-fetch-dest': 'empty'
         },
@@ -2032,6 +2047,455 @@ test('自适应人机校验判据：干净设备不打扰，被判过/换过环�
     }).required,
     false
   )
+
+  cleanup(client, path)
+})
+
+test('防刷加固：小程序接口必校验vt、未签名Cookie被拒、pageTicket一次性防重放且不误耗验证码重试', async () => {
+  clearConsumedPageTicketNoncesForTests()
+  const { client, path } = tempDb()
+  runMigrations(client)
+  const { event, singers } = createEventWithSingers(client)
+  const [singerA, singerB] = singers as [typeof singers[number], typeof singers[number]]
+  const testSecret = 'test-secret-for-popularity-hardening-32bytes!'
+
+  updatePopularitySettings(client, event.id, {
+    enabled: true,
+    title: '人气奖投票',
+    subtitle: '混合模式',
+    opensAt: Date.now() - 5_000,
+    closesAt: Date.now() + 300_000,
+    allowChange: true,
+    maxChanges: 2,
+    votesPerVoter: 1,
+    wechatBonusVotes: 2,
+    allowRepeatVote: true,
+    allowWithdraw: true,
+    qrRotateSeconds: 30,
+    showResults: true,
+    authMode: 'hybrid',
+    autoQuarantine: true,
+    aiAutoModerate: true,
+    captchaEnabled: true
+  })
+
+  const prevDbPath = process.env.NUXT_DATABASE_PATH
+  const prevSecret = process.env.NUXT_ADMIN_SESSION_SECRET
+  const prevSiteUrl = process.env.NUXT_PUBLIC_SITE_URL
+  process.env.NUXT_DATABASE_PATH = path
+  process.env.NUXT_ADMIN_SESSION_SECRET = testSecret
+  process.env.NUXT_PUBLIC_SITE_URL = 'https://yx.huiliyill.cn'
+
+  const g = globalThis as {
+    useRuntimeConfig?: (e?: H3Event) => Record<string, unknown>
+    getHeader?: typeof getHeader
+    getMethod?: typeof getMethod
+    getRequestURL?: typeof getRequestURL
+    readRawBody?: typeof readRawBody
+    setHeader?: typeof setHeader
+    createError?: typeof createError
+  }
+  const prevRuntimeConfig = g.useRuntimeConfig
+  const prevGetHeader = g.getHeader
+  const prevGetMethod = g.getMethod
+  const prevGetRequestURL = g.getRequestURL
+  const prevReadRawBody = g.readRawBody
+  const prevSetHeader = g.setHeader
+  const prevCreateError = g.createError
+  g.useRuntimeConfig = () => ({
+    databasePath: path,
+    adminSessionSecret: testSecret,
+    public: { siteUrl: 'https://yx.huiliyill.cn' }
+  })
+  g.getHeader = getHeader
+  g.getMethod = getMethod
+  g.getRequestURL = getRequestURL
+  g.readRawBody = readRawBody
+  g.setHeader = setHeader
+  g.createError = createError
+
+  try {
+    const app = createApp()
+    const router = createRouter()
+    router.post('/api/public/competition/popularity/vote', eventHandler(e => handlePopularityVote(e)))
+    router.post('/api/public/competition/popularity/withdraw', eventHandler(e => handlePopularityWithdraw(e)))
+    router.post('/api/miniapp/v1/popularity/vote', eventHandler(e => handlePopularityVote(e, {
+      requireBrowserOrigin: false,
+      allowSessionTokenIdentity: true,
+      requireWechatTicket: true
+    })))
+    router.post('/api/miniapp/v1/popularity/withdraw', eventHandler(e => handlePopularityWithdraw(e, {
+      requireBrowserOrigin: false,
+      allowSessionTokenIdentity: true,
+      requireWechatTicket: true
+    })))
+    app.use(router)
+    const webHandler = toWebHandler(app)
+
+    const deviceId = 'd'.repeat(32)
+    const signedCookie = signPopularityDeviceCookie(testSecret, deviceId)
+    const deviceHash = hashOpaqueToken(testSecret, 'competition-popularity-device', deviceId)
+    const ticket0 = issuePopularityPageTicket(testSecret, event.id, deviceHash, 0, Date.now() - 3000)
+
+    // 1) 小程序通道不带 vt 企图绕过浏览器防线 -> 403 MINIAPP_TICKET_REQUIRED
+    const miniappNoVtVote = await webHandler(new Request('https://yx.huiliyill.cn/api/miniapp/v1/popularity/vote', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) MicroMessenger/8.0.47 MiniProgramEnv/Mac'
+      },
+      body: JSON.stringify({
+        singerId: singerA.id,
+        revision: 0,
+        pageTicket: ticket0
+      })
+    }))
+    assert.equal(miniappNoVtVote.status, 403)
+    assert.equal(((await miniappNoVtVote.json()) as { data?: { blockCode?: string } }).data?.blockCode, 'MINIAPP_TICKET_REQUIRED')
+
+    const miniappNoVtWithdraw = await webHandler(new Request('https://yx.huiliyill.cn/api/miniapp/v1/popularity/withdraw', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) MicroMessenger/8.0.47 MiniProgramEnv/Mac'
+      },
+      body: JSON.stringify({ singerId: singerA.id })
+    }))
+    assert.equal(miniappNoVtWithdraw.status, 403)
+    assert.equal(((await miniappNoVtWithdraw.json()) as { data?: { code?: string } }).data?.code, 'MINIAPP_TICKET_REQUIRED')
+
+    // 小程序带有效 vt 与设备令牌 d 可正常投票与撤回
+    const wxOpenIdHash = popularityOpenIdHash(testSecret, event.id, 'miniapp-openid-1')
+    const vt = issuePopularityWechatTicket(testSecret, event.id, wxOpenIdHash).ticket
+    const wxTicket = issuePopularityPageTicket(testSecret, event.id, wxOpenIdHash, 0, Date.now() - 3000)
+    const miniappDeviceToken = issuePopularityDeviceToken(testSecret, event.id, 'miniapp-dev-' + 'm'.repeat(24))
+    const miniappOk = await webHandler(new Request('https://yx.huiliyill.cn/api/miniapp/v1/popularity/vote', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) MicroMessenger/8.0.47 MiniProgramEnv/Mac'
+      },
+      body: JSON.stringify({
+        vt,
+        d: miniappDeviceToken,
+        singerId: singerA.id,
+        revision: 0,
+        pageTicket: wxTicket
+      })
+    }))
+    assert.equal(miniappOk.status, 200)
+
+    // 2) 未签名伪造的裸 Cookie -> 403 MISSING_DEVICE_COOKIE
+    const unsignedRes = await webHandler(new Request('https://yx.huiliyill.cn/api/public/competition/popularity/vote', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'origin': 'https://yx.huiliyill.cn',
+        'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) MicroMessenger/8.0.47',
+        'cookie': `yeu_popularity_device=${deviceId}`,
+        'sec-fetch-mode': 'cors',
+        'sec-fetch-dest': 'empty'
+      },
+      body: JSON.stringify({
+        singerId: singerA.id,
+        revision: 0,
+        pageTicket: ticket0,
+        pow: solvePopularityVotePow(ticket0, singerA.id)
+      })
+    }))
+    assert.equal(unsignedRes.status, 403)
+    assert.equal(((await unsignedRes.json()) as { data?: { blockCode?: string } }).data?.blockCode, 'MISSING_DEVICE_COOKIE')
+
+    // 3) 正常投完 1 票后撤回，使 revision 回到 0，此时重放同一张 ticket0 必须被拒绝（PAGE_TICKET_REPLAYED）
+    const castOkRes = await webHandler(new Request('https://yx.huiliyill.cn/api/public/competition/popularity/vote', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'origin': 'https://yx.huiliyill.cn',
+        'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) MicroMessenger/8.0.47',
+        'cookie': `yeu_popularity_device=${signedCookie}`,
+        'sec-fetch-mode': 'cors',
+        'sec-fetch-dest': 'empty'
+      },
+      body: JSON.stringify({
+        singerId: singerA.id,
+        revision: 0,
+        pageTicket: ticket0,
+        pow: solvePopularityVotePow(ticket0, singerA.id)
+      })
+    }))
+    assert.equal(castOkRes.status, 200)
+
+    const withdrawRes = await webHandler(new Request('https://yx.huiliyill.cn/api/public/competition/popularity/withdraw', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'origin': 'https://yx.huiliyill.cn',
+        'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) MicroMessenger/8.0.47',
+        'cookie': `yeu_popularity_device=${signedCookie}`,
+        'sec-fetch-mode': 'cors',
+        'sec-fetch-dest': 'empty'
+      },
+      body: JSON.stringify({ singerId: singerA.id })
+    }))
+    assert.equal(withdrawRes.status, 200)
+
+    const replayRes = await webHandler(new Request('https://yx.huiliyill.cn/api/public/competition/popularity/vote', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'origin': 'https://yx.huiliyill.cn',
+        'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) MicroMessenger/8.0.47',
+        'cookie': `yeu_popularity_device=${signedCookie}`,
+        'sec-fetch-mode': 'cors',
+        'sec-fetch-dest': 'empty'
+      },
+      body: JSON.stringify({
+        singerId: singerB.id,
+        revision: 0,
+        pageTicket: ticket0,
+        pow: solvePopularityVotePow(ticket0, singerB.id)
+      })
+    }))
+    assert.equal(replayRes.status, 403)
+    assert.equal(((await replayRes.json()) as { data?: { blockCode?: string } }).data?.blockCode, 'PAGE_TICKET_REPLAYED')
+
+    // 4) CAPTCHA_REQUIRED 返回 403 后，用同一 pageTicket + 正确验证码重试应可成功投票
+    const retryDev = 'e'.repeat(32)
+    const retryCookie = signPopularityDeviceCookie(testSecret, retryDev)
+    const retryDevHash = hashOpaqueToken(testSecret, 'competition-popularity-device', retryDev)
+    // 先放一张被冻结的记录，迫使该设备触发 CAPTCHA_REQUIRED
+    client.sqlite.prepare(
+      `INSERT INTO competition_popularity_ballots
+         (id, event_id, singer_id, device_hash, vote_index, quarantined, voided, created_at, updated_at)
+       VALUES (?, ?, ?, ?, 0, 1, 1, ?, ?)`
+    ).run(randomUUID(), event.id, singerA.id, retryDevHash, Date.now(), Date.now())
+    // 把 voided_reason 标为 voter_cancel 以便再投第 1 票测试，但 deviceConvict 只查 voided=1 OR quarantined=1
+    client.sqlite.prepare(
+      `UPDATE competition_popularity_ballots SET voided_reason = 'voter_cancel' WHERE event_id = ? AND device_hash = ?`
+    ).run(event.id, retryDevHash)
+
+    const retryTicket = issuePopularityPageTicket(testSecret, event.id, retryDevHash, 0, Date.now() - 3000)
+    const retryPow = solvePopularityVotePow(retryTicket, singerB.id)
+    const needCaptchaRes = await webHandler(new Request('https://yx.huiliyill.cn/api/public/competition/popularity/vote', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'origin': 'https://yx.huiliyill.cn',
+        'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) MicroMessenger/8.0.47',
+        'cookie': `yeu_popularity_device=${retryCookie}`,
+        'sec-fetch-mode': 'cors',
+        'sec-fetch-dest': 'empty'
+      },
+      body: JSON.stringify({
+        singerId: singerB.id,
+        revision: 0,
+        pageTicket: retryTicket,
+        pow: retryPow
+      })
+    }))
+    assert.equal(needCaptchaRes.status, 403)
+    assert.equal(((await needCaptchaRes.json()) as { data?: { blockCode?: string } }).data?.blockCode, 'CAPTCHA_REQUIRED')
+
+    const { captchaId } = createCaptchaChallengeForTests('M8P4K')
+    const retryWithCaptchaRes = await webHandler(new Request('https://yx.huiliyill.cn/api/public/competition/popularity/vote', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'origin': 'https://yx.huiliyill.cn',
+        'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) MicroMessenger/8.0.47',
+        'cookie': `yeu_popularity_device=${retryCookie}`,
+        'sec-fetch-mode': 'cors',
+        'sec-fetch-dest': 'empty'
+      },
+      body: JSON.stringify({
+        singerId: singerB.id,
+        revision: 0,
+        pageTicket: retryTicket,
+        pow: retryPow,
+        captchaId,
+        captchaCode: 'M8P4K'
+      })
+    }))
+    assert.equal(retryWithCaptchaRes.status, 200, 'CAPTCHA_REQUIRED 未消耗 pageTicket，提交验证码重试应成功')
+  } finally {
+    g.useRuntimeConfig = prevRuntimeConfig
+    g.getHeader = prevGetHeader
+    g.getMethod = prevGetMethod
+    g.getRequestURL = prevGetRequestURL
+    g.readRawBody = prevReadRawBody
+    g.setHeader = prevSetHeader
+    g.createError = prevCreateError
+    if (prevDbPath === undefined) delete process.env.NUXT_DATABASE_PATH
+    else process.env.NUXT_DATABASE_PATH = prevDbPath
+    if (prevSecret === undefined) delete process.env.NUXT_ADMIN_SESSION_SECRET
+    else process.env.NUXT_ADMIN_SESSION_SECRET = prevSecret
+    if (prevSiteUrl === undefined) delete process.env.NUXT_PUBLIC_SITE_URL
+    else process.env.NUXT_PUBLIC_SITE_URL = prevSiteUrl
+    cleanup(client, path)
+  }
+})
+
+test('防刷加固：多票模式风控作废占用配额禁止补投、禁止撤回冻结票洗白及撤回次数上限', () => {
+  const { client, path } = tempDb()
+  runMigrations(client)
+  const { event, singers } = createEventWithSingers(client)
+  const [singerA, singerB] = singers as [typeof singers[number], typeof singers[number]]
+
+  updatePopularitySettings(client, event.id, {
+    enabled: true,
+    title: '人气奖投票',
+    subtitle: '多票防作废补投',
+    opensAt: Date.now() - 5_000,
+    closesAt: Date.now() + 300_000,
+    allowChange: false,
+    maxChanges: 0,
+    votesPerVoter: 2,
+    allowRepeatVote: true,
+    allowWithdraw: true,
+    qrRotateSeconds: 30,
+    showResults: true,
+    authMode: 'hybrid',
+    wechatBonusVotes: 0,
+    autoQuarantine: true,
+    aiAutoModerate: true
+  })
+
+  // 1) 投满 2 票后，管理员作废其中 1 票；该设备不得再补投第 3 票
+  recordPopularityBallot(client, event.id, 'slot-void-dev', singerA.id, 0)
+  recordPopularityBallot(client, event.id, 'slot-void-dev', singerB.id, 1)
+  const allMine = client.db.select().from(competitionPopularityBallots)
+    .all()
+    .filter(row => row.eventId === event.id && row.deviceHash === 'slot-void-dev')
+  assert.equal(allMine.length, 2)
+  moderatePopularityBallots(client, event.id, 'admin-1', {
+    mode: 'void',
+    ballotIds: [allMine[0]!.id],
+    reason: '风控作废'
+  })
+
+  const stateAfterVoid = getPopularityPublicState(client, event.id, 'slot-void-dev')
+  assert.equal(stateAfterVoid.votesRemaining, 0, '风控作废票应继续占用配额')
+  assert.throws(
+    () => recordPopularityBallot(client, event.id, 'slot-void-dev', singerA.id, stateAfterVoid.revision),
+    err => codeOf(err) === 'POPULARITY_BALLOT_VOIDED'
+  )
+
+  // 2) 被冻结的选票（quarantined=1）不得通过 withdraw 撤回洗白
+  recordPopularityBallot(client, event.id, 'quar-dev', singerA.id, 0)
+  client.sqlite.prepare(
+    `UPDATE competition_popularity_ballots SET quarantined = 1 WHERE event_id = ? AND device_hash = ?`
+  ).run(event.id, 'quar-dev')
+  assert.throws(
+    () => withdrawPopularityBallot(client, event.id, 'quar-dev', { singerId: singerA.id }),
+    err => codeOf(err) === 'POPULARITY_BALLOT_QUARANTINED'
+  )
+
+  // 3) 正常撤回重投达到上限（5 次）后，第 6 次撤回被拒
+  for (let i = 0; i < 5; i += 1) {
+    const rev = getPopularityPublicState(client, event.id, 'limit-dev').revision
+    recordPopularityBallot(client, event.id, 'limit-dev', singerA.id, rev)
+    withdrawPopularityBallot(client, event.id, 'limit-dev', { singerId: singerA.id })
+  }
+  const revAfter5 = getPopularityPublicState(client, event.id, 'limit-dev').revision
+  recordPopularityBallot(client, event.id, 'limit-dev', singerA.id, revAfter5)
+  assert.throws(
+    () => withdrawPopularityBallot(client, event.id, 'limit-dev', { singerId: singerA.id }),
+    err => codeOf(err) === 'POPULARITY_WITHDRAW_LIMIT'
+  )
+
+  cleanup(client, path)
+})
+
+test('防刷加固：公众号关注开启passcodeRotate时不直发vt，连续错口令触发1分钟限流', () => {
+  clearPasscodeFailureAttemptsForTests()
+  const { client, path } = tempDb()
+  runMigrations(client)
+  const { event } = createEventWithSingers(client)
+  const secret = 'test-secret-wechat-passcode-guard-32bytes'
+  const now = Date.now()
+
+  // 1) passcodeRotate = true 时，关注事件只能提示输入口令，不得直接发 vt 链接
+  updatePopularitySettings(client, event.id, {
+    enabled: true,
+    title: '人气奖投票',
+    subtitle: '公众号口令防绕过',
+    opensAt: now - 10_000,
+    closesAt: now + 300_000,
+    allowChange: false,
+    maxChanges: 0,
+    votesPerVoter: 1,
+    qrRotateSeconds: 30,
+    passcodeRotate: true,
+    showResults: true,
+    authMode: 'wechat_mp'
+  })
+
+  const followWithPasscode = handleWechatMpPopularityFollow(client, {
+    fromUserName: 'wx-attacker-open-1',
+    siteOrigin: 'https://yx.huiliyill.cn',
+    secret,
+    now
+  })
+  assert.equal(followWithPasscode.includes('vt='), false, '开启口令时关注事件不能直接下发 vt 链接')
+  assert.match(followWithPasscode, /口令/)
+
+  // 2) 连续输错 5 次口令后，第 6 次即便传对口令也应被 1 分钟窗口限流
+  const validCode = computePopularityWechatPasscode(secret, event.id, now)
+  const wrongCode = validCode === '10' ? '11' : '10'
+  for (let i = 0; i < 5; i += 1) {
+    const reply = handleWechatMpPopularityMessage(client, {
+      fromUserName: 'wx-brute-user',
+      content: `投票 ${wrongCode}`,
+      siteOrigin: 'https://yx.huiliyill.cn',
+      secret,
+      now: now + i * 100
+    })
+    assert.ok(reply && reply.includes('口令不正确'))
+  }
+  const blocked6th = handleWechatMpPopularityMessage(client, {
+    fromUserName: 'wx-brute-user',
+    content: `投票 ${validCode}`,
+    siteOrigin: 'https://yx.huiliyill.cn',
+    secret,
+    now: now + 1000
+  })
+  assert.ok(blocked6th && blocked6th.includes('口令错误次数过多'))
+  assert.equal(blocked6th.includes('vt='), false)
+
+  // 超过 60 秒窗口后应自动解除限流并正确下发 vt
+  const afterCooldownCode = computePopularityWechatPasscode(secret, event.id, now + 61_000)
+  const recovered = handleWechatMpPopularityMessage(client, {
+    fromUserName: 'wx-brute-user',
+    content: `投票 ${afterCooldownCode}`,
+    siteOrigin: 'https://yx.huiliyill.cn',
+    secret,
+    now: now + 61_000
+  })
+  assert.ok(recovered && recovered.includes('vt='))
+
+  // 3) passcodeRotate = false 时，关注事件仍按设计直接下发 vt 链接
+  updatePopularitySettings(client, event.id, {
+    enabled: true,
+    title: '人气奖投票',
+    subtitle: '关闭口令直发',
+    opensAt: now - 10_000,
+    closesAt: now + 300_000,
+    allowChange: false,
+    maxChanges: 0,
+    votesPerVoter: 1,
+    qrRotateSeconds: 30,
+    passcodeRotate: false,
+    showResults: true,
+    authMode: 'wechat_mp'
+  })
+  const followWithoutPasscode = handleWechatMpPopularityFollow(client, {
+    fromUserName: 'wx-normal-open-2',
+    siteOrigin: 'https://yx.huiliyill.cn',
+    secret,
+    now
+  })
+  assert.equal(followWithoutPasscode.includes('vt='), true)
 
   cleanup(client, path)
 })

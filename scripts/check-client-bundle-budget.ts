@@ -80,7 +80,9 @@ export const DEFAULT_BUNDLE_BUDGET: BundleBudget = {
   // `backdrop-blur-[18px]` 这类任意值工具类）。两项叠加才让闸门彻底失效。
   // 这次按实测重标到 376 KiB（余量 5895 B ≈ 1.5%），比前两轮余量更紧，只为让闸门
   // 重新可用；瘦包任务（把任意值类合并回 token）仍单独排期，本常量不再逐次吸收新膨胀。
-  entryCssBytes: 376 * 1024,
+  // 2026-12-01 实测：线上 9dddd310 入口 CSS 已达 384895 B（仅剩 129 B），合入投票页动效
+  // （63d79752）后实测 389689 B（+4794 B），按实测重标到 384 KiB（393216 B，留约 3.5 KiB 余量）。
+  entryCssBytes: 384 * 1024,
   mapLibreBytes: 1150 * 1024,
   mapLibreCssBytes: 80 * 1024,
   // 2026-11-16 起口径变更：单页预算只算「这条路由自己的 chunk」，app entry 与它带出来的

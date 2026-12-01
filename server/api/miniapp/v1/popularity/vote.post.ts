@@ -6,5 +6,6 @@ import { handlePopularityVote } from '../../../../modules/competition/popularity
  */
 export default defineEventHandler(event => handlePopularityVote(event, {
   requireBrowserOrigin: false,
-  allowSessionTokenIdentity: true
+  allowSessionTokenIdentity: true,
+  requireWechatTicket: true
 }))
