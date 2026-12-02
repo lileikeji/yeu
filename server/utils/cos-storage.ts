@@ -7,6 +7,8 @@ import { createHash, createHmac, randomUUID } from 'node:crypto'
  * 环境变量：
  *   COS_BUCKET / COS_REGION / COS_SECRET_ID / COS_SECRET_KEY
  *   COS_ACCOMPANIMENT_PREFIX（默认 competition/accompaniment）
+ *   COS_CDN_HOST（可选）COS 前面挂的 CDN 加速域名，只用于读对象（播放/下载/打包）
+ *   COS_CDN_SIGNED=0（可选）CDN 自己回源鉴权（私有桶回源），读地址不再带 COS 签名
  */
 export interface CosConfig {
   bucket: string
@@ -14,6 +16,10 @@ export interface CosConfig {
   secretId: string
   secretKey: string
   prefix: string
+  /** CDN 加速域名；空表示不启用，读对象仍直连 COS 源站。 */
+  cdnHost: string | null
+  /** false 表示读地址不带 COS 签名，由 CDN 侧做私有桶回源。 */
+  cdnSigned: boolean
 }
 
 export function cosConfig(): CosConfig | null {
@@ -27,7 +33,13 @@ export function cosConfig(): CosConfig | null {
     region,
     secretId,
     secretKey,
-    prefix: (process.env.COS_ACCOMPANIMENT_PREFIX || 'competition/accompaniment').replace(/^\/+|\/+$/g, '')
+    prefix: (process.env.COS_ACCOMPANIMENT_PREFIX || 'competition/accompaniment').replace(/^\/+|\/+$/g, ''),
+    cdnHost:
+      (process.env.COS_CDN_HOST || '')
+        .trim()
+        .replace(/^https?:\/\//i, '')
+        .replace(/\/+$/, '') || null,
+    cdnSigned: (process.env.COS_CDN_SIGNED || '1').trim() !== '0'
   }
 }
 
@@ -59,6 +71,8 @@ export interface CosSignedUrlOptions {
   contentType?: string
   /** 桶级接口（例如 ?cors）用的 query 参数；参与签名。 */
   params?: Record<string, string>
+  /** 覆盖请求域名（例如 CDN 加速域名）；默认 COS 源站域名。 */
+  host?: string
 }
 
 /**
@@ -69,7 +83,7 @@ export function signCosUrl(config: CosConfig, options: CosSignedUrlOptions): str
   const now = Math.floor(Date.now() / 1000)
   const keyTime = `${now};${now + options.expiresIn}`
   const encodedKey = encodeCosKey(options.key)
-  const host = cosHost(config)
+  const host = options.host || cosHost(config)
   const pathname = `/${encodedKey}`
 
   const headerPairs: Array<[string, string]> = [['host', host]]
@@ -134,12 +148,18 @@ export function presignCosPut(config: CosConfig, key: string, _contentType?: str
 
 /** 播放/下载用的临时 GET 地址（带 response-content-type，避免存成 video/mp4 时放不出来）。 */
 export function presignCosGet(config: CosConfig, key: string, expiresIn = 6 * 60 * 60, contentType?: string): string {
-  return signCosUrl(config, {
-    method: 'GET',
-    key,
-    expiresIn,
-    params: { 'response-content-type': contentType || contentTypeForKey(key) }
-  })
+  const params = { 'response-content-type': contentType || contentTypeForKey(key) }
+  if (!config.cdnHost) {
+    return signCosUrl(config, { method: 'GET', key, expiresIn, params })
+  }
+  if (config.cdnSigned) {
+    return signCosUrl(config, { method: 'GET', key, expiresIn, params, host: config.cdnHost })
+  }
+  // CDN 私有桶回源：地址里只留响应头覆盖，鉴权交给 CDN，不带 q-sign-* 参数。
+  const query = Object.entries(params)
+    .map(([name, value]) => `${name}=${encodeURIComponent(value)}`)
+    .join('&')
+  return `https://${config.cdnHost}/${encodeCosKey(key)}?${query}`
 }
 
 /** 按展示文件名（姓名《曲目》.ext）推断播放用的 MIME。 */
@@ -347,5 +367,69 @@ export async function putCosObjectFromFile(
       statusMessage: 'Storage upload failed',
       data: { code: 'STORAGE_UPLOAD_FAILED', message: `对象存储上传失败（${response.status}）：${(await response.text()).slice(0, 200)}` }
     })
+  }
+}
+
+/**
+ * 大文件上传：超过一个阈值就走分片。
+ * 决赛包把视频打进去后接近 600MB，单次 PUT 会挂（2026-12-01 就是 socket hang up），
+ * 分片每片 8MB，断了还能靠 listCosMultipartParts 收口。
+ */
+export async function putCosObjectFromFileMultipart(
+  config: CosConfig,
+  key: string,
+  filePath: string,
+  contentType: string
+): Promise<void> {
+  const { open, stat } = await import('node:fs/promises')
+  const size = (await stat(filePath)).size
+  if (size <= COS_MULTIPART_PART_SIZE * 4) {
+    await putCosObjectFromFile(config, key, filePath, contentType)
+    return
+  }
+  const partCount = Math.ceil(size / COS_MULTIPART_PART_SIZE)
+  if (partCount > COS_MULTIPART_MAX_PARTS) {
+    throw createError({
+      statusCode: 500,
+      statusMessage: 'Archive too large',
+      data: { code: 'STORAGE_UPLOAD_FAILED', message: `打包结果 ${size} 字节，超出对象存储分片上限，请分批导出` }
+    })
+  }
+  const handle = await open(filePath, 'r')
+  const uploadId = await startCosMultipart(config, key)
+  try {
+    let position = 0
+    let partNumber = 0
+    while (position < size) {
+      partNumber += 1
+      const length = Math.min(COS_MULTIPART_PART_SIZE, size - position)
+      const buffer = Buffer.allocUnsafe(length)
+      const { bytesRead } = await handle.read(buffer, 0, length, position)
+      if (bytesRead !== length) throw new Error(`读取打包结果失败：期望 ${length} 字节，实际 ${bytesRead}`)
+      position += length
+      const url = presignCosMultipartPart(config, key, uploadId, partNumber, 3600)
+      const response = await fetch(url, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/octet-stream' },
+        body: buffer
+      })
+      if (!response.ok) {
+        throw createError({
+          statusCode: 502,
+          statusMessage: 'Storage upload failed',
+          data: {
+            code: 'STORAGE_UPLOAD_FAILED',
+            message: `对象存储第 ${partNumber} 片上传失败（${response.status}）：${(await response.text()).slice(0, 200)}`
+          }
+        })
+      }
+    }
+    const parts = await listCosMultipartParts(config, key, uploadId)
+    await completeCosMultipart(config, key, uploadId, parts)
+  } catch (error) {
+    await abortCosMultipart(config, key, uploadId).catch(() => undefined)
+    throw error
+  } finally {
+    await handle.close()
   }
 }

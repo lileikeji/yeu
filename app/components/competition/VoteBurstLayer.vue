@@ -248,6 +248,7 @@ const VARIANT_ROTATE_DEG = [0, -10, 12] as const
 
   .vote-burst-badge-pill {
     animation: vote-burst-fade-only 520ms ease-out forwards;
+    animation-duration: 520ms !important;
   }
 
   @keyframes vote-burst-fade-only {

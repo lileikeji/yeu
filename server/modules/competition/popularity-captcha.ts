@@ -51,14 +51,17 @@ export function evaluatePopularityCaptchaNeed(
 
   const deviceConvict = sqlite.prepare(
     `SELECT count(*) AS n FROM competition_popularity_ballots
-     WHERE event_id = ? AND device_hash = ? AND (voided = 1 OR quarantined = 1)`
+     WHERE event_id = ? AND device_hash = ?
+       AND (quarantined = 1 OR (voided = 1 AND COALESCE(voided_reason, '') != 'voter_cancel'))`
   ).get(eventId, input.deviceHash) as { n: number } | undefined
   if (Number(deviceConvict?.n ?? 0) > 0) reasons.push('本设备已有被判定的票')
 
   if (input.ipHash) {
     const ipConvict = sqlite.prepare(
       `SELECT count(*) AS n FROM competition_popularity_ballots
-       WHERE event_id = ? AND ip_hash = ? AND voided = 1 AND created_at >= ?`
+       WHERE event_id = ? AND ip_hash = ?
+         AND voided = 1 AND COALESCE(voided_reason, '') != 'voter_cancel'
+         AND created_at >= ?`
     ).get(eventId, input.ipHash, input.now - POPULARITY_CAPTCHA_IP_VOID_WINDOW_MS) as { n: number } | undefined
     if (Number(ipConvict?.n ?? 0) > 0) reasons.push('该出口近期出现作废票')
   }

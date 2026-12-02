@@ -167,7 +167,8 @@ export function useCompetitionScores(options: UseCompetitionScoresOptions) {
       if (!started.jobId) throw new Error('no jobId')
       exportProgress.value = { done: 0, total: started.total ?? 0 }
 
-      for (let attempt = 0; attempt < 300; attempt += 1) {
+      // 决赛包要连视频一起打包（几百 MB），给它 15 分钟
+      for (let attempt = 0; attempt < 900; attempt += 1) {
         await new Promise(resolve => window.setTimeout(resolve, 1000))
         const job = await adminFetch<{ status: string, done: number, total: number, url?: string | null, message?: string | null }>(
           `/api/admin/competition/rounds/${round.key}/accompaniment-job`,
@@ -180,7 +181,7 @@ export function useCompetitionScores(options: UseCompetitionScoresOptions) {
           triggerDownload(job.url)
           toast.add({
             title: original ? '原件包已开始下载' : '伴奏包已开始下载',
-            description: '走对象存储直链，速度取决于你的网络。',
+            description: '决赛包会把第二首背景视频一起打进去，体积可能几百 MB；走对象存储直链，速度取决于你的网络。',
             color: 'success'
           })
           return
@@ -192,7 +193,7 @@ export function useCompetitionScores(options: UseCompetitionScoresOptions) {
         title: '打包没成功',
         description: error instanceof Error && error.message !== 'timeout'
           ? `再点一次试试：${error.message}`
-          : '打包超过 5 分钟，再点一次；已经打好的那部分会直接复用。',
+          : '打包超过 15 分钟，再点一次；已经打好的那部分会直接复用。',
         color: 'warning'
       })
     } finally {

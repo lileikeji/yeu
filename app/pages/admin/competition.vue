@@ -1971,6 +1971,7 @@ onBeforeUnmount(stopLiveRefresh)
                 variant="soft"
                 icon="i-lucide-folder-down"
                 :loading="exportingKind === 'accompaniment'"
+                title="决赛轮会把选手的第二首背景视频一起打进去，包体可能几百 MB"
                 @click="exportAccompaniment(activeRound)"
               >
                 {{ exportProgress && exportingKind === 'accompaniment'
@@ -1982,6 +1983,7 @@ onBeforeUnmount(stopLiveRefresh)
                 variant="soft"
                 icon="i-lucide-folder-down"
                 :loading="exportingKind === 'accompaniment-original'"
+                title="决赛轮会把选手的第二首背景视频（原件）一起打进去，包体可能几百 MB"
                 @click="exportOriginalAccompaniment(activeRound)"
               >
                 {{ exportProgress && exportingKind === 'accompaniment-original'
@@ -2199,15 +2201,29 @@ onBeforeUnmount(stopLiveRefresh)
                           v-if="activeRound?.key === 'final' && entry.finalSongs?.secondVideo"
                           type="button"
                           class="ml-1 inline-flex items-center gap-1 rounded border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[11px] text-emerald-700 hover:bg-emerald-100 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-300"
-                          :aria-label="accompanimentKind(entry.finalSongs.secondVideo.name) === 'zip' ? '下载第二首压缩包' : '观看第二首背景视频'"
+                          :aria-label="accompanimentKind(entry.finalSongs?.secondVideo?.name) === 'zip' ? '下载第二首压缩包' : '观看第二首背景视频'"
                           @click="openFinalVideo(entry)"
                         >
                           <UIcon
                             name="i-lucide-play"
                             class="size-3"
                           />
-                          {{ accompanimentKind(entry.finalSongs.secondVideo.name) === 'zip' ? '下载' : '观看' }}
+                          {{ accompanimentKind(entry.finalSongs?.secondVideo?.name) === 'zip' ? '下载' : '观看' }}
                         </button>
+                        <a
+                          :href="entry.finalSongs?.secondVideo?.original?.url ?? entry.finalSongs?.secondVideo?.url"
+                          :download="entry.finalSongs?.secondVideo?.original?.name ?? entry.finalSongs?.secondVideo?.name"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          class="ml-1 inline-flex items-center gap-1 rounded border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[11px] text-emerald-700 hover:bg-emerald-100 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-300"
+                          :aria-label="entry.finalSongs?.secondVideo?.original ? '下载选手上传的原始视频' : '下载第二首背景视频'"
+                        >
+                          <UIcon
+                            name="i-lucide-download"
+                            class="size-3"
+                          />
+                          下载{{ entry.finalSongs?.secondVideo?.original ? '原片' : '' }}
+                        </a>
                         <span
                           v-if="activeRound?.key === 'final2'"
                           class="text-[11px] text-zinc-400"
@@ -2225,6 +2241,20 @@ onBeforeUnmount(stopLiveRefresh)
                             />
                             {{ accompanimentKind(entry.accompaniment.name) === 'video' ? '预览' : accompanimentKind(entry.accompaniment.name) === 'zip' ? '下载' : '试听' }}
                           </button>
+                          <a
+                            :href="entry.accompaniment.original?.url ?? entry.accompaniment.url"
+                            :download="entry.accompaniment.original?.name ?? entry.accompaniment.name"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            class="ml-1 inline-flex items-center gap-1 rounded border border-zinc-200 px-1.5 py-0.5 text-[11px] text-zinc-600 hover:border-emerald-500 dark:border-zinc-700 dark:text-zinc-300"
+                            :aria-label="accompanimentKind(entry.accompaniment.name) === 'video' ? '下载背景视频（选手上传的原片）' : '下载伴奏文件'"
+                          >
+                            <UIcon
+                              name="i-lucide-download"
+                              class="size-3"
+                            />
+                            下载
+                          </a>
                           <span class="ml-1 text-[11px]">
                             {{ entry.accompaniment.name }}
                             <span class="text-zinc-400">· {{ accompanimentSize(entry.accompaniment.size) }}</span>

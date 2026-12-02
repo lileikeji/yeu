@@ -88,7 +88,7 @@ export interface PopularityInspectionDigest {
     fp: string | null
     qr: string | null
     score: number
-    status: 'valid' | 'quarantined' | 'voided' | 'blocked'
+    status: 'valid' | 'quarantined' | 'voided' | 'cancelled' | 'blocked'
     wechatVerified: boolean
     adminProtected: boolean
     /** 同一 ip 标签在前后 60 秒内的日志条数：>=5 才算「真爆发」，孤立 1 条不是。 */
@@ -158,7 +158,7 @@ export const POPULARITY_INSPECTOR_PROMPT = `你是仰恩大学歌手大赛人气
 输入包含：
 1. candidateOverview：各选手当前有效票数与预估刷票数；
 2. rollingMemory：之前各个巡检批次留下的跨批次记忆（历史 ip/env/qr 聚集特征与异常倾向）；
-3. logs：本次待检的投票/改票/拦截日志（每条带 seq 序号、时间、动作、当前 status[valid/quarantined/voided/blocked]、wechatVerified、adminProtected、停留 dwellMs、cookiePresent、ua、来源 IP 明文、脱敏短标签 device/env/fp/qr、规则分与命中原因）；
+3. logs：本次待检的投票/改票/拦截日志（每条带 seq 序号、时间、动作、当前 status[valid/quarantined/voided/cancelled/blocked]、wechatVerified、adminProtected、停留 dwellMs、cookiePresent、ua、来源 IP 明文、脱敏短标签 device/env/fp/qr、规则分与命中原因）；
 4. egress：按 IP 聚合的出口画像 —— logs/distinctFps 是本批条数与指纹数；windowLogs/windowDistinctFps/windowIntervalCv/windowTopSingerShare 是该出口近两小时的累计条数、累计指纹数、相邻两票间隔的变异系数、投给单一选手的最大占比；driftSuspected=true 表示系统已判定这是「同一出口换着指纹慢速注水」。
 5. batchDrift：本批内部的同出口同选手模式 —— 某出口在本批里对同一选手连投至少 8 条、相邻间隔变异系数不超过 0.25、设备与指纹全部互不相同，且每条停留都不超过 12 秒（中位数不超过 7 秒），系统才会把它列出来。这是「每票换一身新皮、还懒得在页面上停留」的硬签名。校园网下课集中扫码同样满足「同出口 + 同选手 + 设备全不同」，唯一挡下来的是停留时间——所以 batchDrift 为空不代表这批干净，只是还不足以硬判。
 
@@ -171,6 +171,7 @@ export const POPULARITY_INSPECTOR_PROMPT = `你是仰恩大学歌手大赛人气
 - 若赛事开启混合模式，wechatVerified=true 的单用户合规享有多票权益且允许把多票投给同一选手，勿将同一微信用户连续多票误判为刷票；应重点稽查 wechatVerified=false 的免关注异常簇（如切无痕/飞行模式换 IP 批量灌第一票）。
 - 对确认刷票（且 adminProtected=false）的 seq 填入 flaggedSeqs，系统将直接自动作废其对应选票（voided=1）；对 adminProtected=true（管理员人工复核放行）不要重复标入 flaggedSeqs。
 - 对本批处于 status='quarantined'（实时冻结待审）但核验为正常观众的选票（例如 wechatVerified=true 且停顿自然、无同环境重复切号），填入 releaseSeqs，系统将自动解除冻结放行计票。
+- status='cancelled' 表示用户主动撤回选票（voter_cancel），同一设备撤回后再次投票属于正常改选，不得仅因撤回重投而判刷票；blockCode='CAPTCHA_REQUIRED' 仅代表前置触发图形验证码，不构成独立刷票定罪证据。
 - 输出直白短句，写清 seq 序号、选手姓名、数字（票数、毫秒、IP 明文，必要时附 dev_/env_ 标签），禁用「闭环/赋能/全方位/深度/值得关注/综合来看/呈现出/彰显」等空话。
 - memoryNote 用 1-2 句（不超过 140 字）提炼本批可留给下一批巡检记住的关键线索。
 
@@ -414,6 +415,7 @@ export function preparePopularityInspection(
     ? client.db.select({
         id: competitionPopularityBallots.id,
         voided: competitionPopularityBallots.voided,
+        voidedReason: competitionPopularityBallots.voidedReason,
         quarantined: competitionPopularityBallots.quarantined,
         voidedBy: competitionPopularityBallots.voidedBy,
         voterOpenidHash: competitionPopularityBallots.voterOpenidHash,
@@ -459,10 +461,10 @@ export function preparePopularityInspection(
         reasons = []
       }
       const ballot = row.ballotId ? ballotMap.get(row.ballotId) : undefined
-      const status: 'valid' | 'quarantined' | 'voided' | 'blocked' = row.action === 'blocked'
+      const status: 'valid' | 'quarantined' | 'voided' | 'cancelled' | 'blocked' = row.action === 'blocked'
         ? 'blocked'
         : ballot && Number(ballot.voided) === 1
-          ? 'voided'
+          ? (ballot.voidedReason === 'voter_cancel' ? 'cancelled' : 'voided')
           : ballot && Number(ballot.quarantined) === 1
             ? 'quarantined'
             : 'valid'
@@ -740,14 +742,16 @@ export function isPopularitySoloVoteSafe(
   const egressHit = (egress ?? []).find(entry => entry.ip === log.ip)
   if (egressHit?.driftSuspected) return false
 
+  const effectiveBatchLogs = batchLogs.filter(item => item.action !== 'blocked' && item.status !== 'cancelled')
+
   // 批内只有一两条时，「同出口无邻居、同选手无簇」是必然成立的：它不算清白证据，
   // 但也撑不起定罪。这时没有跨批异常就按证据不足放行并留人工复核。
-  if (batchLogs.length < POPULARITY_SOLO_MIN_BATCH_LOGS) return true
+  if (effectiveBatchLogs.length < POPULARITY_SOLO_MIN_BATCH_LOGS) return true
 
   // 代理池刷票每个出口只出现一次，ipBurst 恒为 1；真正露馅的是「同一选手在几十秒内被灌了好几票」。
   // 但下课集中扫码时，十几个学生 60 秒内投同一个人是常态，区别同样在停留时间：
   // 真人要在投票页挑人、确认、看结果，脚本 3–6 秒就走。停留偏慢时不在这里定罪。
-  const sameSingerBurst = batchLogs.filter(item => item.singer === log.singer
+  const sameSingerBurst = effectiveBatchLogs.filter(item => item.singer === log.singer
     && Math.abs(item.atMs - log.atMs) <= POPULARITY_IP_BURST_WINDOW_MS)
   if (sameSingerBurst.length >= POPULARITY_SINGER_BURST_MIN_LOGS) {
     const burstDwells = sameSingerBurst
@@ -763,8 +767,11 @@ export function isPopularitySoloVoteSafe(
   // 校园网里这两件事每分钟都在发生，都不算机器证据。
   // 注意必须比原始哈希：device 短标签在长前缀下会截断撞车（dev_campus1 / dev_campus2 → dev_campus）。
   const deviceKey = log.deviceKey ?? log.device
-  const sameDevice = batchLogs.filter(item => (item.deviceKey ?? item.device) === deviceKey)
-  return !sameDevice.some(item => item.env !== log.env || item.fp !== log.fp)
+  const sameDevice = batchLogs.filter(item => item.action !== 'blocked' && (item.deviceKey ?? item.device) === deviceKey)
+  return !sameDevice.some(item => (
+    (Boolean(item.env) && Boolean(log.env) && item.env !== log.env)
+    || (Boolean(item.fp) && Boolean(log.fp) && item.fp !== log.fp)
+  ))
 }
 
 export function savePopularityInspectionResult(

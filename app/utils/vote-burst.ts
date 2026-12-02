@@ -34,12 +34,10 @@ export const VOTE_BURST_TTL_MS = 820
 export const BURST_PARTICLE_PRESETS: readonly BurstParticlePreset[] = Object.freeze([
   { kind: 'thumb', dx: -46, dy: -66, rot: -18, delayMs: 0, scale: 1.05, color: '#e11d48' },
   { kind: 'heart', dx: 44, dy: -68, rot: 16, delayMs: 25, scale: 1, color: '#fb7185' },
-  { kind: 'note', dx: -68, dy: -28, rot: -24, delayMs: 40, scale: 0.95, color: '#f97316' },
-  { kind: 'sparkle', dx: 66, dy: -32, rot: 28, delayMs: 15, scale: 0.9, color: '#f59e0b' },
-  { kind: 'heart', dx: -22, dy: -84, rot: -12, delayMs: 55, scale: 0.85, color: '#f43f5e' },
-  { kind: 'note', dx: 24, dy: -82, rot: 20, delayMs: 45, scale: 0.9, color: '#0ea5e9' },
-  { kind: 'sparkle', dx: -54, dy: 14, rot: -32, delayMs: 65, scale: 0.8, color: '#f59e0b' },
-  { kind: 'thumb', dx: 54, dy: 12, rot: 22, delayMs: 55, scale: 0.85, color: '#0ea5e9' }
+  { kind: 'note', dx: -64, dy: -26, rot: -24, delayMs: 40, scale: 0.95, color: '#f97316' },
+  { kind: 'sparkle', dx: 64, dy: -28, rot: 28, delayMs: 15, scale: 0.9, color: '#f59e0b' },
+  { kind: 'heart', dx: -18, dy: -82, rot: -12, delayMs: 55, scale: 0.85, color: '#f43f5e' },
+  { kind: 'note', dx: 22, dy: -80, rot: 20, delayMs: 45, scale: 0.9, color: '#0ea5e9' }
 ])
 
 function clampCoordinate(value: number, fallback: number, maxLimit = 4096): number {

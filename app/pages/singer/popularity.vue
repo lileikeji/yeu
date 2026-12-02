@@ -13,8 +13,7 @@ import { itempropMeta } from '~/utils/itemprop-meta'
 import { resolvePopularityPageSharePayload } from '~/utils/popularity-share'
 import {
   buildVoteSlots,
-  computeRankBarScale,
-  computeStaggerDelayMs
+  computeRankBarScale
 } from '~/utils/popularity-motion'
 import { readTriggerPoint } from '~/utils/panel-origin'
 import {
@@ -45,8 +44,8 @@ const justSlotIndex = ref<number | null>(null)
 const totalVotesBump = ref(false)
 const wechatGuideHighlight = ref(false)
 const cowCheering = ref(false)
-const playEntryStagger = ref(true)
 const sheetOriginPoint = ref<{ x: number, y: number } | null>(null)
+const captchaOriginPoint = ref<{ x: number, y: number } | null>(null)
 /** 人机校验弹层：免关注通道的每一票都要过一次图形验证码。 */
 const captchaOpen = ref(false)
 const captchaSingerId = ref('')
@@ -261,11 +260,6 @@ async function load(): Promise<void> {
     )
     persistDeviceToken(state.value.deviceToken)
     now.value = Date.now()
-    if (playEntryStagger.value && state.value.candidates.length > 0) {
-      scheduleMotionReset('entryStagger', 820, () => {
-        playEntryStagger.value = false
-      })
-    }
   } catch (caught) {
     if (errorCodeOf(caught) === 'POPULARITY_WECHAT_TICKET_INVALID') {
       persistWechatTicket(undefined)
@@ -398,8 +392,15 @@ async function fetchCaptchaChallenge(): Promise<void> {
   }
 }
 
-async function openCaptchaFor(singerId: string): Promise<void> {
+async function openCaptchaFor(
+  singerId: string,
+  anchorEl?: HTMLElement | null,
+  fallbackOrigin?: { x: number, y: number } | null
+): Promise<void> {
   captchaSingerId.value = singerId
+  captchaOriginPoint.value = anchorEl
+    ? resolveElementCenterPoint(anchorEl)
+    : (fallbackOrigin ?? null)
   captchaOpen.value = true
   await fetchCaptchaChallenge()
 }
@@ -414,8 +415,10 @@ async function submitCaptcha(): Promise<void> {
   captchaBusy.value = true
   try {
     const singerId = captchaSingerId.value
+    const origin = captchaOriginPoint.value
+    captchaOriginPoint.value = null
     captchaOpen.value = false
-    await vote(singerId, null, { captchaId: captchaChallengeId.value, captchaCode: code })
+    await vote(singerId, null, { captchaId: captchaChallengeId.value, captchaCode: code }, origin)
   } finally {
     captchaBusy.value = false
   }
@@ -424,7 +427,8 @@ async function submitCaptcha(): Promise<void> {
 async function vote(
   singerId: string,
   anchorEl?: HTMLElement | null,
-  captcha?: { captchaId: string, captchaCode: string }
+  captcha?: { captchaId: string, captchaCode: string },
+  fallbackOrigin?: { x: number, y: number } | null
 ): Promise<void> {
   if (!state.value || savingId.value) return
   if (state.value.requiresWechatTicket) {
@@ -468,10 +472,18 @@ async function vote(
   // 服务端已声明这一票需要人机校验：直接弹验证码，省掉一次注定被拒的请求，
   // 也避免把正常观众的每一次投票都写成一条 CAPTCHA_REQUIRED 拦截流水。
   if (state.value.captchaRequired && !captcha && !readWechatTicket()) {
-    await openCaptchaFor(singerId)
+    await openCaptchaFor(singerId, anchorEl, fallbackOrigin)
     return
   }
-  const fallbackPoint = resolveElementCenterPoint(anchorEl)
+  const viewportFallback = import.meta.client
+    ? { x: window.innerWidth / 2, y: Math.round(window.innerHeight * 0.45) }
+    : undefined
+  const originPoint = fallbackOrigin && import.meta.client
+    && fallbackOrigin.x >= 0 && fallbackOrigin.x <= window.innerWidth
+    && fallbackOrigin.y >= 0 && fallbackOrigin.y <= window.innerHeight
+    ? fallbackOrigin
+    : viewportFallback
+  const fallbackPoint = anchorEl ? resolveElementCenterPoint(anchorEl, originPoint) : (originPoint ?? resolveElementCenterPoint(null))
   savingId.value = singerId
   try {
     const device = readDeviceToken()
@@ -529,7 +541,7 @@ async function vote(
     // 免关注通道要求每票过人机校验：这里不报错，直接弹验证码，验完自动重投这一票。
     if (code === 'CAPTCHA_REQUIRED') {
       savingId.value = ''
-      await openCaptchaFor(singerId)
+      await openCaptchaFor(singerId, anchorEl, fallbackOrigin)
       return
     }
     toast.add({ title: messageOf(caught), color: 'error' })
@@ -633,6 +645,8 @@ function canVoteFor(singerId: string): boolean {
   return !(slotMode.value && !allowRepeatVote.value && voteCountOf(singerId) > 0)
 }
 const hasBallot = computed(() => votesUsed.value > 0)
+const moderationVoidedCount = computed(() => Math.max(0, state.value?.moderationVoidedCount ?? 0))
+const quarantinedCount = computed(() => Math.max(0, state.value?.quarantinedCount ?? 0))
 const hasGuideCard = computed(() => {
   if (!state.value) return false
   if (state.value.requiresWechatTicket) return true
@@ -830,11 +844,8 @@ onBeforeUnmount(() => {
               >
                 <span
                   v-if="state?.status === 'open'"
-                  class="relative flex size-2 items-center justify-center"
-                >
-                  <span class="vote-live-ping absolute inline-flex size-full rounded-full bg-current opacity-65" />
-                  <span class="relative inline-flex size-1.5 rounded-full bg-current" />
-                </span>
+                  class="size-1.5 rounded-full bg-current"
+                />
                 {{ state?.status === 'open' ? '投票进行中' : state?.status === 'closed' ? '投票已截止' : state?.status === 'scheduled' ? '尚未开始' : '投票未开启' }}
               </span>
               <span
@@ -1050,7 +1061,7 @@ onBeforeUnmount(() => {
                 src="/brand/yougong-cow.png"
                 alt="优公牛牛"
                 class="h-16 w-auto select-none sm:h-20"
-                :class="cowCheering ? 'cow-cheer-anim' : 'cow-idle-float'"
+                :class="{ 'cow-cheer-anim': cowCheering }"
               >
             </button>
           </div>
@@ -1115,7 +1126,7 @@ onBeforeUnmount(() => {
                   src="/brand/yougong-cow.png"
                   alt="优公牛牛"
                   class="h-16 w-auto select-none sm:h-20"
-                  :class="cowCheering ? 'cow-cheer-anim' : 'cow-idle-float'"
+                  :class="{ 'cow-cheer-anim': cowCheering }"
                 >
               </button>
             </div>
@@ -1197,11 +1208,23 @@ onBeforeUnmount(() => {
                 src="/brand/yougong-cow.png"
                 alt="优公牛牛"
                 class="h-14 w-auto select-none sm:h-16"
-                :class="cowCheering ? 'cow-cheer-anim' : 'cow-idle-float'"
+                :class="{ 'cow-cheer-anim': cowCheering }"
               >
             </button>
           </div>
         </Transition>
+
+        <div
+          v-if="moderationVoidedCount > 0 || quarantinedCount > 0"
+          class="space-y-1 rounded-2xl border border-amber-400/60 bg-amber-500/10 px-4 py-2.5 text-xs leading-relaxed text-amber-900 dark:text-amber-200"
+        >
+          <p v-if="moderationVoidedCount > 0">
+            有 {{ moderationVoidedCount }} 票经风控复核未计入有效票，相关票额不再返还且不显示撤回入口；如系误判，请联系现场工作人员复核恢复。
+          </p>
+          <p v-if="quarantinedCount > 0">
+            有 {{ quarantinedCount }} 票正在风控复核中，复核期间暂不支持撤回。
+          </p>
+        </div>
 
         <div
           v-if="candidateGroups.length > 0"
@@ -1229,16 +1252,12 @@ onBeforeUnmount(() => {
           class="space-y-4"
         >
           <section
-            v-for="(group, groupIdx) in candidateGroups"
+            v-for="group in candidateGroups"
             :key="group.groupNo"
             class="rounded-3xl border bg-[color-mix(in_srgb,var(--surface)_90%,transparent)] p-3 shadow-sm transition sm:p-4"
-            :class="[
-              group.candidates.some(item => voteCountOf(item.singerId) > 0)
-                ? 'border-rose-400/70 ring-1 ring-rose-500/20'
-                : 'border-[var(--line)]',
-              playEntryStagger ? 'vote-section-enter' : ''
-            ]"
-            :style="playEntryStagger ? { '--stagger-delay': `${computeStaggerDelayMs(groupIdx, 0)}ms` } : undefined"
+            :class="group.candidates.some(item => voteCountOf(item.singerId) > 0)
+              ? 'border-rose-400/70 ring-1 ring-rose-500/20'
+              : 'border-[var(--line)]'"
           >
             <div class="flex flex-wrap items-center justify-between gap-2 px-0.5">
               <div class="flex items-center gap-2">
@@ -1259,18 +1278,16 @@ onBeforeUnmount(() => {
 
             <div class="mt-3 grid grid-cols-2 gap-2.5 sm:gap-4">
               <article
-                v-for="(candidate, candIdx) in group.candidates"
+                v-for="candidate in group.candidates"
                 :key="candidate.singerId"
                 class="group vote-candidate-card relative flex flex-col overflow-hidden rounded-2xl border bg-[var(--surface)] shadow-xs transition-[transform,box-shadow,border-color] duration-300 ease-out hover:-translate-y-0.5 hover:shadow-md"
                 :class="[
                   voteCountOf(candidate.singerId) > 0
                     ? 'border-rose-400 ring-2 ring-rose-500/25'
                     : 'border-[var(--line)]',
-                  playEntryStagger ? 'vote-card-enter' : '',
                   justVotedId === candidate.singerId ? 'vote-card-pop vote-card-shine' : '',
                   justWithdrewId === candidate.singerId ? 'vote-card-withdraw' : ''
                 ]"
-                :style="playEntryStagger ? { '--card-delay': `${computeStaggerDelayMs(groupIdx, candIdx)}ms` } : undefined"
               >
                 <div
                   class="relative aspect-[4/5] cursor-pointer overflow-hidden bg-[color-mix(in_srgb,var(--color-green-600)_10%,var(--surface-sunken))]"
@@ -1296,7 +1313,7 @@ onBeforeUnmount(() => {
                     class="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-end bg-gradient-to-t from-black/45 via-black/10 to-transparent p-2 opacity-90 transition-opacity duration-300 sm:opacity-0 sm:group-hover:opacity-100"
                     aria-hidden="true"
                   >
-                    <span class="inline-flex items-center gap-1 rounded-full bg-black/55 px-2 py-0.5 text-[10px] font-semibold text-white backdrop-blur-xs">
+                    <span class="inline-flex items-center gap-1 rounded-full bg-black/65 px-2 py-0.5 text-[10px] font-semibold text-white">
                       <UIcon
                         name="i-lucide-expand"
                         class="size-2.5"
@@ -1304,7 +1321,7 @@ onBeforeUnmount(() => {
                       详情海报
                     </span>
                   </div>
-                  <span class="absolute left-2 top-2 rounded-full bg-black/65 px-2.5 py-0.5 text-xs font-bold tabular-nums text-white backdrop-blur-xs">
+                  <span class="absolute left-2 top-2 rounded-full bg-black/70 px-2.5 py-0.5 text-xs font-bold tabular-nums text-white">
                     {{ candidate.number }}号
                   </span>
                   <Transition name="vote-badge-pop">
@@ -1353,7 +1370,7 @@ onBeforeUnmount(() => {
                       <span
                         class="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-bold tabular-nums"
                         :class="standingOf(candidate.singerId)!.rank === 1
-                          ? 'vote-rank-first bg-rose-600 text-white shadow-xs'
+                          ? 'bg-rose-600 text-white shadow-xs'
                           : standingOf(candidate.singerId)!.rank !== null
                             ? 'bg-[var(--surface)] text-[var(--ink)] ring-1 ring-[var(--line)]'
                             : 'bg-[var(--surface)] text-[var(--muted-ink)]'"
@@ -1389,7 +1406,7 @@ onBeforeUnmount(() => {
                       <span
                         class="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-bold tabular-nums"
                         :class="standingOf(candidate.singerId)!.rank === 1
-                          ? 'vote-rank-first bg-rose-600 text-white shadow-xs'
+                          ? 'bg-rose-600 text-white shadow-xs'
                           : standingOf(candidate.singerId)!.rank !== null
                             ? 'bg-[var(--surface)] text-[var(--ink)] ring-1 ring-[var(--line)]'
                             : 'bg-[var(--surface)] text-[var(--muted-ink)]'"
@@ -1433,34 +1450,29 @@ onBeforeUnmount(() => {
 
                   <button
                     type="button"
-                    class="group/btn relative mt-auto flex w-full items-center justify-center gap-1.5 overflow-hidden rounded-xl px-3 py-2.5 text-sm font-bold transition-[transform,background-color,box-shadow] duration-200 active:scale-[0.96] disabled:cursor-not-allowed"
+                    class="group/btn mt-auto flex w-full items-center justify-center gap-1.5 rounded-xl px-3 py-2.5 text-sm font-bold transition-[transform,background-color,box-shadow] duration-200 active:scale-[0.96] disabled:cursor-not-allowed"
                     :class="voteCountOf(candidate.singerId) > 0 && !canVoteFor(candidate.singerId)
                       ? 'bg-rose-500/12 text-rose-700 ring-1 ring-rose-400/60 dark:text-rose-300'
                       : 'bg-rose-600 text-white shadow-xs hover:bg-rose-700 hover:shadow-sm disabled:opacity-55'"
                     :disabled="voteDisabledFor(candidate.singerId)"
                     @click="vote(candidate.singerId, $event.currentTarget as HTMLElement | null)"
                   >
-                    <span
-                      v-if="!voteDisabledFor(candidate.singerId) && !hybridNeedWechatForBonus"
-                      class="vote-btn-sheen pointer-events-none absolute inset-0"
-                      aria-hidden="true"
-                    />
                     <UIcon
                       v-if="savingId === candidate.singerId"
                       name="i-lucide-loader-circle"
-                      class="relative size-4 animate-spin"
+                      class="size-4 animate-spin"
                     />
                     <template v-else>
                       <svg
                         v-if="!voteDisabledFor(candidate.singerId) && !hybridNeedWechatForBonus"
                         viewBox="0 0 16 16"
                         fill="currentColor"
-                        class="relative size-3.5 shrink-0 transition-transform duration-200 group-hover/btn:-rotate-12 group-hover/btn:scale-110"
+                        class="size-3.5 shrink-0 transition-transform duration-200 group-hover/btn:-rotate-12 group-hover/btn:scale-110"
                         aria-hidden="true"
                       >
                         <path d="M5.2 6.8V14H2.8a1 1 0 0 1-1-1V7.8a1 1 0 0 1 1-1h2.4Zm1.3 0 2.1-4.3a1.1 1.1 0 0 1 2 .5v2.6h2.6a1.3 1.3 0 0 1 1.3 1.5l-.8 5.2a1.4 1.4 0 0 1-1.4 1.2H6.5V6.8Z" />
                       </svg>
-                      <span class="relative">{{ voteLabelFor(candidate.singerId) }}</span>
+                      <span>{{ voteLabelFor(candidate.singerId) }}</span>
                     </template>
                   </button>
                   <button
@@ -1501,7 +1513,7 @@ onBeforeUnmount(() => {
       <Transition name="vote-modal">
         <div
           v-if="captchaOpen"
-          class="fixed inset-0 z-50 grid place-items-center bg-black/45 px-4 backdrop-blur-[2px]"
+          class="fixed inset-0 z-50 grid place-items-center bg-black/50 px-4"
           @click.self="captchaOpen = false"
         >
           <div class="vote-modal-card w-full max-w-sm rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-4 shadow-xl">
@@ -1587,16 +1599,8 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.cow-idle-float {
-  animation: cow-idle-bob 3.6s ease-in-out infinite;
-}
-
 .cow-cheer-anim {
   animation: cow-cheer-bounce 680ms var(--ease-soft-fade);
-}
-
-.vote-live-ping {
-  animation: vote-ping 1.8s cubic-bezier(0, 0, 0.2, 1) infinite;
 }
 
 .vote-num-bump {
@@ -1626,14 +1630,6 @@ onBeforeUnmount(() => {
   animation: vote-shimmer-slide 1.35s ease-in-out infinite;
 }
 
-.vote-section-enter {
-  animation: vote-fade-up 420ms var(--ease-soft-fade) var(--stagger-delay, 0ms) both;
-}
-
-.vote-card-enter {
-  animation: vote-card-fade-up 440ms var(--ease-sheet) var(--card-delay, 0ms) both;
-}
-
 .vote-card-pop {
   animation: vote-card-pulse 540ms var(--ease-soft-fade);
 }
@@ -1655,31 +1651,6 @@ onBeforeUnmount(() => {
     transparent 78%
   );
   animation: vote-shine-sweep 680ms var(--ease-soft-fade) forwards;
-}
-
-.vote-rank-first {
-  position: relative;
-  overflow: hidden;
-}
-
-.vote-rank-first::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background: linear-gradient(110deg, transparent 25%, rgb(255 255 255 / 35%) 50%, transparent 75%);
-  transform: translate3d(-130%, 0, 0);
-  animation: vote-crown-glint 3.8s ease-in-out infinite;
-}
-
-.vote-btn-sheen {
-  background: linear-gradient(110deg, transparent 25%, rgb(255 255 255 / 24%) 50%, transparent 75%);
-  transform: translate3d(-120%, 0, 0);
-  transition: transform 520ms var(--ease-sheet);
-}
-
-.group\/btn:hover .vote-btn-sheen {
-  transform: translate3d(120%, 0, 0);
 }
 
 .guide-focus-pulse {
@@ -1742,16 +1713,6 @@ onBeforeUnmount(() => {
   animation: vote-modal-out 160ms var(--ease-panel-out) both;
 }
 
-@keyframes cow-idle-bob {
-  0%,
-  100% {
-    transform: translate3d(0, 0, 0) rotate(0deg);
-  }
-  50% {
-    transform: translate3d(0, -3px, 0) rotate(-1.5deg);
-  }
-}
-
 @keyframes cow-cheer-bounce {
   0% {
     transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
@@ -1764,18 +1725,6 @@ onBeforeUnmount(() => {
   }
   100% {
     transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
-  }
-}
-
-@keyframes vote-ping {
-  0% {
-    transform: scale(0.8);
-    opacity: 0.75;
-  }
-  75%,
-  100% {
-    transform: scale(2.15);
-    opacity: 0;
   }
 }
 
@@ -1812,28 +1761,6 @@ onBeforeUnmount(() => {
   }
 }
 
-@keyframes vote-fade-up {
-  from {
-    opacity: 0;
-    transform: translate3d(0, 12px, 0);
-  }
-  to {
-    opacity: 1;
-    transform: translate3d(0, 0, 0);
-  }
-}
-
-@keyframes vote-card-fade-up {
-  from {
-    opacity: 0;
-    transform: translate3d(0, 14px, 0) scale(0.975);
-  }
-  to {
-    opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
-  }
-}
-
 @keyframes vote-card-pulse {
   0% {
     transform: scale(1);
@@ -1866,16 +1793,6 @@ onBeforeUnmount(() => {
   100% {
     opacity: 0;
     transform: translate3d(135%, 0, 0);
-  }
-}
-
-@keyframes vote-crown-glint {
-  0%,
-  70% {
-    transform: translate3d(-130%, 0, 0);
-  }
-  100% {
-    transform: translate3d(130%, 0, 0);
   }
 }
 
@@ -1945,28 +1862,19 @@ onBeforeUnmount(() => {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .cow-idle-float,
   .cow-cheer-anim,
-  .vote-live-ping,
   .vote-num-bump,
   .vote-slot-pop,
   .vote-skeleton-shimmer::after,
-  .vote-section-enter,
-  .vote-card-enter,
   .vote-card-pop,
   .vote-card-withdraw,
   .vote-card-shine::after,
-  .vote-rank-first::after,
   .guide-focus-pulse,
   .vote-input-shake,
   .vote-badge-pop-enter-active,
   .vote-modal-enter-active .vote-modal-card,
   .vote-modal-leave-active .vote-modal-card {
     animation: none !important;
-  }
-
-  .vote-btn-sheen {
-    display: none;
   }
 }
 </style>

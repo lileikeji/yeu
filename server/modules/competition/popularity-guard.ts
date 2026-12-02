@@ -339,7 +339,7 @@ export function computePopularityGuardReport(
     const nonVoided = singerBallots.filter(b => Number(b.voided) === 0)
     const active = nonVoided.filter(b => Number(b.quarantined) === 0)
     const quarantined = nonVoided.length - active.length
-    const voided = singerBallots.length - nonVoided.length
+    const voided = singerBallots.filter(b => Number(b.voided) === 1 && b.voidedReason !== 'voter_cancel').length
     validVotes += active.length
     quarantinedVotes += quarantined
     voidedVotes += voided

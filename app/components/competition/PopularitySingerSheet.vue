@@ -134,7 +134,7 @@ onBeforeUnmount(() => {
     >
       <div
         v-if="candidate"
-        class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm"
+        class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-4"
         @click.self="emit('close')"
       >
         <div
@@ -148,7 +148,7 @@ onBeforeUnmount(() => {
                 :src="photoSrc"
                 alt=""
                 aria-hidden="true"
-                class="pointer-events-none absolute inset-0 size-full scale-125 object-cover opacity-45 blur-2xl"
+                class="pointer-events-none absolute inset-0 size-full scale-105 object-cover opacity-30 blur-md"
               >
               <img
                 v-if="candidate.photoUrl && !photoFailed"
@@ -167,7 +167,7 @@ onBeforeUnmount(() => {
               </div>
               <span
                 v-if="candidate.photoUrl && !photoFailed"
-                class="pointer-events-none absolute bottom-3 right-3 inline-flex items-center gap-1 rounded-full bg-black/50 px-2.5 py-1 text-[11px] font-semibold text-white backdrop-blur-xs transition-opacity duration-200 sm:opacity-80 sm:group-hover/photo:opacity-100"
+                class="pointer-events-none absolute bottom-3 right-3 inline-flex items-center gap-1 rounded-full bg-black/60 px-2.5 py-1 text-[11px] font-semibold text-white transition-opacity duration-200 sm:opacity-80 sm:group-hover/photo:opacity-100"
               >
                 <UIcon
                   name="i-lucide-zoom-in"
@@ -177,7 +177,7 @@ onBeforeUnmount(() => {
               </span>
               <button
                 type="button"
-                class="absolute right-3 top-3 grid size-9 place-items-center rounded-full bg-black/55 text-white backdrop-blur transition hover:bg-black/75 active:scale-90"
+                class="absolute right-3 top-3 grid size-9 place-items-center rounded-full bg-black/60 text-white transition hover:bg-black/75 active:scale-90"
                 aria-label="关闭"
                 @click="emit('close')"
               >
@@ -305,7 +305,7 @@ onBeforeUnmount(() => {
             >
             <button
               type="button"
-              class="absolute right-4 top-4 grid size-10 place-items-center rounded-full bg-white/15 text-white backdrop-blur transition hover:bg-white/25 active:scale-90"
+              class="absolute right-4 top-4 grid size-10 place-items-center rounded-full bg-white/20 text-white transition hover:bg-white/30 active:scale-90"
               aria-label="close"
               @click.stop="photoZoom = false"
             >
@@ -317,7 +317,7 @@ onBeforeUnmount(() => {
         <Transition name="sheet-lightbox">
           <div
             v-if="cardPreviewUrl"
-            class="fixed inset-0 z-60 flex flex-col items-center justify-center gap-4 bg-slate-950/85 p-4 backdrop-blur-xs"
+            class="fixed inset-0 z-60 flex flex-col items-center justify-center gap-4 bg-slate-950/88 p-4"
             @click.self="releasePreview"
           >
             <img

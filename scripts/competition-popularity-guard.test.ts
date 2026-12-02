@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
+import { eq } from 'drizzle-orm'
 import {
   closeDatabase,
   getDatabase,
@@ -2264,16 +2265,14 @@ test('防刷加固：小程序接口必校验vt、未签名Cookie被拒、pageTi
     const retryDev = 'e'.repeat(32)
     const retryCookie = signPopularityDeviceCookie(testSecret, retryDev)
     const retryDevHash = hashOpaqueToken(testSecret, 'competition-popularity-device', retryDev)
-    // 先放一张被冻结的记录，迫使该设备触发 CAPTCHA_REQUIRED
-    client.sqlite.prepare(
-      `INSERT INTO competition_popularity_ballots
-         (id, event_id, singer_id, device_hash, vote_index, quarantined, voided, created_at, updated_at)
-       VALUES (?, ?, ?, ?, 0, 1, 1, ?, ?)`
-    ).run(randomUUID(), event.id, singerA.id, retryDevHash, Date.now(), Date.now())
-    // 把 voided_reason 标为 voter_cancel 以便再投第 1 票测试，但 deviceConvict 只查 voided=1 OR quarantined=1
-    client.sqlite.prepare(
-      `UPDATE competition_popularity_ballots SET voided_reason = 'voter_cancel' WHERE event_id = ? AND device_hash = ?`
-    ).run(event.id, retryDevHash)
+    // 通过同设备短时间切换 2 套环境（均已主动撤回不占配额）合法触发 CAPTCHA_REQUIRED
+    for (const envHash of ['retry-env-1', 'retry-env-2']) {
+      client.sqlite.prepare(
+        `INSERT INTO competition_popularity_ballots
+           (id, event_id, singer_id, device_hash, env_hash, vote_index, quarantined, voided, voided_reason, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, 0, 0, 1, 'voter_cancel', ?, ?)`
+      ).run(randomUUID(), event.id, singerA.id, retryDevHash, envHash, Date.now(), Date.now())
+    }
 
     const retryTicket = issuePopularityPageTicket(testSecret, event.id, retryDevHash, 0, Date.now() - 3000)
     const retryPow = solvePopularityVotePow(retryTicket, singerB.id)
@@ -2496,6 +2495,152 @@ test('防刷加固：公众号关注开启passcodeRotate时不直发vt，连续�
     now
   })
   assert.equal(followWithoutPasscode.includes('vt='), true)
+
+  cleanup(client, path)
+})
+
+test('回归：同设备主动撤回重投不误报换环境、不误触验证码、不被blocked空指纹击穿护栏且暴露风控计数', () => {
+  const { client, path } = tempDb()
+  runMigrations(client)
+  const { event, singers } = createEventWithSingers(client)
+  const [singerA, singerB] = singers as [typeof singers[number], typeof singers[number]]
+  const now = Date.now()
+  const ipHash = popularityIpHash('regression-secret', '112.47.224.172')
+  const deviceHash = 'reg-device-hash-0001'
+  const envHash = 'reg-env-hash-0001'
+  const clientFp = 'reg-fp-hash-0001'
+
+  updatePopularitySettings(client, event.id, {
+    enabled: true,
+    title: '人气奖投票',
+    subtitle: '混合模式撤回重投回归',
+    opensAt: now - 60_000,
+    closesAt: now + 300_000,
+    allowChange: true,
+    maxChanges: 3,
+    votesPerVoter: 1,
+    wechatBonusVotes: 2,
+    allowRepeatVote: true,
+    allowWithdraw: true,
+    qrRotateSeconds: 30,
+    showResults: true,
+    authMode: 'hybrid',
+    autoQuarantine: true,
+    aiAutoModerate: true,
+    captchaEnabled: true
+  })
+
+  // 1) 同设备同环境：投 -> 撤回 -> 重投 -> 撤回 -> 重投
+  for (let round = 0; round < 3; round += 1) {
+    const t = now + round * 10_000
+    const castState = recordPopularityBallot(client, event.id, deviceHash, singerA.id, 0, ipHash, {
+      uaSummary: 'Windows/Edge',
+      envHash,
+      clientFp,
+      dwellMs: 8500,
+      cookiePresent: true,
+      missingFetchMeta: false,
+      now: t
+    })
+    assert.equal(castState.votesUsed, 1)
+    if (round < 2) {
+      const withdrawState = withdrawPopularityBallot(client, event.id, deviceHash, {
+        singerId: singerA.id,
+        now: t + 4_000
+      })
+      assert.equal(withdrawState.votesUsed, 0)
+    }
+  }
+
+  // 验证三轮投票均无「同设备更换指纹环境」误报且 score=0
+  const ballotRows = client.db.select().from(competitionPopularityBallots)
+    .where(eq(competitionPopularityBallots.eventId, event.id))
+    .all()
+  assert.equal(ballotRows.length, 3)
+  for (const row of ballotRows) {
+    assert.equal(row.suspicionScore, 0, '同环境撤回重投不应打风险分')
+    assert.equal(
+      String(row.suspicionReasonsJson || '[]').includes('同设备更换指纹环境'),
+      false,
+      '同 envHash 不应命中同设备更换指纹环境'
+    )
+  }
+
+  // 2) 主动撤回后，本设备与同出口 IP 均不应误触验证码
+  const captchaNeed = evaluatePopularityCaptchaNeed(client, event.id, {
+    deviceHash,
+    ipHash,
+    singerId: singerA.id,
+    now: now + 25_000
+  })
+  assert.equal(captchaNeed.required, false, `主动撤回不应触发验证码，实际 reasons=${captchaNeed.reasons.join(',')}`)
+
+  // 3) 风控报表 voidedVotes 与 estimatedBrushVotes 不应将 voter_cancel 计入作废/刷票
+  const report = computePopularityGuardReport(client, event.id)
+  assert.equal(report.overview.voidedVotes, 0, '主动撤回不计入风控 voidedVotes')
+  assert.equal(report.overview.estimatedBrushVotes, 0, '主动撤回不计入预估刷票数')
+
+  // 4) 巡检日志准备把 voter_cancel 标为 cancelled；同批混入 blocked(fp=null) 时孤立票护栏仍豁免
+  recordBlockedPopularityAttempt(client, event.id, {
+    blockCode: 'CAPTCHA_REQUIRED',
+    deviceHash,
+    ipHash,
+    ip: '112.47.224.172',
+    envHash,
+    qrNonce: null,
+    singerId: singerA.id,
+    uaSummary: 'Windows/Edge',
+    cookiePresent: true,
+    dwellMs: 1300
+  })
+  const prepared = preparePopularityInspection(client, event.id, {
+    mode: 'auto-batch',
+    triggerSource: 'auto',
+    adminId: null,
+    fromSeq: 1,
+    toSeq: 10
+  })
+  assert.ok(prepared)
+  const cancelledLogs = prepared.digest.logs.filter(item => item.status === 'cancelled')
+  assert.equal(cancelledLogs.length, 2, '前两轮主动撤回票在巡检摘要中应标记为 cancelled')
+  const latestValidLog = prepared.digest.logs.find(item => item.action === 'cast' && item.status === 'valid')
+  assert.ok(latestValidLog)
+  assert.equal(
+    isPopularitySoloVoteSafe(latestValidLog, prepared.digest.logs, prepared.digest.egress),
+    true,
+    '同批存在 blocked(fp=null) 与 cancelled 记录时，孤立票护栏不应被 null!=fp 击穿'
+  )
+
+  // 5) 公共状态正确返回 moderationVoidedCount 与 quarantinedCount
+  const activeBallot = ballotRows.find(b => Number(b.voided) === 0)!
+  moderatePopularityBallots(client, event.id, 'admin-1', {
+    mode: 'void',
+    ballotIds: [activeBallot.id],
+    reason: '测试风控作废'
+  })
+  const stateAfterModVoid = getPopularityPublicState(client, event.id, deviceHash)
+  assert.equal(stateAfterModVoid.moderationVoidedCount, 1)
+  assert.equal(stateAfterModVoid.quarantinedCount, 0)
+  assert.equal(stateAfterModVoid.canWithdraw, false)
+
+  // 另投一张给 singerB 并置为冻结，验证 quarantinedCount
+  const qBallotId = randomUUID()
+  client.db.insert(competitionPopularityBallots).values({
+    id: qBallotId,
+    eventId: event.id,
+    singerId: singerB.id,
+    deviceHash: 'reg-device-q',
+    voteIndex: 0,
+    quarantined: 1,
+    quarantinedReason: '测试冻结',
+    voided: 0,
+    createdAt: now + 30_000,
+    updatedAt: now + 30_000
+  }).run()
+  const stateQuarantined = getPopularityPublicState(client, event.id, 'reg-device-q')
+  assert.equal(stateQuarantined.quarantinedCount, 1)
+  assert.equal(stateQuarantined.moderationVoidedCount, 0)
+  assert.equal(stateQuarantined.canWithdraw, false)
 
   cleanup(client, path)
 })
