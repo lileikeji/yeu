@@ -27,6 +27,10 @@ test('home page keeps home-presentation wiring through the mobile shell and comp
   assert.match(compactHomeSource, /homeMoreEntries/)
   assert.match(utilSource, /export function buildHomeEssentialActions/)
   assert.match(utilSource, /export function buildHomeSearchTarget/)
+  // 「学生整理 · 非官方」标识与届次标记属于首页的信任展示，不随孤儿代码清理一起消失。
+  assert.match(pageSource, /class="mhome__meta"/)
+  assert.match(pageSource, /currentCohortLabel/)
+  assert.match(pageSource, /学生整理/)
 })
 
 test('home bar, menu and stage links keep comfortable tap targets on mobile', () => {
