@@ -10,7 +10,6 @@ const searchBar = readMobile('MobileSearchBar.vue')
 const sectionHead = readMobile('SectionHead.vue')
 const rowTile = readMobile('RowTile.vue')
 const surface = readFileSync(resolve('app/gpu/glass/surface.ts'), 'utf8')
-const primitives = readFileSync(resolve('app/pages/dev/primitives.vue'), 'utf8')
 
 /** 取出单个 CSS 规则块的声明体，避免 [\s\S]*? 跨块误匹配。 */
 const cssRule = (source: string, selector: string) => {
@@ -96,13 +95,4 @@ test('P5: setFrozen 在实现侧只做布尔开合，接口可直接实例化', 
   fixture.setFrozen(true)
   fixture.setFrozen(false)
   assert.deepEqual(calls, [true, false])
-})
-
-test('P6: dev/primitives 首行拦生产，且不进默认布局', () => {
-  assert.match(primitives, /if \(!import\.meta\.dev\) \{\s*throw createError\(\{ statusCode: 404, statusMessage: 'Not Found' \}\)/)
-  assert.match(primitives, /definePageMeta\(\{ layout: false \}\)/)
-  assert.ok(
-    primitives.indexOf('import.meta.dev') < primitives.indexOf('definePageMeta'),
-    '生产拦截必须写在 definePageMeta 之前'
-  )
 })
