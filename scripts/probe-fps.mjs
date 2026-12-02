@@ -151,7 +151,13 @@ class Cdp {
     const cdp = new Cdp(socket)
     socket.onmessage = (event) => {
       const message = JSON.parse(event.data)
-      if (!message.id) return
+      if (!message.id) {
+        if (message.method === 'Runtime.consoleAPICalled' && message.params && message.params.type === 'error') {
+          const text = (message.params.args || []).map(arg => (arg && arg.value !== undefined ? String(arg.value) : (arg && arg.description) || '')).join(' ')
+          if (text.includes('[probe-fps]')) console.error(text)
+        }
+        return
+      }
       const slot = cdp.pending.get(message.id)
       if (!slot) return
       cdp.pending.delete(message.id)
@@ -472,6 +478,7 @@ async function main() {
       url: URL_TARGET,
       viewport: { width: WIDTH, height: HEIGHT, dpr: DPR },
       frames: measured.frames,
+      pinSampleErrors: measured.pinSampleErrors || 0,
       avg: avg,
       p95: p95,
       fps: Number((measured.frames / (measured.durationMs / 1000)).toFixed(1)),
