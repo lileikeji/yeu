@@ -1,67 +1,196 @@
 /**
- * WebGPU 玻璃引擎骨架（T-043 W1 R1）。
+ * WebGPU 玻璃引擎（T-043 W1 R1/R2）。
  *
- * R1 只打通「共享 device → 全屏 quad → 采样源纹理 → 画到 canvas」这条链路：
- * 源纹理暂时是 1×1 占位色，strength / radius / level 已经进 uniform；
- * 底图回读与浮层折射几何留到 R2。
+ * R1 打通「共享 device → 全屏 quad → 采样源纹理 → 画到 canvas」；
+ * R2 把源上传收窄到玻璃目标并集的 bbox（0.5×、33ms 节流），
+ * 片元里先把 bbox UV 还原成全屏 UV，再算折射位移与圆角。
  */
 import type { GlassParams, GlassSurface } from './surface'
 import { GLASS_DOCK_PARAMS } from './css'
 import { getSharedDevice } from '../device'
+import {
+  GLASS_REFRACT_STRENGTH,
+  GLASS_UPLOAD_INTERVAL_MS,
+  MAX_GLASS_QUADS,
+  GlassSourceCapture,
+  collectGlassQuads,
+  computeGlassBBox,
+  glassBBoxPad,
+  type GlassBBox,
+  type GlassCapture,
+  type GlassQuad,
+  type GlassSceneSource
+} from './map-refraction'
 
 // TS 6 DOM lib 不导出 GPUBufferUsage / GPUTextureUsage 常量对象，按 WebGPU 规范位值写。
 const BUFFER_USAGE_UNIFORM = 0x40 | 0x8 // UNIFORM | COPY_DST
-const TEXTURE_USAGE_SAMPLED = 0x4 | 0x2 // TEXTURE_BINDING | COPY_DST
-const UNIFORM_SIZE = 32
+const BUFFER_USAGE_STORAGE = 0x80 | 0x8 // STORAGE | COPY_DST
+// copyExternalImageToTexture 走内部 render pass，目标纹理必须同时带 RENDER_ATTACHMENT。
+const TEXTURE_USAGE_SAMPLED = 0x4 | 0x2 | 0x10 // TEXTURE_BINDING | COPY_DST | RENDER_ATTACHMENT
+const UNIFORM_SIZE = 64
+const TARGET_STRIDE = 12 * 4
+const TARGET_BUFFER_SIZE = TARGET_STRIDE * MAX_GLASS_QUADS
 
 const GLASS_WGSL = `
-struct GlassUniforms {
-  fillTop: f32,
-  fillBottom: f32,
-  rim: f32,
-  grain: f32,
-  strength: f32,
-  radius: f32,
-  level: f32,
-  pad: f32,
-}
+struct Globals {
+  full: vec4f,
+  bbox: vec4f,
+  env: vec4f,
+  tex: vec4f,
+};
+
+struct TargetData {
+  rect: vec4f,
+  shape: vec4f,
+  edges: vec4f,
+};
 
 @group(0) @binding(0) var sourceTexture: texture_2d<f32>;
 @group(0) @binding(1) var sourceSampler: sampler;
-@group(0) @binding(2) var<uniform> glass: GlassUniforms;
+@group(0) @binding(2) var<uniform> globals: Globals;
+@group(0) @binding(3) var<storage, read> targets: array<TargetData>;
 
 struct VertexOut {
   @builtin(position) position: vec4f,
-  @location(0) uv: vec2f,
-}
+  @location(0) rect: vec4f,
+  @location(1) shape: vec4f,
+  @location(2) edges: vec4f,
+};
 
 @vertex
-fn vs_main(@builtin(vertex_index) vertexIndex: u32) -> VertexOut {
-  // triangle-strip：(-1,-1) (1,-1) (-1,1) (1,1)，一次 draw(4) 铺满屏幕。
+fn vs_main(@builtin(vertex_index) vertexIndex: u32, @builtin(instance_index) instanceIndex: u32) -> VertexOut {
   var corners = array<vec2f, 4>(
-    vec2f(-1.0, -1.0),
-    vec2f(1.0, -1.0),
-    vec2f(-1.0, 1.0),
+    vec2f(0.0, 0.0),
+    vec2f(1.0, 0.0),
+    vec2f(0.0, 1.0),
     vec2f(1.0, 1.0)
   );
+  let item = targets[instanceIndex];
   let corner = corners[vertexIndex];
+  let pad = vec2f(2.0) / globals.full.xy;
+  let lo = item.rect.xy - pad;
+  let hi = item.rect.xy + item.rect.zw + pad;
+  let pos = mix(lo, hi, corner);
   var out: VertexOut;
-  out.position = vec4f(corner, 0.0, 1.0);
-  out.uv = vec2f((corner.x + 1.0) * 0.5, (1.0 - corner.y) * 0.5);
+  out.position = vec4f(pos * 2.0 - 1.0, 0.0, 1.0);
+  out.rect = item.rect;
+  out.shape = item.shape;
+  out.edges = item.edges;
   return out;
+}
+
+fn sdRoundRect(p: vec2f, b: vec2f, r: f32) -> f32 {
+  let q = abs(p) - b + vec2f(r);
+  return min(max(q.x, q.y), 0.0) + length(max(q, vec2f(0.0))) - r;
+}
+
+fn luma(c: vec3f) -> f32 {
+  return dot(c, vec3f(0.2126, 0.7152, 0.0722));
+}
+
+fn sampleSrc(uvFull: vec2f) -> vec3f {
+  // 与 uvFull = uvBbox * bbox.zw + bbox.xy 互为逆变换：顶点铺满全屏，片元只从 bbox 局部纹理反解。
+  let t = (uvFull - globals.bbox.xy) / max(globals.bbox.zw, vec2f(0.00001));
+  let halfTexel = vec2f(0.5) / max(globals.tex.xy, vec2f(1.0));
+  let uvTex = clamp(vec2f(t.x, 1.0 - t.y), halfTexel, vec2f(1.0) - halfTexel);
+  return textureSample(sourceTexture, sourceSampler, uvTex).rgb;
+}
+
+fn blur9(uv: vec2f, stepPx: f32) -> vec3f {
+  let e = stepPx / globals.full.xy;
+  var c = vec3f(0.0);
+  var wsum = 0.0;
+  for (var iy: i32 = -2; iy <= 2; iy = iy + 1) {
+    for (var ix: i32 = -2; ix <= 2; ix = ix + 1) {
+      let d2 = f32(ix * ix + iy * iy);
+      let w = exp(-d2 * 0.45);
+      c = c + sampleSrc(uv + vec2f(f32(ix), f32(iy)) * e) * w;
+      wsum = wsum + w;
+    }
+  }
+  return c / wsum;
 }
 
 @fragment
 fn fs_main(in: VertexOut) -> @location(0) vec4f {
-  let uv = clamp(in.uv, vec2f(0.0), vec2f(1.0));
-  let source = textureSample(sourceTexture, sourceSampler, uv);
-  // R1 的折射骨架：按离边缘的距离做一条内侧色带，强度 / 边宽 / 档位都从 uniform 来。
-  let edge = min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y));
-  let band = 1.0 - smoothstep(0.0, max(glass.radius, 0.001), edge);
-  let tint = mix(vec3f(0.96, 0.98, 1.0), vec3f(0.88, 0.93, 0.99), clamp(glass.level, 0.0, 1.0));
-  let rgb = mix(source.rgb, tint, band * clamp(glass.strength, 0.0, 1.0));
-  let alpha = clamp(glass.fillTop / 100.0, 0.0, 1.0);
-  return vec4f(rgb * alpha, alpha);
+  let fullPx = globals.full.xy;
+  let uv = vec2f(in.position.x / fullPx.x, 1.0 - in.position.y / fullPx.y);
+  let center = in.rect.xy + in.rect.zw * 0.5;
+  let halfSize = in.rect.zw * 0.5;
+  let px = (uv - center) * fullPx;
+  let bpx = max(halfSize * fullPx, vec2f(0.001));
+
+  let radiusRatio = clamp(in.shape.x, 0.0, 0.5);
+  let radiusPx = select(
+    min(bpx.x, bpx.y) * radiusRatio * 2.0,
+    max(in.edges.x, 0.0) * globals.full.z,
+    in.edges.x > 0.5
+  );
+  let rpx = min(radiusPx, min(bpx.x, bpx.y));
+  let d = sdRoundRect(px, bpx, rpx);
+  let inside = 1.0 - smoothstep(-0.9, 0.9, d);
+
+  var bandPx = min(bpx.x, bpx.y) * 0.55;
+  if (in.edges.y > 0.5) {
+    bandPx = in.edges.y * globals.full.z;
+  }
+  let bandWidth = max(bandPx, 0.001);
+  var band = clamp(1.0 - smoothstep(0.0, bandWidth, -d), 0.0, 1.0);
+  if (in.edges.z > 0.5) {
+    let topGap = bpx.y - px.y;
+    band = clamp(1.0 - smoothstep(0.0, bandWidth, topGap), 0.0, 1.0);
+  }
+
+  let dir = normalize(px / max(bpx, vec2f(0.001)) + vec2f(0.000001));
+  let k = band * band;
+  let frost = clamp(in.shape.z, 0.0, 1.0);
+  let strength = globals.env.z * in.shape.y;
+  let off = -dir * k * strength / fullPx;
+  let lens = mix(1.0, 0.85, 1.0 - band);
+  let uvLens = center + (uv - center) * lens;
+
+  var sharp = vec3f(0.0);
+  sharp.x = sampleSrc(uvLens + off * 1.020).x;
+  sharp.y = sampleSrc(uvLens + off * 1.000).y;
+  sharp.z = sampleSrc(uvLens + off * 0.982).z;
+
+  let blurStep = mix(0.6, 6.0, frost * frost) * globals.full.z;
+  let blurred = blur9(uvLens, blurStep);
+  var col = mix(blurred, sharp, 0.5 * smoothstep(0.0, 0.55, band) * (1.0 - frost));
+
+  let dark = globals.env.x;
+  let frostTint = mix(vec3f(0.97, 0.98, 1.0), vec3f(0.086, 0.094, 0.110), dark);
+  col = mix(col, frostTint, frost * mix(0.58, 0.78, dark) * (1.0 - band * 0.25));
+  let hiGain = mix(1.0, 0.28, dark);
+  col = mix(vec3f(luma(col)), col, mix(0.85, 0.40, dark));
+
+  var topLit = smoothstep(bpx.y * 0.45, bpx.y, px.y);
+  topLit = topLit * (1.0 - smoothstep(0.0, 3.0 * globals.full.z, -d));
+  col = col + vec3f(1.0) * topLit * 0.18 * hiGain * clamp(in.shape.w, 0.0, 1.0);
+
+  let rim = (1.0 - smoothstep(0.0, 2.0 * globals.full.z, -d)) * clamp(in.shape.w, 0.0, 2.0);
+  let rimMasked = rim * inside;
+  col = col + vec3f(1.0) * rimMasked * 0.35 * hiGain;
+
+  let gloss = smoothstep(12.0 * globals.full.z, 16.0 * globals.full.z, -d)
+    * (1.0 - smoothstep(34.0 * globals.full.z, 40.0 * globals.full.z, -d));
+  let glossMasked = gloss * smoothstep(bpx.y * 0.2, bpx.y, px.y);
+  col = col + vec3f(0.85, 0.93, 1.0) * glossMasked * 0.10 * hiGain * (1.0 - frost);
+
+  let bottom = 1.0 - smoothstep(-0.95, -0.35, px.y / max(bpx.y, 0.001));
+  let thick = bottom * (1.0 - smoothstep(0.0, 10.0 * globals.full.z, -d));
+  col = col * (1.0 - thick * 0.16 * (1.0 - frost));
+
+  var alpha = inside * mix(0.32, 1.0, frost);
+  alpha = alpha + rimMasked * 0.25 * hiGain
+    + topLit * clamp(in.shape.w, 0.0, 1.0) * 0.12 * hiGain
+    + glossMasked * 0.06 * hiGain * (1.0 - frost);
+  alpha = clamp(alpha, 0.0, 1.0);
+  // textureSample 必须处在统一控制流里，discard 放到所有采样之后。
+  if (inside <= 0.002) {
+    discard;
+  }
+  return vec4f(clamp(col, vec3f(0.0), vec3f(1.0)) * alpha, alpha);
 }
 `
 
@@ -71,15 +200,27 @@ export class WebGpuGlassSurface implements GlassSurface {
   private context: GPUCanvasContext | null = null
   private pipeline: GPURenderPipeline | null = null
   private uniformBuffer: GPUBuffer | null = null
+  private targetBuffer: GPUBuffer | null = null
   private bindGroup: GPUBindGroup | null = null
   private sourceTexture: GPUTexture | null = null
   private sampler: GPUSampler | null = null
+  private capture: GlassSourceCapture | null = null
+  private scene: GlassSceneSource | null = null
+  private format: GPUTextureFormat = 'bgra8unorm'
   private params: GlassParams = { ...GLASS_DOCK_PARAMS }
   private frozen = false
   private destroyed = false
   private frame = 0
+  private cssWidth = 1
+  private cssHeight = 1
+  private textureUploaded = false
+  private lastUploadAt = 0
+  private uploadedBBox: GlassBBox | null = null
   /** setup 结果：false 表示 device/context/管线任一环节失败，调用方应回落旧路径。 */
   ready: Promise<boolean> = Promise.resolve(false)
+  /** device 丢失时通知页面回落；调用后 surface 已自行 destroy。 */
+  onLost: (() => void) | null = null
+  private errorHandler: ((event: GPUUncapturedErrorEvent) => void) | null = null
 
   mount(canvas: HTMLCanvasElement): void {
     if (this.destroyed || this.canvas) return
@@ -92,27 +233,35 @@ export class WebGpuGlassSurface implements GlassSurface {
       })
   }
 
+  /** 地图页在挂载前注入底图与目标提供者；每帧读取，元素可以随页面状态变化。 */
+  setScene(scene: GlassSceneSource): void {
+    this.scene = scene
+    this.schedule()
+  }
+
   setParams(params: Partial<GlassParams>): void {
     this.params = { ...this.params, ...params }
-    this.writeUniforms()
-    this.requestFrame()
+    this.writeGlobals()
+    this.schedule()
   }
 
   setFrozen(paused: boolean): void {
     this.frozen = paused
-    if (!paused) this.requestFrame()
+    if (!paused) this.schedule()
   }
 
   resize(width: number, height: number, dpr: number): void {
     const canvas = this.canvas
     if (!canvas) return
-    // 移动端 dpr 3 时整屏纹理已经够大，骨架阶段封顶 2，避免无谓的像素开销。
+    // 移动端 dpr 3 时整屏纹理已经够大，封顶 2，避免无谓的像素开销。
     const scale = Math.min(2, Math.max(1, dpr))
-    const pixelWidth = Math.max(1, Math.round(width * scale))
-    const pixelHeight = Math.max(1, Math.round(height * scale))
+    this.cssWidth = Math.max(1, width)
+    this.cssHeight = Math.max(1, height)
+    const pixelWidth = Math.max(1, Math.round(this.cssWidth * scale))
+    const pixelHeight = Math.max(1, Math.round(this.cssHeight * scale))
     if (canvas.width !== pixelWidth) canvas.width = pixelWidth
     if (canvas.height !== pixelHeight) canvas.height = pixelHeight
-    this.requestFrame()
+    this.schedule()
   }
 
   destroy(): void {
@@ -128,25 +277,52 @@ export class WebGpuGlassSurface implements GlassSurface {
     this.sampler = null
     this.uniformBuffer?.destroy()
     this.uniformBuffer = null
+    this.targetBuffer?.destroy()
+    this.targetBuffer = null
     this.bindGroup = null
     this.pipeline = null
+    // device 是共享实例：只解绑自己的 handler，不能清掉其他模块挂的。
+    if (this.device && this.errorHandler && this.device.onuncapturederror === this.errorHandler) {
+      this.device.onuncapturederror = null
+    }
+    this.errorHandler = null
     this.device = null
+    this.onLost = null
     this.canvas = null
+    this.scene = null
+    this.capture = null
   }
 
   private async setup(canvas: HTMLCanvasElement): Promise<boolean> {
     const device = await getSharedDevice()
     if (!device || this.destroyed || this.canvas !== canvas) return false
     this.device = device
+    if (import.meta.dev) {
+      this.errorHandler = (event) => {
+        console.warn('[glass] WebGPU error:', event.error?.message ?? event)
+      }
+      device.onuncapturederror = this.errorHandler
+    }
+    void device.lost
+      .then(() => {
+        if (this.destroyed || this.device !== device) return
+        const notify = this.onLost
+        this.destroy()
+        notify?.()
+      })
+      .catch(() => {})
     const context = canvas.getContext('webgpu') as GPUCanvasContext | null
     if (!context) return false
     this.context = context
-    context.configure({ device, format: 'bgra8unorm', alphaMode: 'premultiplied' })
+    const gpu = navigator.gpu as unknown as { getPreferredCanvasFormat?: () => GPUTextureFormat }
+    this.format = gpu.getPreferredCanvasFormat?.() ?? 'bgra8unorm'
+    context.configure({ device, format: this.format, alphaMode: 'premultiplied' })
     this.createPlaceholderTexture(device)
     this.createUniformBuffer(device)
+    this.createTargetBuffer(device)
     this.createPipeline(device)
     this.ensureBindGroup(device)
-    this.writeUniforms()
+    this.capture = new GlassSourceCapture()
     this.resize(canvas.clientWidth || 1, canvas.clientHeight || 1, window.devicePixelRatio || 1)
     return true
   }
@@ -158,7 +334,6 @@ export class WebGpuGlassSurface implements GlassSurface {
       format: 'rgba8unorm',
       usage: TEXTURE_USAGE_SAMPLED
     })
-    // R1 的源纹理就是这一颗浅灰蓝占位像素；R2 换成整张底图。
     device.queue.writeTexture(
       { texture },
       new Uint8Array([196, 208, 220, 255]),
@@ -166,12 +341,22 @@ export class WebGpuGlassSurface implements GlassSurface {
       { width: 1, height: 1 }
     )
     this.sourceTexture = texture
-    this.sampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear' })
+    this.sampler = device.createSampler({
+      addressModeU: 'clamp-to-edge',
+      addressModeV: 'clamp-to-edge',
+      magFilter: 'linear',
+      minFilter: 'linear'
+    })
   }
 
   private createUniformBuffer(device: GPUDevice): void {
     if (this.uniformBuffer) return
     this.uniformBuffer = device.createBuffer({ size: UNIFORM_SIZE, usage: BUFFER_USAGE_UNIFORM })
+  }
+
+  private createTargetBuffer(device: GPUDevice): void {
+    if (this.targetBuffer) return
+    this.targetBuffer = device.createBuffer({ size: TARGET_BUFFER_SIZE, usage: BUFFER_USAGE_STORAGE })
   }
 
   private createPipeline(device: GPUDevice): void {
@@ -183,59 +368,180 @@ export class WebGpuGlassSurface implements GlassSurface {
       fragment: {
         module,
         entryPoint: 'fs_main',
-        targets: [{ format: 'bgra8unorm' }]
+        targets: [{ format: this.format }]
       },
       primitive: { topology: 'triangle-strip' }
     })
   }
 
   private ensureBindGroup(device: GPUDevice): void {
-    if (this.bindGroup || !this.pipeline || !this.sourceTexture || !this.sampler || !this.uniformBuffer) return
+    if (this.bindGroup) return
+    if (!this.pipeline || !this.sourceTexture || !this.sampler || !this.uniformBuffer || !this.targetBuffer) return
     this.bindGroup = device.createBindGroup({
       layout: this.pipeline.getBindGroupLayout(0),
       entries: [
         { binding: 0, resource: this.sourceTexture.createView() },
         { binding: 1, resource: this.sampler },
-        { binding: 2, resource: { buffer: this.uniformBuffer } }
+        { binding: 2, resource: { buffer: this.uniformBuffer } },
+        { binding: 3, resource: { buffer: this.targetBuffer } }
       ]
     })
   }
 
-  private writeUniforms(): void {
+  private writeGlobals(): void {
     const device = this.device
     const buffer = this.uniformBuffer
-    if (!device || !buffer) return
-    const params = this.params
-    const data = new Float32Array([
-      params.fillTop,
-      params.fillBottom,
-      params.rim,
-      params.grain,
-      params.refractStrength,
-      params.refractWidth,
-      // R1 只有 webgpu 一档走到这里；css/flat 由各自的实现负责，不走这个 uniform。
-      1,
-      0
-    ])
+    const canvas = this.canvas
+    const bbox = this.uploadedBBox
+    if (!device || !buffer || !canvas || !bbox) return
+    const dpr = Math.max(1, canvas.width / this.cssWidth)
+    const data = new Float32Array(16)
+    data[0] = canvas.width
+    data[1] = canvas.height
+    data[2] = dpr
+    data[3] = 0
+    // bbox 用左下原点的归一化坐标，和顶点/UV 的坐标系一致。
+    data[4] = bbox.left / this.cssWidth
+    data[5] = 1 - (bbox.top + bbox.height) / this.cssHeight
+    data[6] = bbox.width / this.cssWidth
+    data[7] = bbox.height / this.cssHeight
+    data[8] = typeof document !== 'undefined' && document.documentElement.classList.contains('dark') ? 1 : 0
+    data[9] = 0
+    data[10] = GLASS_REFRACT_STRENGTH * dpr
+    data[11] = 0
+    data[12] = this.sourceTexture?.width ?? 1
+    data[13] = this.sourceTexture?.height ?? 1
+    data[14] = 0
+    data[15] = 0
     device.queue.writeBuffer(buffer, 0, data)
   }
 
-  private requestFrame(): void {
+  private writeTargets(quads: readonly GlassQuad[]): void {
+    const device = this.device
+    const buffer = this.targetBuffer
+    if (!device || !buffer) return
+    const data = new Float32Array(MAX_GLASS_QUADS * 12)
+    for (let i = 0; i < quads.length && i < MAX_GLASS_QUADS; i += 1) {
+      const quad = quads[i]
+      if (!quad) continue
+      const base = i * 12
+      data[base] = quad.x
+      data[base + 1] = quad.y
+      data[base + 2] = quad.w
+      data[base + 3] = quad.h
+      data[base + 4] = quad.radius
+      data[base + 5] = quad.strengthMul
+      data[base + 6] = quad.frost
+      data[base + 7] = quad.rim
+      data[base + 8] = quad.radiusPx
+      data[base + 9] = quad.band
+      data[base + 10] = quad.bandEdges === 'top' ? 1 : 0
+      data[base + 11] = 0
+    }
+    device.queue.writeBuffer(buffer, 0, data)
+  }
+
+  private schedule(): void {
     if (this.destroyed || this.frozen || this.frame !== 0) return
     this.frame = requestAnimationFrame(() => {
       this.frame = 0
       this.render()
+      if (this.scene && this.canvas && !this.frozen && !this.destroyed) this.schedule()
     })
+  }
+
+  private upload(capture: GlassCapture): boolean {
+    const device = this.device
+    if (!device) return false
+    let texture = this.sourceTexture
+    if (!texture || texture.width !== capture.width || texture.height !== capture.height) {
+      texture?.destroy()
+      texture = device.createTexture({
+        size: [capture.width, capture.height, 1],
+        format: 'rgba8unorm',
+        usage: TEXTURE_USAGE_SAMPLED
+      })
+      this.sourceTexture = texture
+      this.bindGroup = null
+    }
+    try {
+      device.queue.copyExternalImageToTexture(
+        { source: capture.canvas },
+        { texture },
+        [capture.width, capture.height]
+      )
+    } catch {
+      return false
+    }
+    this.textureUploaded = true
+    this.lastUploadAt = performance.now()
+    return true
+  }
+
+  private clear(): void {
+    const device = this.device
+    const context = this.context
+    if (!device || !context) return
+    const encoder = device.createCommandEncoder()
+    const pass = encoder.beginRenderPass({
+      colorAttachments: [{
+        view: context.getCurrentTexture().createView(),
+        clearValue: { r: 0, g: 0, b: 0, a: 0 },
+        loadOp: 'clear',
+        storeOp: 'store'
+      }]
+    })
+    pass.end()
+    device.queue.submit([encoder.finish()])
   }
 
   private render(): void {
     const device = this.device
     const context = this.context
     const pipeline = this.pipeline
-    if (!device || !context || !pipeline) return
+    const canvas = this.canvas
+    if (!device || !context || !pipeline || !canvas) return
+    const scene = this.scene
+    if (!scene) {
+      this.clear()
+      return
+    }
+    const bounds = canvas.getBoundingClientRect()
+    const viewport = {
+      left: bounds.left,
+      top: bounds.top,
+      width: this.cssWidth,
+      height: this.cssHeight
+    }
+    const quads = collectGlassQuads(scene.targets(), viewport)
+    if (!quads.length) {
+      this.clear()
+      return
+    }
+    const bbox = computeGlassBBox(quads, viewport, glassBBoxPad(this.params.blur))
+    if (!bbox) {
+      this.clear()
+      return
+    }
+    const now = performance.now()
+    const due = !this.textureUploaded || (!this.frozen && now - this.lastUploadAt >= GLASS_UPLOAD_INTERVAL_MS)
+    if (due) {
+      const source = scene.source()
+      const capture = source ? this.capture?.capture(source, bbox, viewport) : null
+      if (capture && this.upload(capture)) this.uploadedBBox = bbox
+    }
+    if (!this.textureUploaded || !this.uploadedBBox) {
+      this.clear()
+      return
+    }
     this.ensureBindGroup(device)
     const bindGroup = this.bindGroup
-    if (!bindGroup) return
+    if (!bindGroup) {
+      this.clear()
+      return
+    }
+    this.writeGlobals()
+    this.writeTargets(quads)
     const encoder = device.createCommandEncoder()
     const pass = encoder.beginRenderPass({
       colorAttachments: [{
@@ -247,7 +553,7 @@ export class WebGpuGlassSurface implements GlassSurface {
     })
     pass.setPipeline(pipeline)
     pass.setBindGroup(0, bindGroup)
-    pass.draw(4)
+    pass.draw(4, quads.length)
     pass.end()
     device.queue.submit([encoder.finish()])
   }

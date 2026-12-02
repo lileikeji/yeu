@@ -15,7 +15,7 @@ import { safeExternalHref } from '~/utils/safe-external-href'
 import { markPanelOriginFromPoint, readTriggerPoint } from '~/utils/panel-origin'
 import { parsePublicPhoneContacts } from '~/utils/public-phone-contact'
 import type { GlassTarget } from '~/composables/useMapGlassRefraction'
-import type { GlassSurface } from '~/gpu/glass/surface'
+import type { WebGpuGlassSurface } from '~/gpu/glass/webgpu'
 import { campusMapReferencePlaces } from '~~/data/seeds/preview-places'
 import { amapImportedPlaces } from '~~/data/seeds/amap-imported-places'
 import { amapImportedAreas } from '~~/data/seeds/amap-imported-areas'
@@ -389,9 +389,11 @@ const glassEnabled = ref(true)
 const glassStrengthScale = ref(1)
 let glassLowFpsSamples = 0
 /** dev ?glass=new 时接管 glassLayerElement 的 WebGPU 引擎；生产恒为 null。 */
-let webGpuGlass: GlassSurface | null = null
+let webGpuGlass: WebGpuGlassSurface | null = null
 let webGpuGlassCanvas: HTMLCanvasElement | null = null
 let webGpuGlassMounting = false
+/** WebGPU 管线真的建起来后才去掉 DOM 上的 backdrop-filter。 */
+const webGpuGlassReady = ref(false)
 
 /**
  * 4 个玻璃目标。参数按 T-018 spec 起步值，用 390×844 截图校对后定稿（见回执）。
@@ -439,7 +441,7 @@ const {
 })
 
 /** 真折射跑起来了才去掉 DOM 上的 blur；否则一律走兜底。 */
-const mapGlassActive = computed(() => glassEnabled.value && mapGlassReady.value && glassStrengthScale.value > 0)
+const mapGlassActive = computed(() => glassEnabled.value && glassStrengthScale.value > 0 && (webGpuGlassReady.value || mapGlassReady.value))
 
 /**
  * 展开/收起这 320ms 里玻璃层一直在画：面板在动，底图没动，所以只冻结底图纹理上传，
@@ -516,9 +518,27 @@ function attachLegacyGlass(layer: HTMLElement): void {
   }
 }
 
+/** WebGPU 初始化没有超时保护时，requestAdapter 挂住会让旧路径一直停着。 */
+function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
+  return new Promise<T>((resolve) => {
+    const timer = setTimeout(() => resolve(fallback), ms)
+    void promise.then(
+      (value) => {
+        clearTimeout(timer)
+        resolve(value)
+      },
+      () => {
+        clearTimeout(timer)
+        resolve(fallback)
+      }
+    )
+  })
+}
+
 function destroyWebGpuGlass(): void {
   webGpuGlass?.destroy()
   webGpuGlass = null
+  webGpuGlassReady.value = false
   webGpuGlassCanvas?.remove()
   webGpuGlassCanvas = null
 }
@@ -534,7 +554,6 @@ async function mountWebGpuGlass(layer: HTMLElement): Promise<void> {
   }
   if (webGpuGlassMounting) return
   webGpuGlassMounting = true
-  stopMapGlass()
   try {
     // 新引擎只在 dev 打开：动态 import，生产 chunk 不背这段代码。
     const [{ WebGpuGlassSurface }, { resolveGlassLevel }] = await Promise.all([
@@ -548,6 +567,8 @@ async function mountWebGpuGlass(layer: HTMLElement): Promise<void> {
       attachLegacyGlass(layer)
       return
     }
+    // 确认走 WebGPU 后才停旧路径：提前停会在中途 return 时留下两条路都不画。
+    stopMapGlass()
     const canvas = document.createElement('canvas')
     canvas.setAttribute('aria-hidden', 'true')
     canvas.style.position = 'absolute'
@@ -561,10 +582,30 @@ async function mountWebGpuGlass(layer: HTMLElement): Promise<void> {
     if (previousCanvas) previousCanvas.style.display = 'none'
     layer.append(canvas)
     const surface = new WebGpuGlassSurface()
+    // device 丢失时 surface 已 self-destroy；这里负责把页面切回旧路径或重新 attach。
+    surface.onLost = () => {
+      if (webGpuGlass !== surface) return
+      destroyWebGpuGlass()
+      if (!isWebGpuGlassRequested() || glassLayerElement.value !== layer) return
+      if (previousCanvas && previousCanvas.isConnected) {
+        previousCanvas.style.display = ''
+        startMapGlass()
+      } else {
+        attachLegacyGlass(layer)
+      }
+    }
+    // 每帧现取：底图 canvas 可能被 provider 重建，目标元素也会随面板状态变化。
+    surface.setScene({
+      source: () => {
+        const mapCanvas = mapElement.value?.querySelector('canvas')
+        return mapCanvas instanceof HTMLCanvasElement ? mapCanvas : null
+      },
+      targets: resolveGlassTargets
+    })
     webGpuGlass = surface
     webGpuGlassCanvas = canvas
     surface.mount(canvas)
-    const ready = await surface.ready
+    const ready = await withTimeout(surface.ready, 3000, false)
     if (!ready) {
       // 管线失败：撤掉空画布；旧 canvas 若还在就恢复显示并续画，否则重新 attach。
       destroyWebGpuGlass()
@@ -579,6 +620,7 @@ async function mountWebGpuGlass(layer: HTMLElement): Promise<void> {
       return
     }
     if (webGpuGlass === surface) {
+      webGpuGlassReady.value = true
       surface.resize(layer.clientWidth || 1, layer.clientHeight || 1, window.devicePixelRatio || 1)
     }
   } finally {
