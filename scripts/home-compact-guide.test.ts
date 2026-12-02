@@ -29,7 +29,9 @@ test('homepage switches between full and compact modes without a separate route 
 
 test('mobile header keeps the centered mode switch clear of action buttons', () => {
   assert.match(layoutSource, /min-w-10[^"]*sm:min-w-12/)
-  assert.match(layoutSource, /hidden(?:\s+dark:[^"\s]+)*\s+truncate(?:\s+dark:[^"\s]+)*\s+text-base(?:\s+dark:[^"\s]+)*\s+font-bold(?:\s+dark:[^"\s]+)*\s+text-zinc-950(?:\s+dark:[^"\s]+)*\s+sm:inline(?:\s+dark:[^"\s]+)*/)
+  // 手机顶栏品牌常显（13px 截断），sm 起放大到 text-base；副标在手机上收起，把宽度让给右侧动作区。
+  assert.match(layoutSource, /truncate text-\[13px\] font-bold[^"]*sm:text-base/)
+  assert.match(layoutSource, /hidden shrink-0 whitespace-nowrap text-\[11px\][^"]*sm:inline/)
   assert.match(layoutSource, /class="[^"]*justify-center[^"]*hidden[^"]*min-h-10[^"]*min-w-10[^"]*sm:inline-flex/)
 })
 

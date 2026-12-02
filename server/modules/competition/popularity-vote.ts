@@ -510,5 +510,19 @@ export async function handlePopularityWithdraw(
     pageTicketIdentity,
     state.revision
   )
-  return { ...state, deviceToken: deviceTokenToReturn, pageTicket: nextTicket }
+  const captchaRequired = isHybridMode
+    && !voterOpenidHash
+    && settings.captchaEnabled
+    && process.env.NUXT_POPULARITY_CAPTCHA !== 'off'
+    && evaluatePopularityCaptchaNeed(client, eventRow.id, {
+      deviceHash: voterHash,
+      ipHash: popularityIpHash(security.secret, ip),
+      now
+    }).required
+  return {
+    ...state,
+    deviceToken: deviceTokenToReturn,
+    pageTicket: nextTicket,
+    ...(captchaRequired ? { captchaRequired } : {})
+  }
 }

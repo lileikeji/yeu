@@ -19,7 +19,7 @@ export const DEFAULT_THEME_PALETTE: ThemePalette = 'paper'
 export const THEME_PALETTE_IDS: readonly ThemePalette[] = ['paper', 'mist', 'cream', 'berry']
 
 export const THEME_PALETTES: ReadonlyArray<{ id: ThemePalette, label: string, swatchClass: string }> = [
-  { id: 'paper', label: '白纸', swatchClass: 'text-[#171717]' },
+  { id: 'paper', label: '白纸', swatchClass: 'text-[#171717] dark:text-[#f5f5f5]' },
   { id: 'mist', label: '雾蓝', swatchClass: 'text-[#2c5bd9]' },
   { id: 'cream', label: '奶油', swatchClass: 'text-[#ab4f09]' },
   { id: 'berry', label: '莓红', swatchClass: 'text-[#d01b43]' }

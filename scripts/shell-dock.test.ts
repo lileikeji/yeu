@@ -74,7 +74,7 @@ test('R2 收窄与不透明底色：块左右各 10px 内衬、dock 底色不透
   assert.match(dock, /bottom: calc\(var\(--mobile-dock-inset, 0\.625rem\) \+ env\(safe-area-inset-bottom\)\);/)
   assert.match(dock, /right: var\(--mobile-dock-inline, 0\.625rem\);/)
   assert.match(dock, /left: var\(--mobile-dock-inline, 0\.625rem\);/)
-  // T-033 R4：dock 不再有 glass 分支，表面恒为 95% 白，不许再出现透明底色
+  // T-033 R4 的不透明表面结论仍适用于面板三态与 detached；2026-12-01 悬浮态改由 GlassShell 渲染液态玻璃。
   // T-033 R7（F-44）：dock 底色改成不透明的 --surface，不再透出背后的文字与地图
   assert.doesNotMatch(dock, /255 255 255/)
   assert.match(dock, /background: var\(--surface\);/)
@@ -199,7 +199,7 @@ test('水合门：dock 的 sheet 类挂载前恒为 collapsed，SSR 与客户端
   assert.match(dock, /onMounted\(\(\) => \{\s*dockHydrated\.value = true/)
 })
 
-test('F-31 dock 不再接 WebGL 折射：无画布节点、无玻璃类，95% 表面全交给 CSS（T-033 R4）', () => {
+test('F-31 dock 不再接 WebGL 折射：玻璃只走 GlassShell，旧 WebGL 管线不进 dock（T-033 R4 / T-042 块 6）', () => {
   assert.doesNotMatch(dock, /useMapGlassRefraction/)
   assert.doesNotMatch(dock, /shell-dock-glass/)
   assert.doesNotMatch(dock, /shell-dock--glass/)
@@ -209,6 +209,44 @@ test('F-31 dock 不再接 WebGL 折射：无画布节点、无玻璃类，95% �
   // 页面侧也不许再把折射状态写给 dock
   assert.doesNotMatch(mapPage, /shellDockGlass/)
   assert.doesNotMatch(mapPage, /'shell-dock-glass'/)
+})
+
+test('液态玻璃：dock 悬浮态挂 GlassShell，填充取 --glass-fill-top→bottom 区间（T-042 块 6）', () => {
+  assert.match(dock, /import GlassShell from '~\/components\/mobile\/GlassShell\.vue'/)
+  assert.match(dock, /const dockGlassOn = computed\(\(\) => !isMapDock\.value\)/)
+  assert.match(dock, /<GlassShell\s+v-if="dockGlassOn"\s+class="dock-glass-layer"\s*\/>/)
+  assert.match(dock, /\.shell-dock-root > \.dock-glass-layer\.glass-shell \{[^}]*height: 100%;/)
+  const top = Number.parseFloat(css.match(/--glass-fill-top:\s*([\d.]+)%/)?.[1] ?? '')
+  const bottom = Number.parseFloat(css.match(/--glass-fill-bottom:\s*([\d.]+)%/)?.[1] ?? '')
+  assert.equal(top, 74)
+  assert.equal(bottom, 54)
+  assert.ok(top > bottom, '强玻璃填充必须上深下浅')
+  assert.match(css, /--glass-fill-top: 34%;/)
+  assert.match(css, /--glass-fill-bottom: 22%;/)
+})
+
+test('液态玻璃：dock 根不写 backdrop-filter，模糊只在 GlassShell 的 CSS 兜底（T-042 块 6）', () => {
+  assert.doesNotMatch(dock, /backdrop-filter: blur\(18px\)/)
+  assert.doesNotMatch(dock, /backdrop-filter: blur\(var\(--glass-blur\)\)/)
+  const shell = read('app/components/mobile/GlassShell.vue')
+  const cssImpl = read('app/gpu/glass/css.ts')
+  assert.match(shell, /readPercent\(style, '--glass-blur', fallback\.blur\)/)
+  assert.match(cssImpl, /saturate\(\$\{saturation\}%\) brightness\(\$\{brightness\}\)/)
+})
+
+test('悬浮 dock 结构不动：mobileNavigation 仍是 5 项（首页/地图/办事/生活/我的），块 6 不碰 layouts', () => {
+  const at = layout.indexOf('const mobileNavigation')
+  const block = layout.slice(at, layout.indexOf('\n]', at) + 2)
+  const items = [...block.matchAll(/\{ key: '([^']+)', label: '([^']+)', to: '([^']+)'/g)]
+    .map(match => [match[1], match[2], match[3]])
+  assert.deepEqual(items, [
+    ['home', '首页', '/'],
+    ['map', '地图', '/map'],
+    ['procedures', '办事', '/procedures'],
+    ['life', '生活', '/guides'],
+    ['me', '我的', '/me']
+  ])
+  assert.doesNotMatch(dock, /mobileNavigation/)
 })
 
 test('F-40 面板从按钮原点放大：origin 取 --sheet-origin-x、首帧 scale(0.62) + opacity 0、340ms 放大（T-046 R2）', () => {

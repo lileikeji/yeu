@@ -15,6 +15,8 @@ import type {
   MapErrorHandler,
   MapBaseStyle,
   MapDisplayOptions,
+  MapCamera,
+  MapCameraTarget,
   MapProvider,
   MapUserLocation,
   PoiSelectHandler,
@@ -80,6 +82,27 @@ const TRANSIT_TERMINALS_LAYER_ID = 'yeu-transit-terminals'
 const TRANSIT_VEHICLES_SOURCE_ID = 'yeu-transit-vehicles'
 const TRANSIT_VEHICLES_LAYER_ID = 'yeu-transit-vehicle-dots'
 const TRANSIT_ROUTE_COLOR = '#1a6cf5'
+/** 探针读取 visibility 的业务图层清单（getLayerVisibility）。 */
+const OBSERVED_LAYER_IDS = [
+  CAMPUS_BOUNDARY_FILL_LAYER_ID,
+  CAMPUS_BOUNDARY_LINE_LAYER_ID,
+  CLUSTER_LAYER_ID,
+  CLUSTER_COUNT_LAYER_ID,
+  POI_LAYER_ID,
+  POI_LABEL_LAYER_ID,
+  SELECTED_POI_LABEL_LAYER_ID,
+  USER_LOCATION_ACCURACY_LAYER_ID,
+  USER_LOCATION_DOT_LAYER_ID,
+  BUS_ROUTE_LINES_LAYER_ID,
+  BUS_STOP_DOTS_LAYER_ID,
+  BUS_TERMINALS_LAYER_ID,
+  BUSES_LAYER_ID,
+  BUSES_ICON_LAYER_ID,
+  TRANSIT_ROUTE_LINES_LAYER_ID,
+  TRANSIT_TERMINALS_LAYER_ID,
+  TRANSIT_VEHICLES_LAYER_ID
+]
+
 const INTERACTIVE_LAYER_IDS = [
   BUS_STOP_DOTS_LAYER_ID,
   BUS_TERMINALS_LAYER_ID,
@@ -178,7 +201,7 @@ export class MapLibrePreviewProvider implements MapProvider {
   private poiSelectHandler: PoiSelectHandler | null = null
   private areaSelectHandler: AreaSelectHandler | null = null
   private featureSelectHandler: FeatureSelectHandler | null = null
-  private viewportChangeHandler: ViewportChangeHandler | null = null
+  private readonly viewportChangeHandlers = new Set<ViewportChangeHandler>()
   private mapErrorHandler: MapErrorHandler | null = null
   private labelOverlapAllowed = false
   private eventsAttached = false
@@ -238,6 +261,13 @@ export class MapLibrePreviewProvider implements MapProvider {
     })
 
     this.map = map
+    if (import.meta.dev) {
+      // 仅供 .tmp 里的量测脚本用 maplibre 自己的 project() 标定三点锚常量，生产构建不留这个全局。
+      ;(window as unknown as { __mapDevProject?: (lng: number, lat: number) => { x: number, y: number } | null }).__mapDevProject = (lng, lat) => {
+        const point = map.project([lng, lat])
+        return { x: point.x, y: point.y }
+      }
+    }
     map.on('error', this.handleMapError)
     this.errorEventAttached = true
     // 控件锚点：
@@ -390,14 +420,14 @@ export class MapLibrePreviewProvider implements MapProvider {
   }
 
   onViewportChange(handler: ViewportChangeHandler): () => void {
-    this.viewportChangeHandler = handler
+    this.viewportChangeHandlers.add(handler)
     return () => {
-      if (this.viewportChangeHandler === handler) this.viewportChangeHandler = null
+      this.viewportChangeHandlers.delete(handler)
     }
   }
 
   private readonly handleViewportChange = (): void => {
-    this.viewportChangeHandler?.()
+    for (const handler of this.viewportChangeHandlers) handler()
   }
 
   onAreaSelect(handler: AreaSelectHandler): () => void {
@@ -423,6 +453,51 @@ export class MapLibrePreviewProvider implements MapProvider {
   }
 
   setSelectedArea(_id: string | null): void {}
+
+  getCamera(): MapCamera {
+    return {
+      zoom: this.map?.getZoom() ?? DEFAULT_ZOOM,
+      bearing: this.map?.getBearing() ?? 0,
+      pitch: this.map?.getPitch() ?? 0
+    }
+  }
+
+  /** 图层 visibility，键 = 图层 id；图层尚未创建时报 false（未上屏）。 */
+  getLayerVisibility(): Record<string, boolean> {
+    const visibility: Record<string, boolean> = {}
+    const map = this.map
+    if (!map) return visibility
+    for (const id of OBSERVED_LAYER_IDS) {
+      if (!map.getLayer(id)) {
+        visibility[id] = false
+        continue
+      }
+      visibility[id] = map.getLayoutProperty(id, 'visibility') !== 'none'
+    }
+    return visibility
+  }
+
+  /** 业务图层总开关：overlay=webgpu 时把 provider 自画的 POI / 校车 / 公交图层设为 none，避免双画。 */
+  setBusinessLayersVisible(visible: boolean): void {
+    const map = this.map
+    if (!map) return
+    for (const id of OBSERVED_LAYER_IDS) {
+      if (!/(poi|bus|transit|cluster)/.test(id) || !map.getLayer(id)) continue
+      map.setLayoutProperty(id, 'visibility', visible ? 'visible' : 'none')
+    }
+  }
+
+  /** 调试参数落位用：直接跳相机，不播过场。 */
+  setCamera(target: MapCameraTarget): void {
+    const map = this.map
+    if (!map) return
+    map.jumpTo({
+      center: target.center ? [target.center.lng, target.center.lat] : undefined,
+      zoom: target.zoom,
+      bearing: target.bearing,
+      pitch: target.pitch
+    })
+  }
 
   getZoom(): number {
     return this.map?.getZoom() ?? SINGLE_POI_ZOOM
@@ -897,7 +972,14 @@ export class MapLibrePreviewProvider implements MapProvider {
 
   destroy(): void {
     ++this.lifecycleVersion
-    this.disposeMap()
+    try {
+      this.disposeMap()
+    } finally {
+      if (import.meta.dev && typeof window !== 'undefined') {
+        // map 已释放，留着全局会让量测脚本拿到指向死地图的 project()。
+        delete (window as unknown as { __mapDevProject?: unknown }).__mapDevProject
+      }
+    }
     this.pois = []
     this.selectedPoiId = null
     this.pointPickedHandler = null

@@ -1,21 +1,20 @@
 <script setup lang="ts">
-import type { FrontendFeatureKey } from '~~/shared/config/frontend-features'
 import { currentCohortLabel } from '~~/shared/config/cohort'
-import { homeHotlines } from '~~/data/hotlines'
 import { isActivityStartingToday } from '~/utils/activity-presentation'
-import {
-  buildHomeEssentialActions,
-  buildHomeImportantDates,
-  buildHomeSearchTarget,
-  homeMoreEntries,
-  homeTimelineStages,
-  homeTrustNotice,
-  type HomeGuideLike
-} from '~~/app/utils/home-presentation'
+import { signalRelativeTime } from '~/utils/signal-presentation'
+import { buildHomeSearchTarget } from '~~/app/utils/home-presentation'
+import GlassShell from '~/components/mobile/GlassShell.vue'
+
+const { isAuthenticated } = useUserSession()
 
 useSeoMeta({
   title: '首页',
   description: '本科与专升本新生的报到、校园地图、宿舍、校园网和校园生活入口。'
+})
+
+// 移动端首页自带 44px 顶栏，窄屏下隐藏布局顶栏（桌面仍沿用站点顶栏）。
+useHead({
+  bodyAttrs: { class: 'is-mobile-shell' }
 })
 
 const showIntro = ref(false)
@@ -39,28 +38,27 @@ function onIntroComplete() {
 }
 
 const placeQuery = ref('')
-const importantTimeOpen = ref(false)
-const featureRequest = usePublicFrontendFeatures()
-const homeEntryRequest = usePublicHomeEntries()
+const menuOpen = ref(false)
+const menuLinks = [
+  { label: '新生清单', to: '/checklist' },
+  { label: '校园地图', to: '/map' },
+  { label: '办事指南', to: '/procedures' },
+  { label: '生活指南', to: '/guides' },
+  { label: '校园热点', to: '/hot' },
+  { label: '站内搜索', to: '/search' },
+  { label: '我的', to: '/me' }
+]
+
 const guideListRequest = usePublicGuideList()
-const procedureListRequest = usePublicProcedureList()
-await Promise.all([featureRequest, homeEntryRequest, guideListRequest, procedureListRequest])
-
-const { data: publicFeatureResponse } = featureRequest
-const { data: publicHomeEntryResponse } = homeEntryRequest
-const { data: publicGuideListResponse } = guideListRequest
-const { data: publicProcedureListResponse } = procedureListRequest
-
 const signalListRequest = usePublicSignalList(5)
-const homeSignalEvents = computed(() => signalListRequest.data.value?.events ?? [])
 const activityListRequest = usePublicActivityList(3)
-const homeActivities = computed(() => activityListRequest.data.value?.items ?? [])
+await Promise.all([guideListRequest, signalListRequest, activityListRequest])
 
-function activityDay(iso: string): string {
-  const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return ''
-  return new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'numeric' }).format(date)
-}
+const homeSignalEvents = computed(() => signalListRequest.data.value?.events ?? [])
+const homeActivities = computed(() => activityListRequest.data.value?.items ?? [])
+const homeGuides = computed(() => (guideListRequest.data.value?.items ?? [])
+  .filter(item => item.kind === 'guide' && item.status === 'published')
+  .slice(0, 3))
 
 function activityTime(iso: string): string {
   const date = new Date(iso)
@@ -76,121 +74,6 @@ function activityMeta(item: (typeof homeActivities.value)[number]): string {
   return parts.join(' · ')
 }
 
-const importantDates = computed(() => buildHomeImportantDates(publicProcedureListResponse.value?.items))
-const importantDatesLine = computed(() => (
-  importantDates.value
-    .map(item => `${item.date}${item.title}`)
-    .join(' · ')
-))
-
-const disabledFeatureKeys = computed(() => new Set(publicFeatureResponse.value?.disabledKeys ?? []))
-const featureEnabled = (key: FrontendFeatureKey) => !disabledFeatureKeys.value.has(key)
-const featurePlacement = (key: FrontendFeatureKey, fallback: 'quick' | 'timeline' | 'services') => (
-  publicFeatureResponse.value?.placements?.[key] ?? fallback
-)
-const featureSortOrder = (key: FrontendFeatureKey) => publicFeatureResponse.value?.sortOrders?.[key] ?? 100
-const customHomeEntries = computed(() => publicHomeEntryResponse.value?.items ?? [])
-const dbGuides = computed<HomeGuideLike[]>(() => (
-  (publicGuideListResponse.value?.items ?? [])
-    .filter(item => item.kind === 'guide' && item.status === 'published')
-    .map(item => ({ slug: item.slug, summary: item.summary }))
-))
-const defaultEssentialActions = buildHomeEssentialActions(dbGuides.value)
-const defaultTimelineStages = homeTimelineStages
-const defaultMoreEntries = homeMoreEntries
-
-function asActionEntry(item: {
-  featureKey: FrontendFeatureKey
-  title: string
-  description: string
-  to: string
-  icon: string
-}, tone = 'bg-amber-50 dark:bg-amber-950 text-amber-700 dark:text-amber-300') {
-  return {
-    ...item,
-    featureKey: undefined,
-    meta: '首页入口',
-    tone
-  }
-}
-
-const essentialActions = computed(() => [
-  ...defaultEssentialActions
-    .filter(action => featureEnabled(action.featureKey) && featurePlacement(action.featureKey, 'quick') === 'quick')
-    .sort((left, right) => featureSortOrder(left.featureKey) - featureSortOrder(right.featureKey)),
-  ...defaultTimelineStages
-    .filter(stage => featureEnabled(stage.featureKey) && featurePlacement(stage.featureKey, 'timeline') === 'quick')
-    .map(stage => asActionEntry({
-      featureKey: stage.featureKey,
-      title: stage.title,
-      description: stage.items.join(' · '),
-      to: stage.to,
-      icon: 'i-lucide-list-todo'
-    })),
-  ...defaultMoreEntries
-    .filter(entry => featureEnabled(entry.featureKey) && featurePlacement(entry.featureKey, 'services') === 'quick')
-    .map(entry => asActionEntry(entry, entry.tone)),
-  ...customHomeEntries.value
-    .filter(entry => entry.placement === 'quick')
-    .map(entry => ({
-      ...entry,
-      featureKey: undefined,
-      meta: '首页入口',
-      tone: 'bg-amber-50 dark:bg-amber-950 text-amber-700 dark:text-amber-300'
-    }))
-].sort((left, right) => featureSortOrder(left.featureKey as FrontendFeatureKey) - featureSortOrder(right.featureKey as FrontendFeatureKey)))
-const timelineStages = computed(() => [
-  ...defaultTimelineStages
-    .filter(stage => featureEnabled(stage.featureKey) && featurePlacement(stage.featureKey, 'timeline') === 'timeline'),
-  ...defaultEssentialActions
-    .filter(action => featureEnabled(action.featureKey) && featurePlacement(action.featureKey, 'quick') === 'timeline')
-    .map(action => ({
-      featureKey: action.featureKey,
-      label: action.title,
-      title: action.title,
-      items: [action.description],
-      actionLabel: '打开入口',
-      to: action.to
-    })),
-  ...defaultMoreEntries
-    .filter(entry => featureEnabled(entry.featureKey) && featurePlacement(entry.featureKey, 'services') === 'timeline')
-    .map(entry => ({
-      featureKey: entry.featureKey,
-      label: entry.title,
-      title: entry.title,
-      items: [entry.description],
-      actionLabel: '打开入口',
-      to: entry.to
-    }))
-].sort((left, right) => featureSortOrder(left.featureKey) - featureSortOrder(right.featureKey)))
-const activeTimelineIndex = ref(0)
-const activeTimelineStage = computed(() => timelineStages.value[activeTimelineIndex.value] ?? timelineStages.value[0])
-const serviceNavEntries = computed(() => [
-  ...defaultMoreEntries
-    .filter(entry => featureEnabled(entry.featureKey) && featurePlacement(entry.featureKey, 'services') === 'services')
-    .sort((left, right) => featureSortOrder(left.featureKey) - featureSortOrder(right.featureKey)),
-  ...defaultEssentialActions
-    .filter(action => featureEnabled(action.featureKey) && featurePlacement(action.featureKey, 'quick') === 'services')
-    .map(action => ({ ...action, external: false })),
-  ...defaultTimelineStages
-    .filter(stage => featureEnabled(stage.featureKey) && featurePlacement(stage.featureKey, 'timeline') === 'services')
-    .map(stage => ({
-      featureKey: stage.featureKey,
-      title: stage.title,
-      description: stage.items.join(' · '),
-      to: stage.to,
-      icon: 'i-lucide-list-todo',
-      tone: 'bg-amber-50 dark:bg-amber-950 text-amber-700 dark:text-amber-300'
-    })),
-  ...customHomeEntries.value
-    .filter(entry => entry.placement === 'services' || entry.placement === 'more')
-    .map(entry => ({
-      ...entry,
-      featureKey: undefined,
-      tone: 'bg-amber-50 dark:bg-amber-950 text-amber-700 dark:text-amber-300'
-    }))
-])
-
 function searchSite() {
   const target = buildHomeSearchTarget(placeQuery.value)
   void navigateTo({
@@ -202,22 +85,71 @@ function searchSite() {
   })
 }
 
-function openImportantTime(): void {
-  importantTimeOpen.value = true
-}
-
-function closeImportantTime(): void {
-  importantTimeOpen.value = false
-}
-
 const {
+  overview: checklistOverview,
   homeSummary: checklistSummary,
   hydrated: checklistHydrated
 } = useFreshmanChecklist()
+
+const stageRows = computed(() => {
+  const order = ['before-arrival', 'arrival-day', 'first-week'] as const
+  const stages = order
+    .map(id => checklistOverview.value.stageProgress.find(progress => progress.stage.id === id))
+    .filter((progress): progress is NonNullable<typeof progress> => Boolean(progress))
+  const firstOpen = stages.findIndex(progress => progress.percent < 100)
+  return stages.map((progress, index) => ({
+    id: progress.stage.id,
+    title: progress.stage.title,
+    desc: progress.stage.description,
+    count: `${progress.completedCount}/${progress.totalCount}`,
+    state: progress.percent >= 100
+      ? 'is-done'
+      : index === firstOpen
+        ? 'is-now'
+        : 'is-todo'
+  }))
+})
+
+const leadTitle = computed(() => checklistOverview.value.nextItem?.title ?? '清单已全部完成')
+const leadMeta = computed(() => {
+  const next = checklistOverview.value.nextItem
+  if (!next) return '有新的报到安排时会出现在这里'
+  const stage = checklistOverview.value.stageProgress
+    .find(progress => progress.stage.id === next.stageId)
+  return `${stage?.stage.label ?? '新生清单'} · 还剩 ${checklistOverview.value.remainingCount} 项`
+})
+
+const stageDoneLabel = computed(() => {
+  const done = stageRows.value.filter(stage => stage.state === 'is-done').length
+  return `${done}/${stageRows.value.length} 完成`
+})
+
+const noticeLabel = computed(() => (
+  noticeRows.value.length ? `${noticeRows.value.length} 条` : '更多'
+))
+
+const noticeRows = computed(() => {
+  if (homeSignalEvents.value.length) {
+    return homeSignalEvents.value.map(event => ({
+      id: `signal-${event.id}`,
+      title: event.title,
+      meta: `${event.category} · ${event.sourceCount} 个来源`,
+      tail: signalRelativeTime(event.lastSeenAt),
+      to: `/hot/${event.slug}`
+    }))
+  }
+  return homeGuides.value.map(guide => ({
+    id: `guide-${guide.slug}`,
+    title: guide.title,
+    meta: guide.summary,
+    tail: '指南',
+    to: `/guides/${guide.slug}`
+  }))
+})
 </script>
 
 <template>
-  <div class="overflow-x-clip">
+  <div class="mhome">
     <HomeCompactWechatGuide v-if="activeHomeMode === 'compact'" />
 
     <ClientOnly>
@@ -230,547 +162,729 @@ const {
 
     <div
       v-show="activeHomeMode === 'full'"
-      class="animate-spring-up"
+      class="mhome__shell"
     >
-      <section class="border-b border-[var(--line)] bg-[color-mix(in_srgb,var(--surface)_70%,transparent)] dark:bg-zinc-900/70 backdrop-blur-md relative overflow-hidden">
-        <div class="border-b border-orange-200/80 bg-orange-50/80 dark:bg-orange-950/80 text-orange-800 dark:text-orange-300">
-          <button
-            type="button"
-            class="page-shell grid min-h-12 w-full grid-cols-[auto_auto_minmax(0,1fr)_auto] items-center gap-2 py-2 text-left text-[11px] md:min-h-12 md:grid-cols-[auto_auto_auto_minmax(0,1fr)_auto] md:gap-4 md:text-sm"
-            :aria-label="`查看${currentCohortLabel}重要时间`"
-            @click="openImportantTime"
-          >
-            <UIcon
-              name="i-lucide-volume-2"
-              class="size-4 shrink-0 text-orange-600 dark:text-orange-300 md:size-5"
-            />
-            <span class="shrink-0 font-semibold">{{ currentCohortLabel }}重要时间</span>
-            <span class="hidden h-5 w-px bg-orange-300 md:block" />
-            <span class="important-time-window min-w-0 overflow-hidden whitespace-nowrap">
-              <span class="important-time-track inline-flex min-w-max items-center gap-10 pr-10">
-                <span>{{ importantDatesLine }}</span>
-                <span aria-hidden="true">{{ importantDatesLine }}</span>
-              </span>
-            </span>
-            <span class="inline-flex min-h-8 shrink-0 items-center gap-1 rounded-md px-1.5 text-[11px] font-semibold text-orange-900 dark:text-orange-300 hover:bg-orange-100 dark:hover:bg-orange-900/50 md:min-h-9 md:px-2 md:text-xs">
-              查看
-              <UIcon
-                name="i-lucide-chevron-right"
-                class="size-3.5"
-              />
-            </span>
-          </button>
-        </div>
-
-        <UModal
-          v-model:open="importantTimeOpen"
-          :title="`${currentCohortLabel}重要时间`"
-          :ui="{ content: 'w-[calc(100vw-1rem)] sm:max-w-xl' }"
+      <header class="mhome__bar">
+        <p class="mhome__brand">
+          迎新指南<span>学生整理 · 非官方</span>
+        </p>
+        <NuxtLink
+          :to="isAuthenticated ? '/me' : '/login'"
+          class="mhome__menu mhome__account"
+          :aria-label="isAuthenticated ? '个人中心' : '登录'"
         >
-          <template #body>
-            <ol class="divide-y divide-zinc-100 dark:divide-zinc-800">
-              <li
-                v-for="item in importantDates"
-                :key="item.title"
-                class="grid grid-cols-[5.5rem_minmax(0,1fr)] gap-3 py-4 first:pt-0"
-              >
-                <span class="text-sm font-bold text-green-700 dark:text-green-400">{{ item.date }}</span>
-                <div>
-                  <h3 class="text-sm font-bold text-zinc-950 dark:text-zinc-100">
-                    {{ item.title }}
-                  </h3>
-                  <p class="mt-1 text-xs leading-6 text-zinc-600 dark:text-zinc-300">
-                    {{ item.description }}
-                  </p>
-                </div>
-              </li>
-            </ol>
-            <div class="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-zinc-100 dark:border-zinc-800 pt-4">
-              <p class="text-xs leading-5 text-zinc-500 dark:text-zinc-400">
-                个人安排以学校和学院最新通知为准。
-              </p>
-              <UButton
-                to="/guides/arrival"
-                icon="i-lucide-arrow-right"
-                trailing
-                label="查看详细"
-                class="min-h-11"
-                @click="closeImportantTime"
-              />
-            </div>
-          </template>
-        </UModal>
+          <UIcon
+            name="i-lucide-user-round"
+            aria-hidden="true"
+          />
+        </NuxtLink>
+        <ThemeModeToggle />
+        <button
+          type="button"
+          class="mhome__menu"
+          :aria-expanded="menuOpen"
+          aria-controls="mhome-menu"
+          :aria-label="menuOpen ? '收起菜单' : '打开菜单'"
+          @click="menuOpen = !menuOpen"
+        >
+          <UIcon
+            name="i-lucide-menu"
+            aria-hidden="true"
+          />
+        </button>
+      </header>
 
-        <div class="page-shell py-6 text-left md:py-10 md:text-center">
-          <h1 class="text-left text-2xl font-bold tracking-tight text-zinc-950 dark:text-zinc-100 md:text-center md:text-4xl">
-            {{ currentCohortLabel }}入学指南
-          </h1>
-
-          <form
-            class="mx-auto mt-4 grid max-w-3xl grid-cols-[minmax(0,1fr)_auto] gap-2 text-left md:mt-7"
-            role="search"
-            @submit.prevent="searchSite"
-          >
-            <UInput
-              v-model="placeQuery"
-              icon="i-lucide-search"
-              size="md"
-              class="min-w-0 min-h-10 md:min-h-11"
-              :ui="{ base: 'min-h-10 md:min-h-11' }"
-              placeholder="搜索校园信息，或输入你的问题"
-              aria-label="搜索校园信息或提出问题"
-            />
-            <UButton
-              type="submit"
-              icon="i-lucide-sparkles"
-              label="AI 搜索"
-              size="md"
-              class="min-h-10 shrink-0 px-3 text-xs md:min-h-11 md:px-8 md:text-sm"
-            />
-          </form>
-        </div>
-      </section>
-
-      <section
-        v-if="essentialActions.length"
-        class="page-shell py-5 md:py-8"
-      >
-        <div>
-          <h2 class="text-lg font-bold text-zinc-950 dark:text-zinc-100 md:text-xl">
-            常用查询
-          </h2>
-        </div>
-
-        <div class="mt-3 grid grid-cols-2 gap-2.5 md:mt-4 md:gap-3 lg:grid-cols-4">
+      <Transition name="mhome-nav">
+        <nav
+          v-if="menuOpen"
+          id="mhome-menu"
+          class="mhome__nav"
+          aria-label="站点导航"
+        >
           <NuxtLink
-            v-for="action in essentialActions"
-            :key="action.to"
-            :to="action.to"
-            class="group grid min-h-[4.75rem] place-items-center rounded-lg border border-zinc-200 dark:border-zinc-800 bg-[var(--surface)] dark:bg-zinc-900 p-2.5 text-left transition hover:border-green-300 dark:hover:border-green-700 hover:shadow-sm md:min-h-32 md:p-4 md:text-center"
+            v-for="item in menuLinks"
+            :key="item.to"
+            :to="item.to"
+            class="mhome__navlink"
+            @click="menuOpen = false"
           >
-            <div class="flex w-full min-w-0 items-center gap-2 md:flex-col md:justify-center md:gap-3 md:text-center">
-              <span
-                class="grid size-8 shrink-0 place-items-center rounded-md md:size-12 md:rounded-lg"
-                :class="action.tone"
-              >
-                <UIcon
-                  :name="action.icon"
-                  class="size-4.5 md:size-7"
-                />
-              </span>
-              <span class="min-w-0">
-                <h3 class="text-[13px] font-bold leading-4.5 text-zinc-950 dark:text-zinc-100 md:text-base md:leading-5">
-                  {{ action.title }}
-                </h3>
-                <span class="mt-0.5 line-clamp-2 block text-[10px] leading-3.5 text-zinc-500 dark:text-zinc-400 md:hidden">
-                  {{ action.description }}
-                </span>
-              </span>
-            </div>
+            {{ item.label }}
           </NuxtLink>
-        </div>
-      </section>
+        </nav>
+      </Transition>
 
-      <section
-        v-if="homeSignalEvents.length || homeActivities.length"
-        class="border-t border-[var(--line)] bg-[var(--page-bg)]"
-      >
-        <div class="page-shell py-5 md:py-8">
-          <div class="flex flex-wrap items-center gap-2">
-            <h2 class="text-lg font-bold text-zinc-950 dark:text-zinc-100 md:text-xl">
-              最近在发
-            </h2>
-            <span class="inline-flex min-h-6 items-center gap-1 rounded-full bg-zinc-100 dark:bg-zinc-800 px-2 text-[11px] font-bold text-zinc-600 dark:text-zinc-300">
-              <UIcon
-                name="i-lucide-flame"
-                class="size-3.5"
-              />
-              每天更新
-            </span>
-          </div>
+      <div class="mhome__scroll">
+        <div class="mhome__page">
+          <GlassShell
+            class="mhome__search"
+            tone="medium"
+          >
+            <MobileSearchBar
+              v-model="placeQuery"
+              variant="home"
+              placeholder="搜索地点、办事、指南"
+              @submit="searchSite"
+            />
+          </GlassShell>
 
-          <div class="mt-3 overflow-hidden rounded-xl border border-zinc-200 dark:border-zinc-800">
-            <div
-              v-if="homeSignalEvents.length"
-              class="flex items-center justify-between gap-3 border-b border-[var(--line)] bg-zinc-50 px-3 py-2 dark:bg-zinc-800/60 md:px-4"
-            >
-              <div class="flex items-center gap-2">
-                <span class="inline-flex items-center gap-1 text-sm font-bold text-zinc-950 dark:text-zinc-100">
-                  <UIcon
-                    name="i-lucide-megaphone"
-                    class="size-4 text-orange-600 dark:text-orange-300"
-                  />
-                  公告
-                </span>
-                <span class="text-[11px] text-zinc-500 dark:text-zinc-400">{{ homeSignalEvents.length }} 条</span>
-              </div>
-              <NuxtLink
-                to="/hot"
-                class="inline-flex min-h-8 items-center gap-0.5 text-xs font-semibold text-green-700 dark:text-green-400"
-              >
-                全部热度
-                <UIcon
-                  name="i-lucide-chevron-right"
-                  class="size-3.5"
-                />
-              </NuxtLink>
-            </div>
-
-            <ul
-              v-if="homeSignalEvents.length"
-              class="divide-y divide-[var(--line)]"
-            >
-              <li
-                v-for="event in homeSignalEvents"
-                :key="event.id"
-              >
-                <NuxtLink
-                  :to="`/hot/${event.slug}`"
-                  class="flex items-start gap-2.5 px-3 py-3 transition hover:bg-zinc-50 dark:hover:bg-zinc-800/60 md:gap-3 md:px-4"
-                >
-                  <span
-                    class="mt-0.5 inline-flex min-h-5 shrink-0 items-center rounded px-1.5 text-[10px] font-bold"
-                    :class="SIGNAL_TREND_CLASS[event.trend]"
-                  >
-                    {{ SIGNAL_TREND_LABEL[event.trend] }}
-                  </span>
-                  <span class="min-w-0 flex-1">
-                    <span class="line-clamp-2 text-[13px] font-semibold leading-5 text-zinc-950 dark:text-zinc-100 md:line-clamp-1 md:text-sm">
-                      {{ event.title }}
-                    </span>
-                    <span class="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[11px] text-zinc-500 dark:text-zinc-400">
-                      <span>{{ event.category }}</span>
-                      <span aria-hidden="true">·</span>
-                      <span>{{ event.sourceCount }} 个来源 · {{ event.itemCount }} 条</span>
-                      <span aria-hidden="true">·</span>
-                      <span>热度 {{ signalHeatText(event.heat) }}</span>
-                      <span aria-hidden="true">·</span>
-                      <span>{{ signalRelativeTime(event.lastSeenAt) }}</span>
-                    </span>
-                  </span>
-                  <span
-                    class="mt-0.5 hidden shrink-0 rounded px-1.5 py-0.5 text-[10px] font-bold sm:inline-flex"
-                    :class="SIGNAL_TIER_CLASS[event.tier]"
-                  >
-                    {{ event.tierLabel }}
-                  </span>
-                </NuxtLink>
-              </li>
-            </ul>
-
-            <div
-              v-if="homeActivities.length"
-              :class="homeSignalEvents.length ? 'border-t border-[var(--line)]' : ''"
-            >
-              <div class="flex items-center justify-between gap-3 border-b border-[var(--line)] bg-emerald-50/70 px-3 py-2 dark:bg-emerald-950/40 md:px-4">
-                <div class="flex items-center gap-2">
-                  <span class="inline-flex items-center gap-1 text-sm font-bold text-zinc-950 dark:text-zinc-100">
-                    <UIcon
-                      name="i-lucide-calendar-days"
-                      class="size-4 text-emerald-700 dark:text-emerald-300"
-                    />
-                    活动
-                  </span>
-                  <span class="text-[11px] text-zinc-500 dark:text-zinc-400">{{ homeActivities.length }} 条</span>
-                </div>
-                <NuxtLink
-                  to="/activities"
-                  class="inline-flex min-h-8 items-center gap-0.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300"
-                >
-                  全部活动
-                  <UIcon
-                    name="i-lucide-chevron-right"
-                    class="size-3.5"
-                  />
-                </NuxtLink>
-              </div>
-
-              <ul class="divide-y divide-[var(--line)]">
-                <li
-                  v-for="item in homeActivities"
-                  :key="item.id"
-                >
-                  <div
-                    class="flex items-start gap-3 px-3 py-3 transition hover:bg-zinc-50 dark:hover:bg-zinc-800/60 md:px-4"
-                    :class="isActivityStartingToday(item.startsAt)
-                      ? 'bg-amber-50/70 ring-2 ring-inset ring-amber-400 dark:bg-amber-950/30 dark:ring-amber-500'
-                      : ''"
-                  >
-                    <div
-                      class="flex w-12 shrink-0 flex-col items-center justify-center self-start rounded-lg px-1 py-2"
-                      :class="isActivityStartingToday(item.startsAt)
-                        ? 'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200'
-                        : 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'"
-                    >
-                      <span class="text-sm font-bold leading-none">{{ activityDay(item.startsAt) }}</span>
-                      <span class="mt-1 text-[11px] leading-none">{{ activityTime(item.startsAt) }}</span>
-                      <span
-                        v-if="isActivityStartingToday(item.startsAt)"
-                        class="mt-1 text-[9px] font-bold leading-none"
-                      >今天</span>
-                    </div>
-                    <div class="min-w-0 flex-1">
-                      <NuxtLink
-                        :to="`/activities/${item.slug}`"
-                        class="line-clamp-1 text-[13px] font-semibold leading-5 text-zinc-950 underline-offset-2 hover:text-emerald-800 hover:underline dark:text-zinc-100 dark:hover:text-emerald-300 md:text-sm"
-                      >
-                        {{ item.title }}
-                      </NuxtLink>
-                      <p class="mt-0.5 line-clamp-1 text-xs text-zinc-600 dark:text-zinc-300">
-                        {{ item.summary }}
-                      </p>
-                      <p class="mt-1 flex items-center gap-1 text-[11px] text-zinc-500 dark:text-zinc-400">
-                        <UIcon
-                          name="i-lucide-map-pin"
-                          class="size-3.5 shrink-0"
-                        />
-                        <span class="truncate">{{ activityMeta(item) }}</span>
-                      </p>
-                    </div>
-                    <NuxtLink
-                      :to="`/activities/${item.slug}#comments`"
-                      class="inline-flex min-h-7 shrink-0 items-center gap-1 rounded-md border border-emerald-200 px-2 text-[11px] font-medium text-emerald-700 underline-offset-2 hover:border-emerald-400 hover:bg-emerald-50 dark:border-emerald-900 dark:text-emerald-300 dark:hover:bg-emerald-950"
-                    >
-                      <UIcon
-                        name="i-lucide-message-circle"
-                        class="size-3.5"
-                      />
-                      留言
-                    </NuxtLink>
-                  </div>
-                </li>
-              </ul>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <section
-        v-if="timelineStages.length"
-        class="border-y border-[var(--line)] bg-[var(--page-bg)]"
-      >
-        <div class="page-shell py-6 md:py-9">
-          <h2 class="text-lg font-bold text-zinc-950 dark:text-zinc-100 md:text-xl">
-            按入学阶段查看
-          </h2>
-          <div class="mt-3 grid gap-5 md:mt-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(18rem,1fr)] lg:items-stretch lg:gap-4">
-            <div class="overflow-hidden rounded-lg border border-zinc-200 dark:border-zinc-800 bg-[var(--surface)] dark:bg-zinc-900 md:p-5">
-              <div class="grid grid-cols-3 border-b border-zinc-200 dark:border-zinc-800">
-                <button
-                  v-for="(stage, index) in timelineStages"
-                  :key="stage.label"
-                  type="button"
-                  class="min-h-10 border-b-2 px-2 text-xs font-medium transition md:min-h-11 md:text-sm"
-                  :class="index === activeTimelineIndex ? 'border-green-700 bg-green-700 font-bold text-[var(--surface)] md:bg-transparent dark:md:bg-transparent md:text-green-700 dark:md:text-green-400' : 'border-transparent text-zinc-600 dark:text-zinc-300 hover:text-green-700 dark:hover:text-green-400'"
-                  @click="activeTimelineIndex = index"
-                >
-                  {{ stage.label }}
-                </button>
-              </div>
-
-              <div
-                v-if="activeTimelineStage"
-                class="px-3 pb-3 pt-1 md:px-0 md:pb-0 md:pt-2"
-              >
-                <ul class="divide-y divide-zinc-100 dark:divide-zinc-800">
-                  <li
-                    v-for="item in activeTimelineStage.items"
-                    :key="item"
-                    class="flex items-center gap-2.5 py-2.5 text-sm leading-5 text-zinc-700 dark:text-zinc-200 md:gap-3 md:py-3 md:leading-6"
-                  >
-                    <UIcon
-                      name="i-lucide-circle-check"
-                      class="size-4.5 shrink-0 text-green-700 dark:text-green-400 md:size-5"
-                    />
-                    <span>{{ item }}</span>
-                  </li>
-                </ul>
-                <NuxtLink
-                  :to="activeTimelineStage.to"
-                  class="mt-1 inline-flex min-h-10 items-center gap-1 text-sm font-semibold text-green-700 dark:text-green-400 md:mt-3 md:min-h-11"
-                >
-                  {{ activeTimelineStage.actionLabel }}
-                  <UIcon
-                    name="i-lucide-arrow-right"
-                    class="size-4"
-                  />
-                </NuxtLink>
-              </div>
-            </div>
-
-            <NuxtLink
-              v-if="featureEnabled('home.more.checklist')"
-              to="/checklist"
-              class="group bg-[var(--surface)] dark:bg-zinc-900 transition lg:rounded-lg lg:border lg:border-zinc-200 dark:lg:border-zinc-800 lg:p-5 lg:hover:border-green-300 dark:hover:border-green-700 dark:lg:hover:border-green-600 lg:hover:shadow-sm"
-            >
-              <div class="flex items-center gap-3">
-                <span class="hidden size-10 place-items-center rounded-lg bg-green-50 dark:bg-green-950 text-green-700 dark:text-green-400 lg:grid">
-                  <UIcon
-                    name="i-lucide-list-checks"
-                    class="size-5"
-                  />
-                </span>
-                <h2 class="text-lg font-bold text-zinc-950 dark:text-zinc-100 lg:text-base">
-                  新生准备清单
-                </h2>
-              </div>
-              <p class="mt-3 text-sm text-zinc-700 dark:text-zinc-200 lg:mt-5">
-                已完成 <strong class="text-lg text-success-700 dark:text-success-400">{{ checklistSummary.percent }}%</strong>
-              </p>
-              <div class="mt-2 h-2 overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800 lg:mt-3">
-                <div
-                  class="h-full rounded-full bg-green-700 transition-[width]"
-                  :style="{ width: `${checklistSummary.percent}%` }"
-                />
-              </div>
-              <div class="mt-3 flex items-center justify-between gap-3 lg:mt-4">
-                <p class="min-w-0 text-sm leading-6 text-zinc-600 dark:text-zinc-300">
-                  <template v-if="checklistHydrated && checklistSummary.remainingCount > 0">
-                    下一项：{{ checklistSummary.nextTitle || '继续完成准备事项' }}
-                  </template>
-                  <template v-else-if="checklistHydrated">当前清单已全部勾完，可随时复查。</template>
-                  <template v-else>进度只存在这台设备</template>
-                </p>
-                <span class="inline-flex min-h-10 shrink-0 items-center justify-center rounded-md border border-green-700 px-4 text-sm font-semibold text-green-700 dark:text-green-400 transition group-hover:bg-green-50 dark:group-hover:bg-green-950 lg:min-h-11 lg:px-5">
-                  打开清单
-                </span>
-              </div>
-            </NuxtLink>
-          </div>
-        </div>
-      </section>
-
-      <section
-        class="border-t border-[var(--line)] bg-green-50/60 dark:bg-green-950/60"
-      >
-        <div class="page-shell py-6 md:py-8">
-          <div class="flex items-center gap-2">
-            <span class="grid size-9 shrink-0 place-items-center rounded-lg bg-green-700 text-[var(--surface)]">
-              <UIcon
-                name="i-lucide-phone-call"
-                class="size-4"
-              />
-            </span>
-            <h2 class="text-base font-bold text-zinc-950 dark:text-zinc-100 md:text-lg">
-              校内求助与常用电话
-            </h2>
-          </div>
-          <p class="mt-2 max-w-2xl text-sm leading-6 text-zinc-700 dark:text-zinc-200">
-            紧急先拨校园 110
+          <h1 class="mhome__title">
+            今天先办三件事
+          </h1>
+          <p class="mhome__meta">
+            <b>{{ checklistSummary.remainingCount }}</b> 项待办 ·
+            <b>{{ homeActivities.length }}</b> 场活动 · {{ currentCohortLabel }}
           </p>
-          <div class="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-            <a
-              v-for="hotline in homeHotlines"
-              :key="hotline.id"
-              :href="`tel:${hotline.phone.replace(/\D/g, '')}`"
-              class="inline-flex min-h-11 items-center justify-between gap-2 rounded-md bg-[var(--surface)] dark:bg-zinc-900 px-4 text-sm font-semibold text-zinc-950 dark:text-zinc-100 shadow-sm ring-1 ring-zinc-200 dark:ring-zinc-700 hover:ring-green-300"
+
+          <NuxtLink
+            class="mhome__lead"
+            to="/checklist"
+          >
+            <span class="mhome__lead-k">今日必办</span>
+            <span class="mhome__lead-body">
+              <span class="mhome__lead-title">{{ leadTitle }}</span>
+              <span class="mhome__lead-meta">{{ leadMeta }}</span>
+            </span>
+            <UIcon
+              name="i-lucide-chevron-right"
+              class="mhome__lead-chevron"
+              aria-hidden="true"
+            />
+          </NuxtLink>
+
+          <MobileSectionHead
+            class="mhome__head"
+            caps
+            title="进度"
+            :action-label="stageDoneLabel"
+            @action="navigateTo('/checklist')"
+          />
+          <ol class="mhome__steps">
+            <li
+              v-for="stage in stageRows"
+              :key="stage.id"
+              class="mhome__step"
+              :class="stage.state"
             >
-              <span class="flex items-center gap-2">
-                <UIcon
-                  :name="hotline.icon"
-                  class="size-4 text-green-700 dark:text-green-400"
-                />
-                <span>{{ hotline.label }}</span>
-              </span>
-              <span class="text-zinc-500 dark:text-zinc-400">{{ hotline.note }}</span>
-            </a>
+              <span
+                class="mhome__dot"
+                aria-hidden="true"
+              />
+              <span class="mhome__step-t">{{ stage.title }}<em>{{ stage.count }}</em></span>
+              <span class="mhome__step-s">{{ stage.desc }}</span>
+            </li>
+          </ol>
+
+          <MobileSectionHead
+            class="mhome__head mhome__head--today"
+            caps
+            title="今天"
+            action-label="全部活动"
+            @action="navigateTo('/activities')"
+          />
+          <div class="mhome__rail">
+            <NuxtLink
+              v-for="item in homeActivities"
+              :key="item.id"
+              class="mhome__card"
+              :class="{ 'is-today': isActivityStartingToday(item.startsAt) }"
+              :to="`/activities/${item.slug}`"
+            >
+              <span class="mhome__card-tag">{{ item.organization?.title ?? '校园活动' }}</span>
+              <span class="mhome__card-title">{{ item.title }}</span>
+              <span class="mhome__card-meta">{{ activityMeta(item) }}</span>
+              <span class="mhome__card-num">{{ activityTime(item.startsAt) }}</span>
+            </NuxtLink>
+            <p
+              v-if="!homeActivities.length"
+              class="mhome__empty"
+            >
+              今天暂无活动安排
+            </p>
           </div>
-          <p class="mt-3 text-xs leading-5 text-zinc-500 dark:text-zinc-400">
-            医务室 24 小时值班 · 地图搜「医务所」
+
+          <MobileSectionHead
+            class="mhome__head mhome__head--notice"
+            caps
+            title="公告"
+            :action-label="noticeLabel"
+            @action="navigateTo('/hot')"
+          />
+          <ul class="mhome__rows">
+            <li
+              v-for="row in noticeRows"
+              :key="row.id"
+            >
+              <MobileRowTile
+                :title="row.title"
+                :meta="row.meta"
+                :to="row.to"
+              >
+                <template #trailing>
+                  <span class="mhome__row-tail">{{ row.tail }}</span>
+                </template>
+              </MobileRowTile>
+            </li>
+            <li
+              v-if="!noticeRows.length"
+              class="mhome__empty"
+            >
+              暂无公告
+            </li>
+          </ul>
+
+          <p
+            v-if="!checklistHydrated"
+            class="mhome__hint"
+          >
+            清单进度保存在本机，只在本设备显示。
           </p>
         </div>
-      </section>
-
-      <section
-        class="border-y border-[var(--line)] bg-[var(--page-bg)]"
-      >
-        <div class="page-shell py-6 md:py-9">
-          <h2 class="text-lg font-bold text-zinc-950 dark:text-zinc-100 md:text-xl">
-            服务导航
-          </h2>
-          <div class="mt-3 grid overflow-hidden rounded-lg border border-zinc-200 dark:border-zinc-800 bg-[var(--surface)] dark:bg-zinc-900 md:mt-4 md:grid-cols-5">
-            <NuxtLink
-              v-for="entry in serviceNavEntries"
-              :key="entry.to"
-              :to="entry.to"
-              class="group flex min-h-16 items-center gap-3 border-b border-zinc-200 dark:border-zinc-800 px-3 py-2.5 transition hover:bg-green-50 dark:hover:bg-green-950 md:min-h-28 md:flex-col md:justify-center md:border-b-0 md:border-r md:p-4 md:text-center md:last:border-r-0"
-            >
-              <UIcon
-                :name="entry.icon"
-                class="size-5.5 shrink-0 text-green-700 dark:text-green-400 md:size-7"
-              />
-              <span class="min-w-0">
-                <span class="block text-sm font-bold text-zinc-950 dark:text-zinc-100">{{ entry.title }}</span>
-                <span class="mt-0.5 block text-[11px] leading-4 text-zinc-500 dark:text-zinc-400 md:hidden">{{ entry.description }}</span>
-              </span>
-              <UIcon
-                name="i-lucide-chevron-right"
-                class="ml-auto size-4 shrink-0 text-zinc-400 dark:text-zinc-500 md:hidden"
-              />
-            </NuxtLink>
-          </div>
-        </div>
-      </section>
-
-      <section
-        class="border-t border-[var(--line)] bg-zinc-50/60 dark:bg-zinc-800/60"
-      >
-        <div class="page-shell py-8 md:py-10">
-          <div class="mx-auto max-w-3xl text-center">
-            <span class="inline-flex min-h-8 items-center gap-1.5 rounded-full bg-[var(--surface)] dark:bg-zinc-900 px-3 text-xs font-semibold text-zinc-700 dark:text-zinc-200 ring-1 ring-zinc-200 dark:ring-zinc-700">
-              <UIcon
-                name="i-lucide-heart-handshake"
-                class="size-4 text-green-700 dark:text-green-400"
-              />
-              {{ homeTrustNotice.badge }}
-            </span>
-            <h2 class="mt-4 text-lg font-bold text-zinc-950 dark:text-zinc-100 md:text-xl">
-              {{ homeTrustNotice.title }}
-            </h2>
-            <p class="mx-auto mt-2 max-w-2xl text-sm leading-7 text-zinc-600 dark:text-zinc-300">
-              {{ homeTrustNotice.description }}
-            </p>
-            <p class="mt-3 text-xs leading-5 text-zinc-500 dark:text-zinc-400">
-              {{ homeTrustNotice.checkedText }}
-            </p>
-            <div class="mt-5 flex flex-wrap justify-center gap-2">
-              <UButton
-                v-for="link in homeTrustNotice.links"
-                :key="link.label"
-                :to="link.to"
-                :icon="link.icon"
-                :label="link.label"
-                :external="link.external"
-                :target="link.external ? '_blank' : undefined"
-                :rel="link.external ? 'noopener noreferrer' : undefined"
-                color="neutral"
-                variant="ghost"
-                size="sm"
-                class="min-h-10"
-              />
-            </div>
-          </div>
-        </div>
-      </section>
+      </div>
     </div>
   </div>
 </template>
 
 <style scoped>
-.important-time-track {
-  animation: important-time-scroll 16s linear infinite;
+.mhome__shell {
+  position: fixed;
+  inset: 0;
+  padding-top: env(safe-area-inset-top, 0px);
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--page-bg);
+  color: var(--ink);
 }
 
-.important-time-window:hover .important-time-track {
-  animation-play-state: paused;
+.mhome__bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  height: 44px;
+  padding: 0 16px;
 }
 
-@keyframes important-time-scroll {
-  from { transform: translateX(0); }
-  to { transform: translateX(calc(-50% - 1.25rem)); }
+.mhome__brand {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 0 auto 0 0;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: -0.2px;
+}
+
+.mhome__brand span {
+  color: var(--muted-ink);
+  font-size: 11px;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+
+.mhome__menu {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  margin-right: -8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  opacity: 0.75;
+  font-size: 20px;
+  transition: background-color var(--motion-quick) var(--ease-standard);
+}
+
+.mhome__menu:active {
+  background: var(--press-bg);
+}
+
+.mhome__nav {
+  position: absolute;
+  top: 88px;
+  right: 12px;
+  z-index: 5;
+  display: grid;
+  min-width: 168px;
+  padding: 6px;
+  border: 1px solid color-mix(in oklab, var(--ink) 14%, transparent);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: 0 12px 32px color-mix(in oklab, var(--ink) 12%, transparent);
+  transform-origin: top right;
+}
+
+.mhome__navlink {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 9px;
+  color: var(--ink);
+  font-size: 14px;
+  text-decoration: none;
+  transition: background-color var(--motion-quick) var(--ease-standard);
+}
+
+.mhome__navlink:active {
+  background: var(--press-bg);
+}
+
+.mhome__account {
+  margin-right: 0;
+  text-decoration: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .mhome-nav-enter-active { animation: mhome-nav-in var(--motion-medium) var(--ease-spring) both; }
+  .mhome-nav-leave-active { animation: mhome-nav-out var(--motion-fast) var(--ease-standard) both; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .important-time-track { animation: none; }
+  .mhome-nav-enter-active { animation: mhome-nav-fade-in var(--motion-quick) linear both; }
+  .mhome-nav-leave-active { animation: mhome-nav-fade-out var(--motion-quick) linear both; }
+}
+
+@keyframes mhome-nav-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
+@keyframes mhome-nav-out {
+  to {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes mhome-nav-fade-in {
+  from { opacity: 0; }
+}
+
+@keyframes mhome-nav-fade-out {
+  to { opacity: 0; }
+}
+
+.mhome__scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-bottom: 84px;
+  scrollbar-width: none;
+}
+
+.mhome__scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.mhome__page {
+  padding: 0 16px;
+}
+
+/* 搜索卡按 §7.1 用块 6 的 GlassShell（medium 档）挂载：材质与 rim 由组件给，外投影按视觉稿 .gx 的 0 10px 30px 24% 留在页面上。 */
+.mhome__search {
+  margin: 2px 0 0;
+  border-radius: 12px;
+  box-shadow: 0 10px 30px color-mix(in oklab, var(--ink) 24%, transparent);
+  animation: mhome-rise var(--motion-medium) var(--ease-standard) both;
+}
+
+.mhome__search :deep(.mobile-search[data-variant='home']) {
+  padding: 0 14px;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.mhome__title {
+  margin: 14px 0 0;
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 34px;
+  letter-spacing: -0.9px;
+  animation: mhome-rise var(--motion-medium) var(--ease-standard) both;
+}
+
+.mhome__meta {
+  margin: 6px 0 0;
+  color: var(--muted-ink);
+  font-size: 12px;
+  line-height: 16px;
+  animation: mhome-rise var(--motion-medium) var(--ease-standard) both;
+  animation-delay: var(--stagger-1);
+}
+
+.mhome__meta b {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.mhome__lead {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-top: 16px;
+  padding: 12px 0 14px;
+  border-top: 1px solid color-mix(in oklab, var(--ink) 14%, transparent);
+  border-bottom: 1px solid var(--line);
+  color: var(--ink);
+  text-decoration: none;
+  animation: mhome-rise var(--motion-medium) var(--ease-standard) both;
+  animation-delay: calc(var(--stagger-1) * 2);
+}
+
+.mhome__lead {
+  transition: background-color var(--motion-quick) var(--ease-standard);
+}
+
+.mhome__lead:active {
+  background: var(--press-bg);
+}
+
+.mhome__lead-k {
+  flex: none;
+  width: 52px;
+  padding-top: 3px;
+  color: var(--accent-warm);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+}
+
+.mhome__lead-body {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+}
+
+.mhome__lead-title {
+  overflow: hidden;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 23px;
+  letter-spacing: -0.2px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mhome__lead-meta {
+  margin-top: 3px;
+  overflow: hidden;
+  color: var(--muted-ink);
+  font-size: 12px;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mhome__lead-chevron {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  margin-left: auto;
+  color: var(--muted-ink);
+  opacity: 0.5;
+}
+
+.mhome__head {
+  margin: 14px 0 0;
+}
+
+.mhome__head--today {
+  margin-top: 34px;
+}
+
+.mhome__head--notice {
+  margin-top: 25px;
+}
+
+.mhome__head:not(.mhome__head--today, .mhome__head--notice) {
+  margin-top: 19px;
+}
+
+.mhome__head :deep(.section-head__title) {
+  font-weight: 700;
+}
+
+.mhome__steps {
+  position: relative;
+  margin: -4px 0 0;
+  padding-left: 26px;
+  animation: mhome-rise var(--motion-medium) var(--ease-standard) both;
+  animation-delay: calc(var(--stagger-1) * 3);
+  list-style: none;
+}
+
+.mhome__steps::before {
+  position: absolute;
+  top: 8px;
+  bottom: 14px;
+  left: 5px;
+  width: 1px;
+  background: color-mix(in oklab, var(--ink) 14%, transparent);
+  content: '';
+}
+
+.mhome__step {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 12px;
+}
+
+.mhome__step:last-child {
+  padding-bottom: 4px;
+}
+
+.mhome__dot {
+  position: absolute;
+  top: 5px;
+  left: -25px;
+  width: 9px;
+  height: 9px;
+  border: 1.5px solid color-mix(in oklab, var(--ink) 30%, transparent);
+  border-radius: 50%;
+  background: var(--page-bg);
+}
+
+.mhome__step.is-done .mhome__dot {
+  border-color: var(--ink);
+  background: var(--ink);
+}
+
+/* M4：当前项暖橙光晕由 0 渐到 3px、30% 混色，200ms 延迟 120ms 落位。 */
+.mhome__step.is-now .mhome__dot {
+  border-color: var(--accent-warm);
+  background: var(--accent-warm);
+  animation: mhome-glow var(--motion-base) var(--ease-standard) var(--motion-delay) both;
+}
+
+@keyframes mhome-glow {
+  from {
+    box-shadow: 0 0 0 color-mix(in oklab, var(--accent-warm) 0%, transparent);
+  }
+
+  to {
+    box-shadow: 0 0 3px color-mix(in oklab, var(--accent-warm) 30%, transparent);
+  }
+}
+
+.mhome__step-t {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.1px;
+}
+
+.mhome__step-t em {
+  color: var(--muted-ink);
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 500;
+}
+
+.mhome__step-s {
+  margin-top: 2px;
+  overflow: hidden;
+  color: var(--muted-ink);
+  font-size: 12px;
+  line-height: 1.45;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mhome__rail {
+  display: flex;
+  gap: 10px;
+  margin-right: -16px;
+  padding-bottom: 2px;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+}
+
+.mhome__rail::-webkit-scrollbar {
+  display: none;
+}
+
+.mhome__card {
+  display: flex;
+  flex: 0 0 148px;
+  flex-direction: column;
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--ink);
+  text-decoration: none;
+  scroll-snap-align: start;
+  animation: mhome-rise var(--motion-medium) var(--ease-standard) both;
+  transition:
+    background-color var(--motion-quick) var(--ease-standard),
+    transform var(--motion-quick) var(--ease-standard);
+}
+
+.mhome__card:nth-child(2) {
+  animation-delay: var(--stagger-1);
+}
+
+.mhome__card:nth-child(3) {
+  animation-delay: calc(var(--stagger-1) * 2);
+}
+
+.mhome__card:active {
+  background: var(--press-bg);
+  transform: scale(var(--motion-press-scale));
+}
+
+.mhome__card-tag {
+  overflow: hidden;
+  color: var(--muted-ink);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mhome__card-title {
+  display: -webkit-box;
+  margin-top: 5px;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.15px;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.mhome__card-meta {
+  margin-top: 3px;
+  overflow: hidden;
+  color: var(--muted-ink);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mhome__card-num {
+  margin-top: 8px;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.4px;
+}
+
+.mhome__card.is-today .mhome__card-tag {
+  color: var(--bus-accent);
+}
+
+.mhome__rows {
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--line);
+  list-style: none;
+}
+
+.mhome__row-tail {
+  flex: none;
+  color: var(--muted-ink);
+  font-size: 11px;
+}
+
+.mhome__empty {
+  margin: 0;
+  padding: 14px 0;
+  color: var(--muted-ink);
+  font-size: 12px;
+}
+
+.mhome__hint {
+  margin: 18px 0 0;
+  color: var(--muted-ink);
+  font-size: 11px;
+}
+
+@keyframes mhome-rise {
+  from {
+    opacity: 0;
+    transform: translateY(var(--motion-rise));
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* 降级只去掉位移与缩放，保留 120ms 淡入（§6 要求可读性不退化）。 */
+@media (prefers-reduced-motion: reduce) {
+  .mhome__search,
+  .mhome__title,
+  .mhome__meta,
+  .mhome__lead,
+  .mhome__card,
+  .mhome__steps {
+    /* main.css 的 * { animation-duration: .01ms !important } 会吃掉 shorthand，这里按 token 再钉一次。 */
+    animation: mhome-fade var(--motion-quick) linear both;
+    animation-duration: var(--motion-quick) !important;
+  }
+}
+
+@keyframes mhome-fade {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@media (width < 768px) {
+  :global(body.is-mobile-shell > div > div > header),
+  :global(body.is-mobile-shell > div > div > div.text-center.text-xs),
+  :global(body.is-mobile-shell > div > div > footer) {
+    display: none;
+  }
+}
+
+@media (width >= 768px) {
+  .mhome__shell {
+    position: static;
+    display: block;
+    overflow: visible;
+  }
+
+  .mhome__bar {
+    display: none;
+  }
+
+  .mhome__nav {
+    display: none;
+  }
+
+  .mhome__scroll {
+    padding-bottom: 0;
+    overflow: visible;
+  }
+
+  .mhome__page {
+    max-width: 640px;
+    margin: 0 auto;
+    padding: 8px 16px 32px;
+  }
 }
 </style>

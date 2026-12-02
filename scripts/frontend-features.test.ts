@@ -22,7 +22,8 @@ import {
   homeTimelineStages
 } from '../app/utils/home-presentation'
 
-const pageSource = readFileSync(resolve('app/pages/index.vue'), 'utf8')
+// T-042 移动端重构：首页卡片配置消费点迁到紧凑首页组件。
+const compactHomeSource = readFileSync(resolve('app/components/home/HomeCompactWechatGuide.vue'), 'utf8')
 const adminPageSource = readFileSync(resolve('app/pages/admin/features.vue'), 'utf8')
 const adminApiSource = readFileSync(resolve('server/api/admin/features.put.ts'), 'utf8')
 
@@ -38,8 +39,9 @@ test('frontend feature catalog covers every configurable home card with unique k
   ]
   for (const key of homeKeys) assert.equal(catalogKeys.has(key), true, `Missing ${key}`)
 
-  assert.match(pageSource, /usePublicFrontendFeatures\(\)/)
-  assert.match(pageSource, /\.filter\(action => featureEnabled\(action\.featureKey\) && featurePlacement\(action\.featureKey,/)
+  assert.match(compactHomeSource, /usePublicFrontendFeatures\(\)/)
+  assert.match(compactHomeSource, /\.filter\(definition => featureEnabled\(definition\.featureKey\)\)/)
+  assert.match(compactHomeSource, /featurePlacement\(definition\)/)
 })
 
 test('feature settings default to visible and persist individual admin changes', () => {

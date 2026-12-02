@@ -34,17 +34,13 @@ test.beforeEach(async ({ page }) => {
 
 test('首页搜索进入校园搜索，并保留文字查询', async ({ page }) => {
   await page.goto('/')
-  await expect(page.getByRole('heading', { level: 1, name: '2026级新生入学指南' })).toBeVisible()
-
-  const brandLink = page.getByRole('link', { name: '迎新指南首页' })
-  await expect(brandLink).toBeVisible()
-  await expect(brandLink).toHaveAttribute('href', '/')
+  await expect(page.getByRole('heading', { level: 1, name: '今天先办三件事' })).toBeVisible()
 
   await dismissIntroIfShown(page)
 
-  const search = page.getByRole('search').filter({ has: page.getByLabel('搜索校园信息或提出问题') })
-  await search.getByLabel('搜索校园信息或提出问题').fill('图书馆')
-  await search.getByRole('button', { name: 'AI 搜索' }).click()
+  const homeSearch = page.getByRole('search').filter({ has: page.getByLabel('搜索地点、办事、指南') })
+  await homeSearch.getByLabel('搜索地点、办事、指南').fill('图书馆')
+  await homeSearch.getByLabel('搜索地点、办事、指南').press('Enter')
 
   await expect(page).toHaveURL(/\/search\?q=%E5%9B%BE%E4%B9%A6%E9%A6%86&mode=ai$/)
   await expect(page.getByRole('heading', { level: 1, name: '找地点、办事和校园信息' })).toBeVisible()
@@ -149,9 +145,10 @@ test('地图不展示已停用的平面图入口，地点查询保持可用', as
 
 test('办事流程可查看材料和来源，并用键盘记录本地步骤进度', async ({ context, page }) => {
   await page.goto('/procedures')
-  await expect(page.getByRole('heading', { level: 1, name: '新生办事流程' })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: '办事' })).toBeVisible()
 
-  await page.locator('a[href="/procedures/campus-network"]').first().click()
+  // 从列表进详情：列表折叠时条目在 inert 容器内，这一步覆盖本轮 AccordionGroup 的可点性。
+  await page.getByRole('link', { name: '校园网', exact: true }).click()
   await expect(page).toHaveURL(/\/procedures\/campus-network$/)
   await expect(page.getByRole('heading', { level: 1, name: '校园网与账号登录问题' })).toBeVisible()
   await expect(page.getByRole('heading', { level: 3, name: '错误截图和设备信息', exact: true })).toBeVisible()

@@ -3,9 +3,12 @@ import type {
   MapErrorHandler,
   MapBaseStyle,
   MapDisplayOptions,
+  MapCamera,
+  MapCameraTarget,
   MapProvider,
   MapUserLocation,
   PoiSelectHandler,
+  ViewportChangeHandler,
   PointPickedHandler,
   RouteSummary
 } from '../../core/provider'
@@ -113,6 +116,8 @@ export class WechatOfflineMapProvider implements MapProvider {
   }
 
   private scale = 1
+
+  private readonly viewportChangeHandlers = new Set<ViewportChangeHandler>()
   /**
    * 当前已渲染的「合成 zoom」档位。标点位置固定、只随 scene 的 CSS transform
    * 移动，因此平移不重建 DOM；仅当合成 zoom（随 scale）变化时才重建聚合与标签。
@@ -665,6 +670,52 @@ export class WechatOfflineMapProvider implements MapProvider {
     }
   }
 
+  /**
+   * 业务经纬度 → 容器像素：scene 以容器中心为原点做 scale + translate，
+   * 与 applyTransform 的 translate3d(offsetX, offsetY) scale(scale) 严格同构。
+   */
+  projectToScreen(point: GeoPoint): { x: number, y: number } | null {
+    if (!this.root) return null
+    const { width, height } = this.layerSize()
+    if (!width || !height) return null
+    const scene = this.scenePoint(point)
+    return {
+      x: width / 2 + (scene.x - width / 2) * this.scale + this.offsetX,
+      y: height / 2 + (scene.y - height / 2) * this.scale + this.offsetY
+    }
+  }
+
+  getCamera(): MapCamera {
+    return { zoom: this.syntheticZoom(this.scale), bearing: 0, pitch: 0 }
+  }
+
+  getLayerVisibility(): Record<string, boolean> {
+    const shown = (element: HTMLElement | null): boolean => Boolean(element) && element?.style.display !== 'none'
+    return {
+      'offline-markers': shown(this.markerLayer),
+      'offline-overlay': Boolean(this.overlayLayer)
+    }
+  }
+
+  setCamera(target: MapCameraTarget): void {
+    if (!this.root) return
+    if (typeof target.zoom === 'number') this.scale = clamp(this.zoomToScale(target.zoom), MIN_SCALE, MAX_SCALE)
+    if (target.center) {
+      const { width, height } = this.layerSize()
+      const scene = this.scenePoint(target.center)
+      this.offsetX = (width / 2 - scene.x) * this.scale
+      this.offsetY = (height / 2 - scene.y) * this.scale
+    }
+    this.applyTransform()
+  }
+
+  onViewportChange(handler: ViewportChangeHandler): () => void {
+    this.viewportChangeHandlers.add(handler)
+    return () => {
+      this.viewportChangeHandlers.delete(handler)
+    }
+  }
+
   private pxToLng(x: number): number {
     const { width } = this.layerSize()
     return width > 0
@@ -979,6 +1030,7 @@ export class WechatOfflineMapProvider implements MapProvider {
 
   private applyTransform(): void {
     if (!this.scene) return
+    for (const handler of this.viewportChangeHandlers) handler()
     this.scene.style.transform = `translate3d(${this.offsetX}px, ${this.offsetY}px, 0) scale(${this.scale})`
     // 平移只改 transform，不重建标点 DOM；仅合成 zoom（随 scale）变化时才重建聚合与标签。
     const zoom = this.syntheticZoom(this.scale)

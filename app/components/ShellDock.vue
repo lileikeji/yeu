@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import GlassShell from '~/components/mobile/GlassShell.vue'
 
 /**
  * 全局底部 dock（T-033）。
@@ -75,10 +76,14 @@ onBeforeUnmount(() => {
   if (phaseTimer) clearTimeout(phaseTimer)
 })
 
+/** 只给非地图悬浮态吃玻璃；地图 100px 变体与面板三态保持原来的不透明块。 */
+const dockGlassOn = computed(() => !isMapDock.value)
+
 const rootClass = computed(() => [
   isMapDock.value ? 'shell-dock--map' : 'shell-dock',
   dockPhase.value === 'exit' ? 'shell-dock--exit' : '',
-  isMapDock.value ? `shell-dock--sheet-${dockSheetState.value}` : ''
+  isMapDock.value ? `shell-dock--sheet-${dockSheetState.value}` : '',
+  dockGlassOn.value ? 'dock-glass' : ''
 ])
 
 /** T-033 R8（CR-3）：面板展开时 dock 视觉上消失，键盘焦点也必须离开 —— 否则 Tab 会走进看不见的按钮。 */
@@ -168,6 +173,10 @@ onMounted(() => {
     :aria-hidden="dockInert ? 'true' : undefined"
     :class="rootClass"
   >
+    <GlassShell
+      v-if="dockGlassOn"
+      class="dock-glass-layer"
+    />
     <div class="shell-dock-body">
       <div
         v-if="isMapDock"
@@ -559,5 +568,25 @@ html.dark .shell-dock-root.shell-dock--sheet-detached {
     animation-duration: 0ms !important;
     animation-delay: 0ms !important;
   }
+}
+.shell-dock-root > .dock-glass-layer.glass-shell {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  z-index: 0;
+  border-radius: inherit;
+}
+
+.dock-glass {
+  background: transparent;
+}
+
+html.dark .dock-glass {
+  background: transparent;
+}
+
+.shell-dock-body {
+  position: relative;
+  z-index: 1;
 }
 </style>

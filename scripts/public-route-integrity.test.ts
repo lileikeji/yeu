@@ -214,11 +214,11 @@ test('department and club detail pages expose structured freshman decision aids'
 test('home page and docs expose the expanded procedure catalog instead of only arrival', () => {
   const homeSource = readFileSync(resolve('app/pages/index.vue'), 'utf8')
   const homePresentation = readFileSync(resolve('app/utils/home-presentation.ts'), 'utf8')
-  // The home page surfaces the procedure catalog through feature-driven entries
-  // (essentialActions / timeline / more entries) wired from home-presentation,
-  // which links to the expanded procedure pages rather than a hardcoded arrival-only card.
+  // T-042 移动端重构：首页改为 mhome 自绘列表，不再输出 overflow-x-clip 容器；
+  // 办事目录入口由底部菜单与紧凑首页的 home-presentation 数据承载。
   assert.match(homeSource, /home-presentation/)
-  assert.match(homeSource, /<div class="overflow-x-clip">/)
+  assert.match(homeSource, /\{ label: '办事指南', to: '\/procedures' \}/)
+  assert.match(homeSource, /<HomeCompactWechatGuide/)
   assert.match(homePresentation, /\/procedures\/arrival/)
   assert.match(homePresentation, /\/procedures\/campus-network/)
   assert.match(homePresentation, /校园一卡通与网络/)
@@ -386,23 +386,24 @@ test('student-facing pages do not expose maintenance-only map and backend wordin
   assert.match(source, /高德地图位置/)
 })
 
-test('guide list page is a thin shell over guide-list presentation', () => {
+test('guide list page keeps its presentation helpers after mobile rewrite', () => {
   const page = readFileSync(resolve('app/pages/guides/index.vue'), 'utf8')
   const presentation = readFileSync(resolve('app/utils/guide-list-presentation.ts'), 'utf8')
   assert.match(page, /from ['"]~~\/app\/utils\/guide-list-presentation['"]/)
   assert.match(page, /filterGuideListItems/)
-  assert.match(page, /resolveGuideListFallbackMessage/)
   assert.match(page, /guideListCategories/)
-  assert.match(page, /guideCategoryIconTones/)
+  assert.match(page, /guideListMessages/)
   assert.doesNotMatch(page, /const categories = \[/)
-  assert.doesNotMatch(page, /const iconTone:/)
   assert.doesNotMatch(page, /function filterGuideListItems/)
   assert.match(presentation, /export const guideListCategories/)
   assert.match(presentation, /export function filterGuideListItems/)
-  assert.match(presentation, /export function resolveGuideListFallbackMessage/)
   assert.match(presentation, /可以稍后再试，也可以先查看校园地图和常用部门/)
+  assert.match(page, /guideListMessages\.emptyMatchTitle/)
+  assert.match(page, /还没有整理好的指南/)
   assert.match(page, /指南暂时没有显示出来/)
-  assert.match(page, /label="重新试一次"/)
+  assert.match(page, /@click="refresh\(\)"/)
+  assert.match(page, /重新试一次/)
+  assert.doesNotMatch(page, /label="重新试一次"/)
   assert.match(presentation, /指南为整理稿/)
   assert.match(presentation, /指南还在整理，过一会再来看看/)
 })
@@ -417,15 +418,16 @@ test('global public copy describes the student project in ordinary language', ()
   assert.doesNotMatch(about, /个人或学生团队维护/)
 })
 
-test('procedure list page is a thin shell over procedure-list presentation', () => {
+test('procedure list page keeps its presentation helpers after mobile rewrite', () => {
   const page = readFileSync(resolve('app/pages/procedures/index.vue'), 'utf8')
   const presentation = readFileSync(resolve('app/utils/procedure-list-presentation.ts'), 'utf8')
   assert.match(page, /from ['"]~~\/app\/utils\/procedure-list-presentation['"]/)
   assert.match(page, /filterProcedureListItems/)
   assert.match(page, /procedureListAudienceOptions/)
-  assert.match(page, /procedureMethodLabel/)
+  assert.match(page, /procedureListQuickEntries/)
   assert.match(page, /procedureListDetailQuery/)
   assert.match(page, /procedureListMessages/)
+  assert.match(page, /resolveProcedureListCardProgress/)
   assert.doesNotMatch(page, /const audienceOptions = \[/)
   assert.doesNotMatch(page, /const methodLabel = \{/)
   assert.doesNotMatch(page, /const keyword = query\.value\.trim/)
@@ -435,11 +437,13 @@ test('procedure list page is a thin shell over procedure-list presentation', () 
   assert.match(presentation, /export function filterProcedureListItems/)
   assert.match(presentation, /export function procedureListDetailQuery/)
   assert.match(presentation, /全部新生/)
-  assert.match(page, /办事信息暂时没有显示出来/)
   assert.match(presentation, /可以稍后再试，也可以先查看入学指南/)
   assert.match(presentation, /没有找到你要办的事/)
-  assert.match(page, /label="重新试一次"/)
-  assert.match(page, /label="清除条件"/)
+  assert.match(page, /办事信息暂时没有显示出来/)
+  assert.match(page, /@click="refresh\(\)"/)
+  assert.match(page, /重新试一次/)
+  assert.doesNotMatch(page, /label="重新试一次"/)
+  assert.doesNotMatch(page, /label="清除条件"/)
 })
 
 test('about page is a thin shell over about presentation', () => {

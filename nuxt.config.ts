@@ -75,6 +75,17 @@ export default defineNuxtConfig({
   },
   app: {
     head: {
+      // Tailwind 的 @layer 顺序由样式表里第一条 @layer 语句决定。开发态下 map 页的非 scoped <style>
+      // 会带一个 @layer utilities 块先被 Vite 注入，把 utilities 提前到 base/properties 之前，
+      // 于是 base 里的 h1{font-size:inherit} 与 preflight 反压所有工具类（/login 标题 16px、输入框无圆角）。
+      // 打包产物按源顺序输出没有这个问题。这里在 head 最前面先声明规范层序，让两种模式一致。
+      style: [
+        {
+          key: 'yeu-layer-order',
+          innerHTML: '@layer theme, properties, base, components, utilities;',
+          tagPosition: 'head'
+        }
+      ],
       script: [
         {
           key: 'yeu-edge-route-bootstrap',
@@ -94,6 +105,16 @@ export default defineNuxtConfig({
   css: [
     '~/assets/css/main.css'
   ],
+  // @nuxt/color-mode 默认按系统偏好改写 <html> 的 dark 类，与本项目自己的 yeu-theme 存储打架：
+  // 系统深色 + 网页选浅色时，首帧先被它刷成深色再被 useThemeMode 刷回来，表现为黑→白闪一下。
+  // 让它读同一份存储、同一个类名，两边结论一致；过渡动画关掉，避免切色时整页淡变。
+  colorMode: {
+    storageKey: 'yeu-theme',
+    preference: 'system',
+    fallback: 'light',
+    classSuffix: '',
+    disableTransition: true
+  },
 
   runtimeConfig: {
     databasePath: './data/yeu.sqlite',
