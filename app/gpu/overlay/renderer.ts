@@ -37,7 +37,7 @@ fn pinVs(
 fn pinFs(in: PinOut) -> @location(0) vec4f {
   let distance = length(in.local);
   if (distance > 1.0) { discard; }
-  return vec4f(in.color, smoothstep(1.0, 0.9, distance));
+  return vec4f(in.color, 1.0 - smoothstep(0.9, 1.0, distance));
 }
 
 struct SolidOut {

@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import test from 'node:test'
 
 import {
@@ -91,4 +93,11 @@ test('buildLinesVertices 把多条线各自建段后拼接', () => {
   assert.equal(buildLineVertices(first, 2, '#dc2626').length, 48 * 5)
   assert.equal(buildLineVertices(second, 2, '#dc2626').length, 6 * 5)
   assert.equal(merged.length, 48 * 5 + 6 * 5)
+})
+const rendererSource = readFileSync(resolve('app/gpu/overlay/renderer.ts'), 'utf8')
+
+test('pin 着色器的 smoothstep 边界递增，避免 WGSL 常量边导致模块编译失败', () => {
+  // WGSL 规定 smoothstep 两个 const 边界必须 low < high，写反（1.0, 0.9）会让模块创建失败。
+  assert.match(rendererSource, /1\.0 - smoothstep\(0\.9, 1\.0, distance\)/)
+  assert.ok(!/smoothstep\(1\.0, 0\.9/.test(rendererSource), 'pin 渐变仍用降序边界')
 })

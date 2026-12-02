@@ -69,7 +69,7 @@ async function launchChrome() {
     '--enable-unsafe-webgpu',
     '--use-webgpu-adapter=swiftshader',
     '--user-agent=Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Mobile Safari/537.36'
-  ], { stdio: 'ignore' })
+  ], { stdio: 'ignore', detached: process.platform !== 'win32' })
   launchedChrome.on('error', () => {
     launchedChrome = null
   })
@@ -84,6 +84,7 @@ async function launchChrome() {
 async function closeLaunchedChrome() {
   if (!launchedChrome) return
   const pid = launchedChrome.pid
+  const child = launchedChrome
   launchedChrome = null
   if (!pid) return
   if (process.platform === 'win32') {
@@ -91,12 +92,25 @@ async function closeLaunchedChrome() {
   } else {
     try {
       process.kill(-pid, 'SIGKILL')
-    } catch {
-      // 已退出
+    } catch (error) {
+      console.error('[probe-fps] kill(-' + pid + ') failed: ' + (error && error.message ? error.message : error))
     }
   }
+  await new Promise((resolveExit) => {
+    if (child.exitCode !== null || child.signalCode) {
+      resolveExit()
+      return
+    }
+    const timer = setTimeout(resolveExit, 3000)
+    child.once('exit', () => {
+      clearTimeout(timer)
+      resolveExit()
+    })
+  })
   if (launchedProfile) {
-    await rm(launchedProfile, { recursive: true, force: true }).catch(() => undefined)
+    await rm(launchedProfile, { recursive: true, force: true }).catch((error) => {
+      console.error('[probe-fps] remove profile failed: ' + (error && error.message ? error.message : error))
+    })
     launchedProfile = null
   }
 }
@@ -106,6 +120,11 @@ class Cdp {
     this.socket = socket
     this.nextId = 1
     this.pending = new Map()
+  }
+
+  rejectPending(reason) {
+    for (const slot of this.pending.values()) slot.reject(new Error(reason))
+    this.pending.clear()
   }
 
   static async connect(wsUrl) {
@@ -124,13 +143,41 @@ class Cdp {
       if (message.error) slot.reject(new Error(message.error.message))
       else slot.resolve(message.result)
     }
+    socket.onclose = (event) => {
+      cdp.rejectPending('CDP socket closed (' + (event.code || 'no code') + '): ' + (event.reason || 'no reason'))
+    }
+    socket.onerror = () => {
+      cdp.rejectPending('CDP socket error: ' + wsUrl)
+    }
     return cdp
   }
 
-  send(method, params = {}) {
+  send(method, params = {}, timeoutMs = 15000) {
     const id = this.nextId++
-    this.socket.send(JSON.stringify({ id, method, params }))
-    return new Promise((ok, no) => this.pending.set(id, { resolve: ok, reject: no }))
+    return new Promise((ok, no) => {
+      const timer = setTimeout(() => {
+        if (!this.pending.has(id)) return
+        this.pending.delete(id)
+        no(new Error('CDP request timeout after ' + timeoutMs + 'ms: ' + method))
+      }, timeoutMs)
+      this.pending.set(id, {
+        resolve: (value) => {
+          clearTimeout(timer)
+          ok(value)
+        },
+        reject: (error) => {
+          clearTimeout(timer)
+          no(error)
+        }
+      })
+      try {
+        this.socket.send(JSON.stringify({ id, method, params }))
+      } catch (error) {
+        clearTimeout(timer)
+        this.pending.delete(id)
+        no(error)
+      }
+    })
   }
 
   close() {
@@ -166,6 +213,8 @@ const MEASURE_BODY = [
   '  return sorted[Math.min(sorted.length - 1, Math.max(0, Math.round(ratio * (sorted.length - 1))))]',
   '}',
   'let frames = 0',
+  'let inFlight = false',
+  'let pinSampleErrors = 0',
   'let last = startedAt',
   'const expectedByPin = () => {',
   '  const snapshot = window.__mapProbe',
@@ -174,8 +223,15 @@ const MEASURE_BODY = [
   '  for (const pin of snapshot.pinExpected) map.set(pin.id, pin)',
   '  return map',
   '}',
+  'const overlayOrigin = () => {',
+  '  const node = document.querySelector("[data-map-dev-overlay]") || document.querySelector("canvas")',
+  '  if (!node) return { x: 0, y: 0 }',
+  '  const rect = node.getBoundingClientRect()',
+  '  return { x: rect.left, y: rect.top }',
+  '}',
   'const sampleDomPins = () => {',
   '  const expected = expectedByPin()',
+  '  const origin = overlayOrigin()',
   '  const nodes = document.querySelectorAll("[data-pin-id]")',
   '  if (!nodes.length || !expected.size) return',
   '  const distances = []',
@@ -186,7 +242,7 @@ const MEASURE_BODY = [
   '    const pin = expected.get(node.dataset.pinId)',
   '    if (!pin) continue',
   '    const rect = node.getBoundingClientRect()',
-  '    const distance = Math.hypot(rect.left - pin.x, rect.top - pin.y)',
+  '    const distance = Math.hypot(rect.left - origin.x - pin.x, rect.top - origin.y - pin.y)',
   '    distances.push(distance)',
   '    sum += distance',
   '    if (distance > max) max = distance',
@@ -243,20 +299,29 @@ const MEASURE_BODY = [
   '  sampleDomPins()',
   '}',
   'const tick = async (now) => {',
+  '  const running = now - startedAt < LIMIT_MS',
+  '  if (running) requestAnimationFrame(tick)',
   '  deltas.push(now - last)',
   '  last = now',
   '  frames += 1',
-  '  if (sampleEnabled) await samplePins(now)',
-  '  if (now - startedAt < LIMIT_MS) {',
-  '    requestAnimationFrame(tick)',
-  '    return',
+  '  if (sampleEnabled && !inFlight) {',
+  '    inFlight = true',
+  '    samplePins(now)',
+  '      .catch((error) => {',
+  '        pinSampleErrors += 1',
+  '        console.error("[probe-fps] pin sample failed: " + (error && error.message ? error.message : error))',
+  '      })',
+  '      .finally(() => { inFlight = false })',
   '  }',
+  '  if (running) return',
   '  const snapshot = window.__mapProbe || {}',
+  '  const origin = overlayOrigin()',
   '  const overlayReadback = snapshot.overlay === "webgpu" && window.__mapOverlayProbe ? await window.__mapOverlayProbe.readPins() : null',
   '  const gpuPinMode = Boolean(overlayReadback && Array.isArray(overlayReadback.expected) && overlayReadback.expected.length > 0 && Array.isArray(overlayReadback.actual) && overlayReadback.actual.some(value => value !== null))',
   '  window.__probeResult = {',
   '    durationMs: now - startedAt,',
   '    frames: frames,',
+  '    pinSampleErrors: pinSampleErrors,',
   '    deltas: deltas,',
   '    pinMeanSamples: pinMeanSamples,',
   '    pinFrameStats: pinFrameStats,',
@@ -269,7 +334,7 @@ const MEASURE_BODY = [
   '    pinCount: snapshot.pinCount || 0,',
   '    pinMode: gpuPinMode ? "gpu-readback" : "dom-rect",',
   '    anchors: snapshot.anchors || null,',
-  '    marks: Array.from(document.querySelectorAll("[data-anchor-id]")).map(node => ({ id: node.dataset.anchorId, x: node.getBoundingClientRect().left, y: node.getBoundingClientRect().top }))',
+  '    marks: Array.from(document.querySelectorAll("[data-anchor-id]")).map(node => { const rect = node.getBoundingClientRect(); return { id: node.dataset.anchorId, x: rect.left + rect.width / 2 - origin.x, y: rect.top + rect.height / 2 - origin.y } })',
   '  }',
   '}',
   'requestAnimationFrame(tick)',
