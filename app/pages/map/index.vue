@@ -15,6 +15,7 @@ import { safeExternalHref } from '~/utils/safe-external-href'
 import { markPanelOriginFromPoint, readTriggerPoint } from '~/utils/panel-origin'
 import { parsePublicPhoneContacts } from '~/utils/public-phone-contact'
 import type { GlassTarget } from '~/composables/useMapGlassRefraction'
+import type { GlassSurface } from '~/gpu/glass/surface'
 import { campusMapReferencePlaces } from '~~/data/seeds/preview-places'
 import { amapImportedPlaces } from '~~/data/seeds/amap-imported-places'
 import { amapImportedAreas } from '~~/data/seeds/amap-imported-areas'
@@ -375,6 +376,8 @@ const mapProvider = shallowRef<MapProvider | null>(null)
 // 键名沿用项目既有约定（`yeu-palette` / `yeu-admin-sidebar-collapsed`），不用冒号分段。
 const MAP_GLASS_STORAGE_KEY = 'yeu-map-glass-refraction'
 const MAP_GLASS_LOW_FPS = 40
+/** dev 专用 ?glass= 开关；缺省沿用旧 WebGL2 折射。 */
+const MAP_GLASS_DEV_DEFAULT = 'old'
 const glassLayerElement = ref<HTMLElement | null>(null)
 // T-033：搜索入口搬进底部合成块（ShellDock），本页不再持有独立搜索胶囊元素。
 const glassChipsElement = ref<HTMLElement | null>(null)
@@ -385,6 +388,10 @@ const glassEnabled = ref(true)
 /** 低帧降级档：1 → 0.4 → 0（0 = 停渲染，回退 CSS blur）。 */
 const glassStrengthScale = ref(1)
 let glassLowFpsSamples = 0
+/** dev ?glass=new 时接管 glassLayerElement 的 WebGPU 引擎；生产恒为 null。 */
+let webGpuGlass: GlassSurface | null = null
+let webGpuGlassCanvas: HTMLCanvasElement | null = null
+let webGpuGlassMounting = false
 
 /**
  * 4 个玻璃目标。参数按 T-018 spec 起步值，用 390×844 截图校对后定稿（见回执）。
@@ -450,11 +457,13 @@ function clearGlassTransitionTimer(): void {
 function endGlassTransition(): void {
   clearGlassTransitionTimer()
   setMapGlassUploadFrozen(false)
+  webGpuGlass?.setFrozen(false)
   sheetTransitioning.value = false
 }
 
 function beginGlassTransition(): void {
   setMapGlassUploadFrozen(true)
+  webGpuGlass?.setFrozen(true)
   sheetTransitioning.value = true
   // transitionend 可能被吞掉（快速连点、中途反向拖拽、tab 切走）：
   // 用略长于动画的兜底定时器保证一定能恢复，不让折射卡在暂停态。
@@ -493,16 +502,110 @@ function setGlassRefraction(enabled: boolean): void {
   glassEnabled.value = enabled
 }
 
+function isWebGpuGlassRequested(): boolean {
+  return import.meta.dev && (mapDevQuery.value?.glass ?? MAP_GLASS_DEV_DEFAULT) === 'new'
+}
+
+function attachLegacyGlass(layer: HTMLElement): void {
+  try {
+    attachMapGlass(layer)
+    startMapGlass()
+  } catch {
+    layer.replaceChildren()
+    stopMapGlass()
+  }
+}
+
+function destroyWebGpuGlass(): void {
+  webGpuGlass?.destroy()
+  webGpuGlass = null
+  webGpuGlassCanvas?.remove()
+  webGpuGlassCanvas = null
+}
+
+/**
+ * dev ?glass=new：在玻璃层里挂 WebGPU 骨架。
+ * 拿不到 device 或管线建不起来就回落旧 WebGL2 折射，页面不留黑屏。
+ */
+async function mountWebGpuGlass(layer: HTMLElement): Promise<void> {
+  if (webGpuGlass) {
+    webGpuGlass.resize(layer.clientWidth || 1, layer.clientHeight || 1, window.devicePixelRatio || 1)
+    return
+  }
+  if (webGpuGlassMounting) return
+  webGpuGlassMounting = true
+  stopMapGlass()
+  try {
+    // 新引擎只在 dev 打开：动态 import，生产 chunk 不背这段代码。
+    const [{ WebGpuGlassSurface }, { resolveGlassLevel }] = await Promise.all([
+      import('~/gpu/glass/webgpu'),
+      import('~/gpu/glass/surface')
+    ])
+    // await 期间可能已关玻璃、跨过 768 或换了层：直接放弃，不把旧路径重新拉起。
+    if (!isWebGpuGlassRequested() || !glassEnabled.value || window.innerWidth >= 768 || glassLayerElement.value !== layer) return
+    const level = await resolveGlassLevel('webgpu')
+    if (level !== 'webgpu' || !isWebGpuGlassRequested() || glassLayerElement.value !== layer) {
+      attachLegacyGlass(layer)
+      return
+    }
+    const canvas = document.createElement('canvas')
+    canvas.setAttribute('aria-hidden', 'true')
+    canvas.style.position = 'absolute'
+    canvas.style.inset = '0'
+    canvas.style.width = '100%'
+    canvas.style.height = '100%'
+    canvas.style.display = 'block'
+    canvas.style.pointerEvents = 'none'
+    // 旧 canvas 先留着（隐藏），管线失败时原样恢复，避免 attach() 因容器未变而早退。
+    const previousCanvas = layer.querySelector('canvas')
+    if (previousCanvas) previousCanvas.style.display = 'none'
+    layer.append(canvas)
+    const surface = new WebGpuGlassSurface()
+    webGpuGlass = surface
+    webGpuGlassCanvas = canvas
+    surface.mount(canvas)
+    const ready = await surface.ready
+    if (!ready) {
+      // 管线失败：撤掉空画布；旧 canvas 若还在就恢复显示并续画，否则重新 attach。
+      destroyWebGpuGlass()
+      if (isWebGpuGlassRequested() && glassLayerElement.value === layer) {
+        if (previousCanvas && previousCanvas.isConnected) {
+          previousCanvas.style.display = ''
+          startMapGlass()
+        } else {
+          attachLegacyGlass(layer)
+        }
+      }
+      return
+    }
+    if (webGpuGlass === surface) {
+      surface.resize(layer.clientWidth || 1, layer.clientHeight || 1, window.devicePixelRatio || 1)
+    }
+  } finally {
+    webGpuGlassMounting = false
+  }
+}
+
+onBeforeUnmount(() => {
+  destroyWebGpuGlass()
+  stopMapGlass()
+})
+
 async function syncMapGlass(): Promise<void> {
   if (!import.meta.client) return
   if (!glassEnabled.value || window.innerWidth >= 768) {
     stopMapGlass()
+    destroyWebGpuGlass()
     sheetCollapsePhase.value = 'off'
     return
   }
   await nextTick()
   const layer = glassLayerElement.value
   if (!layer) return
+  if (isWebGpuGlassRequested()) {
+    await mountWebGpuGlass(layer)
+    return
+  }
   try {
     attachMapGlass(layer)
     startMapGlass()
@@ -1003,7 +1106,10 @@ if (import.meta.dev && typeof window !== 'undefined') {
   // 探针实现只在 dev 里按需拉取：静态 import 会把它整段打进生产首页 chunk。
   void import('~~/map/core/dev-probe').then((module) => {
     mapDevProbe.value = module
-    mapDevQuery.value = module.parseMapDevQuery(window.location.search)
+    const query = module.parseMapDevQuery(window.location.search)
+    mapDevQuery.value = query
+    // 查询参数是异步解析的：只有 ?glass=new 需要在解析完成后补挂一次 WebGPU 骨架。
+    if (query.glass === 'new') void syncMapGlass()
   })
 }
 interface MapDevPin { id: string, x: number, y: number, color?: string }
@@ -3272,7 +3378,8 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
         />
       </div>
 
-      <!-- 玻璃折射画布：由 useMapGlassRefraction.attach() 在这里建 canvas。
+      <!-- 玻璃折射画布：缺省由 useMapGlassRefraction.attach() 在这里建 canvas；
+           dev ?glass=new 时由 WebGpuGlassSurface 接管同一层。
            必须在地图之上、所有浮层之下（z-18）；浮层自己只留白纱，弯折的底图由这一层画。 -->
       <div
         ref="glassLayerElement"

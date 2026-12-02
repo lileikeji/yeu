@@ -1,8 +1,33 @@
 /**
- * 液态玻璃统一接口（P-017 glass.md §3.2）。只有 CSS 兜底与 flat 两档，WebGPU 玻璃已删；
+ * 液态玻璃统一接口（P-017 glass.md §3.2）。档位为 CSS 兜底、flat 与 WebGPU 三档；
+ * WebGPU 只在 dev 的 ?glass=new 下启用，探测失败一律回落 CSS。
  * 上层组件只认这里。
  */
-export const GLASS_LEVELS = ['css', 'flat'] as const
+import { getSharedDevice, hasWebGpu } from '../device'
+
+export const GLASS_LEVELS = ['css', 'flat', 'webgpu'] as const
+
+export type GlassLevel = (typeof GLASS_LEVELS)[number]
+
+/**
+ * 同步选择档位：只有显式请求 webgpu 且环境有入口时才返回 webgpu，
+ * 其余情况（含缺少 WebGPU 入口）回落 css。
+ */
+export function selectGlassLevel(preferred: GlassLevel = 'webgpu'): GlassLevel {
+  if (preferred !== 'webgpu') return preferred
+  return hasWebGpu() ? 'webgpu' : 'css'
+}
+
+/**
+ * 异步选择档位：入口存在但 adapter/device 申请失败时同样回落 css。
+ * 调用方拿到 css 就继续走旧路径或 CSS 兜底，不要留空画布。
+ */
+export async function resolveGlassLevel(preferred: GlassLevel = 'webgpu'): Promise<GlassLevel> {
+  const level = selectGlassLevel(preferred)
+  if (level !== 'webgpu') return level
+  const device = await getSharedDevice()
+  return device ? 'webgpu' : 'css'
+}
 
 export interface GlassParams {
   /** 渐变填充百分比（上→下），对应 --glass-fill-top / --glass-fill-bottom。 */
