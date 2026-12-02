@@ -4,6 +4,7 @@ import { canUseStaticContentKindFallback, mergePublicGuides } from '~/utils/publ
 import {
   filterGuideListItems,
   guideListCategories,
+  guideListFallbackMessages,
   guideListMessages
 } from '~~/app/utils/guide-list-presentation'
 import GlassShell from '~/components/mobile/GlassShell.vue'
@@ -21,7 +22,7 @@ useHead({
 })
 
 const query = ref('')
-const { data: publicGuideResponse, error: publicGuideError } = await usePublicGuideList()
+const { data: publicGuideResponse, error: publicGuideError, refresh } = await usePublicGuideList()
 
 const allowStaticFallback = computed(() => !publicGuideError.value
   && canUseStaticContentKindFallback(publicGuideResponse.value, 'guide'))
@@ -121,6 +122,26 @@ const groups = computed(() => guideListCategories
                 placeholder="搜索食堂、洗衣房、校车"
               />
             </GlassShell>
+          </div>
+
+          <div
+            v-if="publicGuideError"
+            class="mgal__notice"
+            role="alert"
+          >
+            <p class="mgal__notice-title">
+              指南暂时没有显示出来
+            </p>
+            <p class="mgal__notice-text">
+              {{ guideListFallbackMessages.serviceUnavailable }}
+            </p>
+            <button
+              type="button"
+              class="mgal__retry"
+              @click="refresh()"
+            >
+              重新试一次
+            </button>
           </div>
 
           <div
@@ -309,6 +330,39 @@ const groups = computed(() => guideListCategories
   margin: 0;
   padding: 18px 4px;
   color: var(--muted-ink);
+  font-size: 12px;
+}
+
+.mgal__notice {
+  margin-top: 16px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+}
+
+.mgal__notice-title {
+  margin: 0;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.mgal__notice-text {
+  margin: 6px 0 0;
+  color: var(--muted-ink);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.mgal__retry {
+  min-height: 44px;
+  margin-top: 12px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-sunken);
+  color: var(--ink);
   font-size: 12px;
 }
 
