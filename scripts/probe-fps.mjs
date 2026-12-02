@@ -89,6 +89,12 @@ async function closeLaunchedChrome() {
   if (!pid) return
   if (process.platform === 'win32') {
     spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' })
+    // 启动器进程可能先退出，真正的浏览器子进程仍挂在 profile 上，按 profile 路径补杀一次。
+    const escapedProfile = launchedProfile ? launchedProfile.replace(/\\/g, '\\\\') : ''
+    if (escapedProfile) {
+      const script = 'Get-CimInstance Win32_Process -Filter "Name=\'chrome.exe\'" | Where-Object { $_.CommandLine -like \'*' + escapedProfile + '*\' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }'
+      spawnSync('pwsh', ['-NoProfile', '-Command', script], { stdio: 'ignore' })
+    }
   } else {
     try {
       process.kill(-pid, 'SIGKILL')
@@ -108,9 +114,18 @@ async function closeLaunchedChrome() {
     })
   })
   if (launchedProfile) {
-    await rm(launchedProfile, { recursive: true, force: true }).catch((error) => {
-      console.error('[probe-fps] remove profile failed: ' + (error && error.message ? error.message : error))
-    })
+    // Windows 上 crashpad 仍占用 profile 文件，退出后要重试几次才能删干净。
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const removed = await rm(launchedProfile, { recursive: true, force: true }).then(
+        () => true,
+        (error) => {
+          if (attempt === 2) console.error('[probe-fps] remove profile failed: ' + (error && error.message ? error.message : error))
+          return false
+        }
+      )
+      if (removed) break
+      await new Promise(resolveWait => setTimeout(resolveWait, 400))
+    }
     launchedProfile = null
   }
 }
@@ -316,7 +331,15 @@ const MEASURE_BODY = [
   '  if (running) return',
   '  const snapshot = window.__mapProbe || {}',
   '  const origin = overlayOrigin()',
-  '  const overlayReadback = snapshot.overlay === "webgpu" && window.__mapOverlayProbe ? await window.__mapOverlayProbe.readPins() : null',
+  '  let overlayReadback = null',
+  '  if (snapshot.overlay === "webgpu" && window.__mapOverlayProbe) {',
+  '    try {',
+  '      overlayReadback = await window.__mapOverlayProbe.readPins()',
+  '    } catch (error) {',
+  '      pinSampleErrors += 1',
+  '      console.error("[probe-fps] final pin readback failed: " + (error && error.message ? error.message : error))',
+  '    }',
+  '  }',
   '  const gpuPinMode = Boolean(overlayReadback && Array.isArray(overlayReadback.expected) && overlayReadback.expected.length > 0 && Array.isArray(overlayReadback.actual) && overlayReadback.actual.some(value => value !== null))',
   '  window.__probeResult = {',
   '    durationMs: now - startedAt,',
