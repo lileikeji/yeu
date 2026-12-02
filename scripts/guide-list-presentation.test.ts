@@ -124,11 +124,13 @@ test('guide list filter and fallback resolution', () => {
     resolveGuideListFallbackMessage({ hasError: false, response: null, allowStaticFallback: false }),
     null
   )
-  // T-042 后列表改为分组 + 空态，远程错误重试面板与空态动作随请求一并移除。
+  // 列表为分组 + 空态；远程错误保留提示与重试入口，与办事页一致。
   assert.match(pageSource, /guideListMessages\.emptyMatchTitle/)
   assert.match(pageSource, /query\.trim\(\) \? guideListMessages\.emptyMatchTitle : '还没有整理好的指南'/)
-  assert.doesNotMatch(pageSource, /指南暂时没有显示出来/)
-  assert.doesNotMatch(pageSource, /label="重新试一次"/)
+  assert.match(pageSource, /role="alert"/)
+  assert.match(pageSource, /指南暂时没有显示出来/)
+  assert.match(pageSource, /@click="refresh\(\)"/)
+  assert.match(pageSource, /重新试一次/)
   assert.equal(
     resolveGuideListFallbackMessage({
       hasError: false,
