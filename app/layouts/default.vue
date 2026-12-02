@@ -87,6 +87,8 @@ const icpNumber = computed(() => String(runtimeConfig.public.icpNumber || '').tr
 const isHomePage = computed(() => route.path === '/')
 const isMapPage = computed(() => route.path === '/map' || route.path.startsWith('/map/'))
 const isSearchPage = computed(() => route.path === '/search' || route.path.startsWith('/search/'))
+// 账号页自己就是入口，顶栏不再放一个指向自身的账号按钮。
+const isAccountPage = computed(() => route.path === '/login' || route.path === '/me' || route.path.startsWith('/me/'))
 const useCompactPageDensity = computed(() => !isHomePage.value && !isMapPage.value)
 
 function shareCurrentPage(): void {
@@ -108,11 +110,11 @@ function shareCurrentPage(): void {
       class="pointer-events-none fixed -left-[9999px] -top-[9999px] size-px overflow-hidden opacity-0"
     >site index</a>
     <header
-      class="sticky top-0 z-40 border-b border-[var(--line)] bg-[var(--surface)]/95 dark:bg-zinc-900/95 backdrop-blur"
+      class="sticky top-0 z-40 border-b border-[var(--line)] bg-[var(--surface)]/95 dark:bg-zinc-900/95 backdrop-blur max-md:border-b-0 max-md:bg-[var(--page-bg)] max-md:backdrop-blur-none"
       :style="isHomePage ? undefined : { height: 'var(--header-height)' }"
     >
       <div
-        class="page-shell relative flex min-h-16 flex-wrap items-center justify-between gap-2 py-2 md:h-[4.5rem] md:flex-nowrap md:gap-6 md:py-0"
+        class="page-shell app-header-shell relative flex min-h-16 flex-wrap items-center justify-between gap-2 py-2 md:h-[4.5rem] md:flex-nowrap md:gap-6 md:py-0"
         :style="isHomePage ? undefined : { height: '100%', minHeight: '0px', paddingBlock: '0px' }"
       >
         <NuxtLink
@@ -138,8 +140,8 @@ function shareCurrentPage(): void {
                 decoding="async"
               >
             </span>
-            <span class="hidden truncate text-base font-bold text-zinc-950 dark:text-zinc-100 sm:inline">迎新指南</span>
-            <span class="hidden shrink-0 text-[11px] font-medium text-zinc-500 dark:text-zinc-400 sm:inline">学生整理 · 非官方</span>
+            <span class="truncate text-[13px] font-bold text-zinc-950 dark:text-zinc-100 sm:text-base">迎新指南</span>
+            <span class="hidden shrink-0 whitespace-nowrap text-[11px] font-medium text-zinc-500 dark:text-zinc-400 sm:inline">学生整理 · 非官方</span>
           </span>
         </NuxtLink>
 
@@ -188,9 +190,9 @@ function shareCurrentPage(): void {
           </button>
         </div>
 
-        <div class="relative z-20 flex shrink-0 items-center gap-0 md:gap-1">
+        <div class="relative z-20 flex shrink-0 items-center gap-1 max-md:-mr-2 md:gap-1.5 [&_.iconify]:size-5">
           <UButton
-            v-if="!isAuthenticated"
+            v-if="!isAuthenticated && !isAccountPage"
             to="/login"
             icon="i-lucide-user-round"
             color="primary"
@@ -201,7 +203,7 @@ function shareCurrentPage(): void {
             <span class="hidden sm:inline">登录</span>
           </UButton>
           <UButton
-            v-else
+            v-else-if="!isAccountPage"
             to="/me"
             icon="i-lucide-user-round"
             color="neutral"
@@ -318,3 +320,13 @@ function shareCurrentPage(): void {
     />
   </div>
 </template>
+
+<style scoped>
+/* 手机端顶栏按首页的内缩走：page-shell 默认两侧各 12px，首页栏是 16px，
+   不改 page-shell 本体，避免正文跟着变窄。 */
+@media (max-width: 767px) {
+  .app-header-shell {
+    width: calc(100% - 2rem);
+  }
+}
+</style>

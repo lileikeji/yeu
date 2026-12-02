@@ -153,8 +153,10 @@ test('粒子渲染限制高分屏开销并避免每帧重画背景网格', () =>
 test('首页不因装饰动画而被隐藏或禁用', () => {
   assert.doesNotMatch(homeSource, /introActive/)
   assert.doesNotMatch(homeSource, /pointer-events-none[^\n]*intro/)
-  assert.match(homeSource, /animate-spring-up/)
-  assert.match(homeSource, /v-show="activeHomeMode === 'full'"/)
+  // T-042 移动端重构后首页不再套用入场装饰类，主体可见性只由首页模式与开场状态解耦决定。
+  assert.doesNotMatch(homeSource, /animate-spring-up/)
+  assert.match(homeSource, /<div\s+v-show="activeHomeMode === 'full'"\s+class="mhome__shell"/)
+  assert.doesNotMatch(homeSource, /mhome__shell[^>]*showIntro/)
 })
 
 test('开场动画失败静默降级且不向生产控制台写调试错误', () => {

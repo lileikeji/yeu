@@ -110,9 +110,8 @@ test('public pages expose dialable public phone contacts', () => {
   assert.match(campusPage, /parsePublicPhoneContacts/)
   assert.match(campusPage, /departmentPhoneContacts/)
   assert.match(campusPage, /:href="phone\.href"/)
-  assert.match(homePage, /homeHotlines/)
-  assert.match(homePage, /v-for="hotline in homeHotlines"/)
-  assert.match(homePage, /hotline\.phone/)
+  // T-042 移动端重构后首页热线块（homeHotlines）移除，拨号入口保留在部门页与地图浮窗。
+  assert.doesNotMatch(homePage, /homeHotlines|v-for="hotline in /)
   assert.doesNotMatch(homePage, /href="tel:110"|href="tel:119"|href="tel:120"/)
 
   const hotlinesSource = readFileSync(resolve('data/hotlines.ts'), 'utf8')

@@ -13,6 +13,7 @@ import {
   isThemePalette,
   resolveThemePalette
 } from '../app/utils/theme-mode'
+import { detectMotionSupport } from '../app/composables/useSupports'
 
 const css = readFileSync(resolve('app/assets/css/main.css'), 'utf8')
 const vueSource = readFileSync(resolve('app/components/ThemeModeToggle.vue'), 'utf8')
@@ -23,7 +24,7 @@ const vueSource = readFileSync(resolve('app/components/ThemeModeToggle.vue'), 'u
 
 function relativeLuminance(hex: string): number {
   const value = hex.replace('#', '')
-  const [r, g, b] = [0, 2, 4].map(offset => {
+  const [r, g, b] = [0, 2, 4].map((offset) => {
     const channel = Number.parseInt(value.slice(offset, offset + 2), 16) / 255
     return channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4
   })
@@ -72,13 +73,13 @@ test('A4: isThemePalette 只认在册四套', () => {
 test('B5: boot script 白名单与 THEME_PALETTE_IDS 一致，仍写 data-palette', () => {
   assert.ok(THEME_BOOT_SCRIPT.includes('yeu-palette'), 'boot script 未读取 yeu-palette')
   assert.ok(THEME_BOOT_SCRIPT.includes('data-palette'), 'boot script 未写 data-palette')
-  assert.ok(THEME_BOOT_SCRIPT.includes("'paper'"), 'boot script 白名单缺少 paper')
-  assert.ok(!THEME_BOOT_SCRIPT.includes("'green'"), 'boot script 仍残留 green 白名单')
+  assert.ok(THEME_BOOT_SCRIPT.includes('\'paper\''), 'boot script 白名单缺少 paper')
+  assert.ok(!THEME_BOOT_SCRIPT.includes('\'green\''), 'boot script 仍残留 green 白名单')
 })
 
 test('B6: boot script 保留暗色切换', () => {
-  assert.ok(THEME_BOOT_SCRIPT.includes("classList.toggle('dark'"))
-  assert.ok(THEME_BOOT_SCRIPT.includes("classList.toggle('light'"))
+  assert.ok(THEME_BOOT_SCRIPT.includes('classList.toggle(\'dark\''))
+  assert.ok(THEME_BOOT_SCRIPT.includes('classList.toggle(\'light\''))
 })
 
 // C. main.css 结构
@@ -165,9 +166,151 @@ test('G14: 品牌 logo 与主题按钮图标由 CSS 切明暗，不按 isDark �
   assert.ok(vueSource.includes('i-lucide-sun'), '主题按钮缺少太阳图标')
   assert.ok(vueSource.includes('i-lucide-moon'), '主题按钮缺少月亮图标')
   assert.ok(
-    vueSource.includes('dark:hidden') && vueSource.includes('dark:block'),
+    // 图标外包自绘 span 再挂工具类：@nuxt/icon 的 .iconify 规则会盖掉 svg 自身的 hidden/dark:hidden
+    vueSource.includes('flex dark:hidden') && vueSource.includes('hidden dark:flex'),
     '主题按钮图标未用 CSS 切明暗'
   )
   assert.doesNotMatch(vueSource, /:icon="/, '主题按钮仍条件绑定图标，首屏会 hydration mismatch')
   assert.doesNotMatch(vueSource, /isDark/, '主题按钮仍按 isDark 派生渲染，首屏会 hydration mismatch')
+})
+
+// H. 动效 token 与 @supports 降级（P-017 motion.md §4 / §5）
+
+const MOTION_TIME_VALUES = {
+  '--motion-quick': '120ms',
+  '--motion-fast': '160ms',
+  '--motion-base': '200ms',
+  '--motion-normal': '220ms',
+  '--motion-medium': '240ms',
+  '--motion-slow': '320ms',
+  '--motion-delay': '120ms',
+  '--stagger-1': '40ms',
+  '--stagger-2': '60ms'
+} as const
+
+function cssTokenValue(name: string): string | undefined {
+  return css.match(new RegExp(name + ':\\s*([^;]+);'))?.[1].trim()
+}
+
+const SPRING_FULL = 'linear(0, 0.009, 0.035 2.1%, 0.141, 0.281 6.7%, 0.723 12.9%, 0.938 16.7%, 1.017, 1.077, 1.121, 1.149 24.3%, 1.159, 1.163, 1.161, 1.154 29.9%, 1.129 32.8%, 1.051 39.6%, 1.017 43.1%, 0.991, 0.977 51%, 0.974 53.8%, 0.975 57.1%, 0.981 60.3%, 1 65%, 1.011 69.3%, 1.014 72.4%, 1.009 78.3%, 1.003 86.6%, 1)'
+
+test('H15: 六档时长与交错/编排延迟 token 与 motion.md 完全一致', () => {
+  for (const [name, value] of Object.entries(MOTION_TIME_VALUES)) {
+    assert.equal(cssTokenValue(name), value, name + ' 与 motion.md 不一致')
+  }
+  assert.equal(cssTokenValue('--motion-rise'), '8px', '进场位移基准被改坏')
+  assert.equal(cssTokenValue('--motion-press-scale'), '0.995', '按压缩放基准被改坏')
+  assert.equal(
+    cssTokenValue('--press-bg'),
+    'var(--surface-sunken, color-mix(in oklab, var(--ink) 6%, var(--surface)))',
+    'M3 按压底色主值不是 --surface-sunken'
+  )
+})
+
+test('H16: 两条曲线 token 存在，弹簧是 linear() 且带 @supports 降级', () => {
+  assert.equal(cssTokenValue('--ease-standard'), 'cubic-bezier(0.2, 0, 0, 1)')
+  assert.equal(cssTokenValue('--ease-spring'), SPRING_FULL, '弹簧曲线被截断或改写')
+  const fallbackBlock = css.match(/@supports not \(transition-timing-function: linear\(0, 1\)\)\s*\{([\s\S]*?)\n\}/)?.[1] ?? ''
+  assert.ok(fallbackBlock, 'linear() 不支持时缺少 --ease-spring 的贝塞尔降级')
+  const fallbackDecls = [...fallbackBlock.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)].map(m => [m[1], m[2]!.trim()])
+  assert.deepEqual(fallbackDecls, [['--ease-spring', 'cubic-bezier(0.34, 1.56, 0.64, 1)']], '@supports 块只应覆盖 --ease-spring')
+})
+
+test('H17: reduced-motion 把位移与缩放归零，只留 120ms 透明度档', () => {
+  const block = css.match(/@media \(prefers-reduced-motion: reduce\)\s*\{([\s\S]*?)\n\}/)?.[1] ?? ''
+  assert.ok(block, '缺少 prefers-reduced-motion: reduce 块')
+  assert.match(block, /--motion-rise:\s*0px/)
+  assert.match(block, /--motion-press-scale:\s*1;/)
+  assert.equal(cssTokenValue('--motion-quick'), '120ms', 'reduced-motion 只留 120ms 透明度档的前提被改坏')
+})
+
+test('H18: useSupports 把四项能力探测映射成能力表', () => {
+  const seen: string[] = []
+  const support = detectMotionSupport({
+    supports: (property, value) => {
+      seen.push(property + ':' + value)
+      return property === 'transition-timing-function' || property === 'animation-timeline'
+    },
+    startViewTransition: true
+  })
+  assert.deepEqual(support, {
+    springEasing: true,
+    startingStyle: false,
+    scrollTimeline: true,
+    viewTransition: true
+  })
+  assert.deepEqual(seen, [
+    'transition-timing-function:linear(0, 1)',
+    'transition-behavior:allow-discrete',
+    'animation-timeline:view()'
+  ])
+})
+
+// I. 三页与两个共用件的 token 消费（P-017 motion.md §3：组件里不写字面量）
+
+const MOTION_TARGETS = [
+  'app/pages/index.vue',
+  'app/pages/procedures/index.vue',
+  'app/pages/guides/index.vue',
+  'app/components/mobile/AccordionGroup.vue',
+  'app/components/mobile/GalleryTile.vue'
+] as const
+
+const MOTION_TOKEN_NAMES = new Set<string>([
+  ...Object.keys(MOTION_TIME_VALUES),
+  '--motion-rise',
+  '--motion-press-scale',
+  '--ease-standard',
+  '--ease-spring'
+])
+
+const motionSources = new Map(
+  MOTION_TARGETS.map(file => [file, readFileSync(resolve(file), 'utf8')] as const)
+)
+
+function motionDeclarations(source: string): string[] {
+  const withoutComments = source.replace(/\/\*[\s\S]*?\*\//g, '')
+  return [...withoutComments.matchAll(/\b(?:animation|transition)(?:-[a-z]+)?\s*:\s*([^;]+);/g)].map(match =>
+    match[1]!.trim()
+  )
+}
+
+test('I19: 三页与两个共用件只引用已定义的动效 token', () => {
+  for (const file of MOTION_TARGETS) {
+    const source = motionSources.get(file)!
+    for (const match of source.matchAll(/var\((--(?:motion|stagger|ease)-[a-z0-9-]+)/g)) {
+      assert.ok(MOTION_TOKEN_NAMES.has(match[1]!), file + ' 引用了未定义的动效 token ' + match[1])
+    }
+  }
+})
+
+test('I20: 首页的时长与曲线全部走 token，无裸毫秒与裸贝塞尔', () => {
+  const declarations = motionDeclarations(motionSources.get('app/pages/index.vue')!)
+  assert.ok(declarations.length >= 10, '首页动效声明数量异常，扫描口径可能失效')
+  for (const declaration of declarations) {
+    const withoutVars = declaration.replace(/var\([^)]*\)/g, '')
+    assert.doesNotMatch(withoutVars, /\b\d+(?:\.\d+)?ms\b/, '首页仍有裸毫秒：' + declaration)
+    assert.doesNotMatch(withoutVars, /cubic-bezier\(|linear\(/, '首页仍有裸曲线：' + declaration)
+  }
+})
+
+test('I21: token fallback 与定义一致，变量失效时观感不漂移', () => {
+  for (const file of MOTION_TARGETS) {
+    const source = motionSources.get(file)!
+    for (const match of source.matchAll(/var\((--(?:motion|stagger)-[a-z0-9-]+),\s*([^)]+)\)/g)) {
+      const expected = cssTokenValue(match[1]!)
+      assert.ok(expected, file + ' 的 ' + match[1] + ' 未在 main.css 定义')
+      assert.equal(match[2]!.trim(), expected, file + ' 的 ' + match[1] + ' fallback 与 token 不一致')
+    }
+  }
+})
+
+test('I22: 五个目标文件都带 reduced-motion 覆盖，且不写死曲线', () => {
+  for (const file of MOTION_TARGETS) {
+    const source = motionSources.get(file)!
+    assert.doesNotMatch(source, /cubic-bezier\(|linear\(/, file + ' 写死了曲线')
+    const block = source.match(/@media \(prefers-reduced-motion: reduce\)\s*\{([\s\S]*?)\n\}/)?.[1] ?? ''
+    assert.ok(block, file + ' 缺少 prefers-reduced-motion: reduce 块')
+    assert.match(block, /(?:animation|transition)(?:-[a-z]+)?\s*:/, file + ' 的 reduced-motion 块未覆盖动效声明')
+  }
 })

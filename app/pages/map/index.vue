@@ -7,6 +7,7 @@ import type {
   MapProvider,
   MapProviderId
 } from '~~/map/core/provider'
+import type { MapDevProbeSnapshot, MapDevQuery } from '~~/map/core/dev-probe'
 import { officialSources } from '~~/data/seeds/public-content'
 import { haversineMeters } from '~~/shared/utils/bus-route-progress'
 import { gcj02ToWgs84 } from '~~/shared/utils/coordinate-convert'
@@ -990,6 +991,250 @@ interface PinSelection {
 
 const pinSelection = shallowRef<PinSelection | null>(null)
 const pinAnchor = shallowRef<{ x: number, y: number } | null>(null)
+
+// ---------------------------------------------------------------------------
+// dev-only 调试探针（webgpu.md §8 N0 / §8.1）：参数白名单 + ?fixture=pins200 + ?measure=dom。
+// 生产构建 import.meta.dev 为 false，整段不执行，window.__mapProbe 也不会创建。
+// ---------------------------------------------------------------------------
+type MapDevProbeModule = typeof import('~~/map/core/dev-probe')
+const mapDevProbe = shallowRef<MapDevProbeModule | null>(null)
+const mapDevQuery = shallowRef<MapDevQuery | null>(null)
+if (import.meta.dev && typeof window !== 'undefined') {
+  // 探针实现只在 dev 里按需拉取：静态 import 会把它整段打进生产首页 chunk。
+  void import('~~/map/core/dev-probe').then((module) => {
+    mapDevProbe.value = module
+    mapDevQuery.value = module.parseMapDevQuery(window.location.search)
+  })
+}
+interface MapDevPin { id: string, x: number, y: number, color?: string }
+const mapDevPins = shallowRef<MapDevPin[]>([])
+const mapDevLine = shallowRef('')
+const mapDevOverlayCanvas = ref<HTMLCanvasElement | null>(null)
+let mapDevOverlay: import('~/gpu/overlay/renderer').OverlayRenderer | null = null
+let mapDevGeometry: typeof import('~/gpu/overlay/geometry') | null = null
+const mapDevMarks = computed(() => (mapDevProbe.value?.DEV_ANCHORS ?? []).map(anchor => ({
+  id: anchor.id,
+  x: mapDevProbe.value?.DEV_ANCHOR_SCREEN[anchor.id]?.x ?? 0,
+  y: mapDevProbe.value?.DEV_ANCHOR_SCREEN[anchor.id]?.y ?? 0
+})))
+let mapDevFrame = 0
+let mapDevRefreshQueued = 0
+let mapDevViewportChanges = 0
+let mapDevSignature = ''
+let mapDevLayersHidden = false
+interface MapDevBusLike { busId: string, lng: number, lat: number }
+interface MapDevRouteLike { routeId: string, polyline?: Array<{ lng: number, lat: number }> }
+const mapDevTransit = shallowRef<{ routes: MapDevRouteLike[], buses: MapDevBusLike[] }>({ routes: [], buses: [] })
+
+const mapDevFixturePins = computed(() => {
+  const query = mapDevQuery.value
+  const probe = mapDevProbe.value
+  return query?.fixture === 'pins200' && probe
+    ? probe.buildPinFixture({ lng: query.lng, lat: query.lat, crs: 'WGS84' })
+    : []
+})
+const mapDevFixtureLine = computed(() => {
+  const query = mapDevQuery.value
+  const probe = mapDevProbe.value
+  return query?.fixture === 'pins200' && probe
+    ? probe.buildFixturePolyline({ lng: query.lng, lat: query.lat, crs: 'WGS84' })
+    : []
+})
+
+/** 同一份数据挂到 window：探针只读它，不反过来调页面函数。 */
+function publishMapDevProbe(payload: MapDevProbeSnapshot): void {
+  const globalKey = mapDevProbe.value?.DEV_PROBE_GLOBAL
+  if (!globalKey) return
+  ;(window as unknown as Record<string, unknown>)[globalKey] = payload
+}
+
+const round2 = (value: number): number => Math.round(value * 100) / 100
+
+/** 逐帧重算覆盖物：POI / 校车 / 折线 / 三点锚 / 图层 visibility 一次性写进 window.__mapProbe。 */
+function refreshMapDevOverlay(): void {
+  const query = mapDevQuery.value
+  const provider = mapProvider.value
+  const element = mapElement.value
+  if (!query || !provider || !element) return
+  const project = (point: GeoPoint): { x: number, y: number } | null => provider.projectToScreen?.(point) ?? null
+  const hideProviderLayers = query.overlay === 'webgpu' && mapDevOverlay?.ready === true
+  if (hideProviderLayers) {
+    const visibility = provider.getLayerVisibility?.() ?? {}
+    const leaking = Object.keys(visibility).some(id => visibility[id] && /(poi|bus|transit|cluster)/.test(id))
+    if (leaking || !mapDevLayersHidden) provider.setBusinessLayersVisible?.(false)
+  } else if (mapDevLayersHidden) {
+    provider.setBusinessLayersVisible?.(true)
+  }
+  mapDevLayersHidden = hideProviderLayers
+  const pins: MapDevPin[] = []
+  const lines: MapDevPin[][] = []
+  if (query.fixture === 'pins200') {
+    for (let index = 0; index < mapDevFixturePins.value.length; index += 1) {
+      const screen = project(mapDevFixturePins.value[index]!)
+      if (screen) pins.push({ id: String(index), x: round2(screen.x), y: round2(screen.y) })
+    }
+    const fixtureLine: MapDevPin[] = []
+    for (let index = 0; index < mapDevFixtureLine.value.length; index += 1) {
+      const screen = project(mapDevFixtureLine.value[index]!)
+      if (screen) fixtureLine.push({ id: 'line-' + index, x: round2(screen.x), y: round2(screen.y) })
+    }
+    if (fixtureLine.length > 1) lines.push(fixtureLine)
+  } else {
+    for (const poi of filteredPois.value) {
+      if (!poi.point) continue
+      const screen = project(poi.point)
+      if (screen) pins.push({ id: poi.id, x: round2(screen.x), y: round2(screen.y) })
+    }
+    for (const bus of mapDevTransit.value.buses) {
+      const screen = project({ lng: bus.lng, lat: bus.lat, crs: 'WGS84' })
+      if (screen) pins.push({ id: 'bus-' + bus.busId, x: round2(screen.x), y: round2(screen.y), color: '#1a6cf5' })
+    }
+    for (const route of mapDevTransit.value.routes) {
+      const routeLine: MapDevPin[] = []
+      for (let index = 0; index < (route.polyline?.length ?? 0); index += 1) {
+        const point = route.polyline![index]!
+        const screen = project({ lng: point.lng, lat: point.lat, crs: 'WGS84' })
+        if (screen) routeLine.push({ id: route.routeId + '-' + index, x: round2(screen.x), y: round2(screen.y) })
+      }
+      if (routeLine.length > 1) lines.push(routeLine)
+    }
+  }
+  const colored = pins.reduce((sum, pin) => sum + (pin.color ? 1 : 0), 0)
+  const vertexCount = lines.reduce((sum, line) => sum + line.length, 0)
+  const signature = pins.length + ':' + lines.length + ':' + pins[0]?.x + ',' + pins[0]?.y + ':' + (pins[pins.length - 1]?.x ?? 0) + ',' + (pins[pins.length - 1]?.y ?? 0) + ':' + colored + ':' + vertexCount
+  if (signature !== mapDevSignature) {
+    mapDevSignature = signature
+    mapDevPins.value = pins
+    mapDevLine.value = lines.map(line => line.map(point => point.x + ',' + point.y).join(' ')).join(' ')
+  }
+  if (hideProviderLayers) mapDevOverlay?.setScene(pins, lines)
+  const desiredVisible = provider.getLayerVisibility?.() ?? {}
+  publishMapDevProbe({
+    provider: provider.id,
+    camera: provider.getCamera?.() ?? { zoom: 0, bearing: 0, pitch: 0 },
+    providerLayers: desiredVisible,
+    glass: query.glass,
+    overlay: query.overlay,
+    fixture: query.fixture,
+    measure: query.measure,
+    pinCount: pins.length,
+    pinExpected: pins.map(pin => ({ id: pin.id, x: pin.x, y: pin.y })),
+    anchors: mapDevProbe.value?.measureDevAnchors(project) ?? [],
+    viewportChanges: mapDevViewportChanges,
+    viewport: { width: element.clientWidth, height: element.clientHeight }
+  })
+}
+
+/** 单发刷新：tick 与视口回调都只排一次，避免每帧重入。 */
+function scheduleMapDevRefresh(): void {
+  if (!mapDevQuery.value?.active || mapDevRefreshQueued) return
+  mapDevRefreshQueued = requestAnimationFrame(() => {
+    mapDevRefreshQueued = 0
+    refreshMapDevOverlay()
+  })
+}
+
+let mapDevDprQuery: MediaQueryList | null = null
+let mapDevDprListener: (() => void) | null = null
+
+/**
+ * 只换 DPR（拖窗到另一块屏、系统缩放变化）时 CSS 尺寸不变，ResizeObserver 不会触发，
+ * 背衬尺寸还停在旧 DPR 上，画面会糊。按当前 DPR 挂一次性监听，命中后重建并重新武装。
+ */
+function watchMapDevDpr(canvas: HTMLCanvasElement): void {
+  stopMapDevDpr()
+  const query = window.matchMedia('(resolution: ' + (window.devicePixelRatio || 1) + 'dppx)')
+  const onChange = (): void => {
+    mapDevOverlay?.resize(canvas.clientWidth, canvas.clientHeight, window.devicePixelRatio || 1)
+    refreshMapDevOverlay()
+    watchMapDevDpr(canvas)
+  }
+  query.addEventListener('change', onChange, { once: true })
+  mapDevDprQuery = query
+  mapDevDprListener = onChange
+}
+
+function stopMapDevDpr(): void {
+  if (!mapDevDprQuery || !mapDevDprListener) return
+  mapDevDprQuery.removeEventListener('change', mapDevDprListener)
+  mapDevDprQuery = null
+  mapDevDprListener = null
+}
+
+watch(mapDevQuery, (state, _outerPrevious, cleanup) => {
+  if (!state?.active) return
+  const stopCanvas = watch(mapDevOverlayCanvas, async (canvas, _previous, cleanup) => {
+    if (!canvas || mapDevQuery.value?.overlay !== 'webgpu') return
+    const [rendererModule, geometryModule] = await Promise.all([
+      import('~/gpu/overlay/renderer'),
+      import('~/gpu/overlay/geometry')
+    ])
+    mapDevGeometry = geometryModule
+    if (!canvas.isConnected) return
+    const renderer = new rendererModule.OverlayRenderer()
+    mapDevOverlay = renderer
+    await renderer.mount(canvas)
+    renderer.resize(canvas.clientWidth, canvas.clientHeight, window.devicePixelRatio || 1)
+    refreshMapDevOverlay()
+    const observer = new ResizeObserver(() => {
+      renderer.resize(canvas.clientWidth, canvas.clientHeight, window.devicePixelRatio || 1)
+      refreshMapDevOverlay()
+    })
+    observer.observe(canvas)
+    watchMapDevDpr(canvas)
+    cleanup(() => {
+      stopMapDevDpr()
+      observer.disconnect()
+      renderer.destroy()
+      if (mapDevOverlay === renderer) mapDevOverlay = null
+    })
+  }, { immediate: true })
+  ;(window as unknown as Record<string, unknown>).__mapOverlayProbe = {
+    readPins: () => mapDevOverlay?.readPins() ?? null,
+    readVisible: () => mapDevOverlay?.readVisible() ?? null,
+    redraw: () => { mapDevOverlay?.invalidate() },
+    hitTest: (x: number, y: number) => mapDevGeometry?.hitTestPins(mapDevPins.value, x, y, 7) ?? null,
+    get pinCount() { return mapDevPins.value.length }
+  }
+  const stopProvider = watch([mapDevQuery, mapProvider], ([query, provider], _previous, cleanup) => {
+    if (!provider || !query?.active) return
+    mapDevLayersHidden = false
+    const desired = {
+      center: { lng: query.lng, lat: query.lat, crs: 'WGS84' as const },
+      zoom: query.zoom,
+      bearing: query.bearing
+    }
+    let settleFrames = 0
+    const tick = (): void => {
+      mapDevFrame = 0
+      const current = mapProvider.value
+      if (!current) return
+      const camera = current.getCamera?.()
+      if (camera && (Math.abs(camera.zoom - desired.zoom) > 0.001 || Math.abs(camera.bearing - desired.bearing) > 0.001)) {
+        current.setCamera?.(desired)
+      }
+      scheduleMapDevRefresh()
+      settleFrames += 1
+      if (settleFrames < 240) mapDevFrame = requestAnimationFrame(tick)
+    }
+    const stop = provider.onViewportChange?.(() => {
+      mapDevViewportChanges += 1
+      scheduleMapDevRefresh()
+    })
+    mapDevFrame = requestAnimationFrame(tick)
+    cleanup(() => {
+      stop?.()
+      if (mapDevFrame) cancelAnimationFrame(mapDevFrame)
+      if (mapDevRefreshQueued) cancelAnimationFrame(mapDevRefreshQueued)
+      mapDevFrame = 0
+      mapDevRefreshQueued = 0
+    })
+  }, { immediate: true })
+  cleanup(() => {
+    stopCanvas()
+    stopProvider()
+  })
+})
 /** 锚点是合成的（地点没有坐标 / 地图未就绪）：不画箭头。 */
 const pinDetached = shallowRef(false)
 let pinAnchorRaf = 0
@@ -1632,6 +1877,13 @@ const {
   // 桌面分支保持跟车（点面板里的车全靠轮询把镜头带过去）；手机只在面板折叠时跟，一抬起就让位。
   canFollowVehicle: () => panelIsDesktop.value || mobileSheetState.value === 'collapsed'
 })
+
+// N2：真实校车线路 / 车标投影要等 useMapTransit 初始化后才能读到，dev 层用这个 ref 后置接线。
+watch([mapDevQuery, busRoutes, busVehicles], ([query, routes, buses]) => {
+  if (!query?.active) return
+  mapDevTransit.value = { routes, buses }
+  scheduleMapDevRefresh()
+}, { immediate: true })
 
 // 跟车停跟的真实落点：上面那份读取器在这里拿到实现。
 vehicleFollowStopper = closeVehicleDetails
@@ -2972,6 +3224,54 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
           class="h-full w-full outline-none"
         />
       </div>
+      <!-- dev-only 调试层（webgpu.md §8 N0）：?fixture=pins200 的 200 个图钉与 30 点折线、
+           ?measure=dom 的 1px data-pin-id 调试块。生产构建 mapDevQuery 恒为 null，这里不渲染。 -->
+      <div
+        v-if="mapDevQuery && mapDevQuery.active"
+        class="pointer-events-none absolute inset-0 z-[var(--z-glass-top)]"
+        aria-hidden="true"
+        data-map-dev-overlay
+      >
+        <canvas
+          v-if="mapDevQuery.overlay === 'webgpu'"
+          ref="mapDevOverlayCanvas"
+          class="pointer-events-none absolute inset-0 h-full w-full"
+          data-map-dev-overlay-canvas
+        />
+        <template v-if="mapDevQuery.overlay !== 'webgpu'">
+          <svg
+            class="absolute inset-0 h-full w-full"
+            fill="none"
+          >
+            <polyline
+              :points="mapDevLine"
+              stroke="rgb(220, 38, 38)"
+              stroke-width="1.5"
+            />
+          </svg>
+          <span
+            v-for="pin in mapDevPins"
+            :key="pin.id"
+            class="absolute left-0 top-0 size-3.5 rounded-full"
+            :style="{ transform: `translate3d(${pin.x}px, ${pin.y}px, 0)`, backgroundColor: '#e2452f', marginLeft: '-7px', marginTop: '-7px' }"
+            :data-pin-at="pin.id"
+          >
+            <i
+              v-if="mapDevQuery.measure === 'dom'"
+              class="absolute left-1/2 top-1/2 block size-px opacity-0"
+              :data-pin-id="pin.id"
+            />
+          </span>
+        </template>
+        <span
+          v-for="mark in mapDevMarks"
+          :key="`mark-${mark.id}`"
+          class="absolute left-0 top-0 size-2 bg-[#dc2626]"
+          :style="{ transform: `translate3d(${mark.x}px, ${mark.y}px, 0)`, marginLeft: '-4px', marginTop: '-4px' }"
+          :data-anchor-id="mark.id"
+        />
+      </div>
+
       <!-- 玻璃折射画布：由 useMapGlassRefraction.attach() 在这里建 canvas。
            必须在地图之上、所有浮层之下（z-18）；浮层自己只留白纱，弯折的底图由这一层画。 -->
       <div

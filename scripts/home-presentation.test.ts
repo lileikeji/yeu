@@ -14,6 +14,7 @@ import type { ApiProcedure } from '../shared/types/server'
 
 const pageSource = readFileSync(resolve('app/pages/index.vue'), 'utf8')
 const utilSource = readFileSync(resolve('app/utils/home-presentation.ts'), 'utf8')
+const compactHomeSource = readFileSync(resolve('app/components/home/HomeCompactWechatGuide.vue'), 'utf8')
 
 function sampleProcedure(overrides: Partial<ApiProcedure> = {}): ApiProcedure {
   return {
@@ -63,27 +64,34 @@ function sampleProcedureStep(title: string, timeText: string) {
   }
 }
 
-test('home page is a thin shell over home-presentation util', () => {
-  assert.match(
-    pageSource,
-    /from ['"]~~\/app\/utils\/home-presentation['"]/
-  )
-  assert.match(pageSource, /buildHomeEssentialActions/)
+test('home page keeps home-presentation wiring through the mobile shell and compact guide', () => {
+  assert.match(pageSource, /from ['"]~~\/app\/utils\/home-presentation['"]/)
   assert.match(pageSource, /buildHomeSearchTarget/)
-  assert.match(pageSource, /homeTimelineStages/)
-  assert.match(pageSource, /homeMoreEntries/)
   assert.match(pageSource, /useFreshmanChecklist/)
   assert.match(pageSource, /\/checklist/)
   assert.match(pageSource, /<IntroOverlay/)
+  assert.match(pageSource, /<HomeCompactWechatGuide/)
+  // T-042 移动端重构：首页正文自绘后，三组 home-presentation 数据由紧凑首页消费。
+  assert.match(compactHomeSource, /from ['"]~~\/app\/utils\/home-presentation['"]/)
+  assert.match(compactHomeSource, /buildHomeEssentialActions/)
+  assert.match(compactHomeSource, /homeTimelineStages/)
+  assert.match(compactHomeSource, /homeMoreEntries/)
   assert.match(utilSource, /export function buildHomeEssentialActions/)
+  assert.match(utilSource, /export function buildHomeSearchTarget/)
 })
 
-test('home timeline and secondary actions remain comfortable to tap on mobile', () => {
-  assert.match(pageSource, /<button[\s\S]*v-for="\(stage, index\) in timelineStages"/)
-  assert.match(pageSource, /class="min-h-10 border-b-2/)
-  assert.match(pageSource, /:to="activeTimelineStage\.to"/)
-  assert.match(pageSource, /class="mt-1 inline-flex min-h-10 items-center gap-1/)
-  assert.match(pageSource, /class="group flex min-h-16 items-center gap-3/)
+test('home bar, menu and stage links keep comfortable tap targets on mobile', () => {
+  assert.match(pageSource, /\.mhome__bar \{[^}]*height:\s*44px/)
+  assert.match(pageSource, /\.mhome__menu \{[^}]*width:\s*40px/)
+  assert.match(pageSource, /\.mhome__menu \{[^}]*height:\s*40px/)
+  assert.match(pageSource, /\.mhome__navlink \{[^}]*min-height:\s*44px/)
+  assert.match(pageSource, /class="mhome__menu"/)
+  assert.match(pageSource, /:aria-expanded="menuOpen"/)
+  assert.match(pageSource, /:to="item\.to"/)
+  assert.match(pageSource, /class="mhome__navlink"/)
+  assert.match(pageSource, /v-model="placeQuery"/)
+  assert.match(pageSource, /variant="home"/)
+  assert.match(pageSource, /placeholder="搜索地点、办事、指南"/)
 })
 
 test('home essential actions and timeline keep freshman-first copy', () => {
@@ -137,10 +145,14 @@ test('home essential actions and timeline keep freshman-first copy', () => {
   assert.equal(homeMoreEntries[9]?.to, 'https://dz.lileikeji.top/uploads/releases/download.php')
   assert.equal(homeMoreEntries[9]?.external, true)
   assert.doesNotMatch(JSON.stringify(homeMoreEntries), /线索/)
-  assert.match(pageSource, /服务导航/)
-  assert.match(pageSource, /currentCohortLabel.*入学指南/s)
-  assert.match(pageSource, /placeholder="搜索校园信息，或输入你的问题"/)
-  assert.doesNotMatch(pageSource, /先从这里开始|快递或商铺/)
+  // 自绘首页的三块正文：今日必办、进度阶段与今日公告。
+  assert.match(pageSource, /class="mhome__title"[\s\S]*?今天先办三件事/)
+  assert.match(pageSource, /checklistSummary\.remainingCount/)
+  assert.match(pageSource, /currentCohortLabel/)
+  assert.match(pageSource, /今日必办/)
+  assert.match(pageSource, /placeholder="搜索地点、办事、指南"/)
+  assert.doesNotMatch(pageSource, /先从这里开始|快递或商铺|服务导航/)
+  assert.doesNotMatch(pageSource, /placeholder="搜索校园信息，或输入你的问题"/)
 })
 
 test('home puts its student-run status, official entry points and correction path up front', () => {
@@ -161,7 +173,9 @@ test('home puts its student-run status, official entry points and correction pat
   )
   assert.equal(homeTrustNotice.links.find(link => link.label === '看信息从哪来')?.to, '/sources')
   assert.equal(homeTrustNotice.links.find(link => link.label === '反馈纠错')?.to, '/feedback')
-  assert.match(pageSource, /currentCohortLabel.*重要时间/s)
+  assert.match(pageSource, /class="mhome__meta"/)
+  assert.match(pageSource, /currentCohortLabel/)
+  assert.match(pageSource, /学生整理/)
   assert.doesNotMatch(JSON.stringify(homeTrustNotice), /来源库|核验|治理/)
 })
 
