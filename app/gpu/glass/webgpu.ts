@@ -29,6 +29,8 @@ const BUFFER_USAGE_STORAGE = 0x80 | 0x8 // STORAGE | COPY_DST
 const TEXTURE_USAGE_SAMPLED = 0x4 | 0x2 | 0x10 // TEXTURE_BINDING | COPY_DST | RENDER_ATTACHMENT
 const UNIFORM_SIZE = 64
 const TARGET_STRIDE = 12 * 4
+// bbox 尺寸每帧会因面板动画小幅变化：按 64px 桶分配纹理，避免逐帧销毁重建。
+const TEXTURE_BUCKET = 64
 const TARGET_BUFFER_SIZE = TARGET_STRIDE * MAX_GLASS_QUADS
 
 const GLASS_WGSL = `
@@ -92,7 +94,9 @@ fn sampleSrc(uvFull: vec2f) -> vec3f {
   // 与 uvFull = uvBbox * bbox.zw + bbox.xy 互为逆变换：顶点铺满全屏，片元只从 bbox 局部纹理反解。
   let t = (uvFull - globals.bbox.xy) / max(globals.bbox.zw, vec2f(0.00001));
   let halfTexel = vec2f(0.5) / max(globals.tex.xy, vec2f(1.0));
-  let uvTex = clamp(vec2f(t.x, 1.0 - t.y), halfTexel, vec2f(1.0) - halfTexel);
+  // 纹理按桶分配、比本次 bbox 大：只采样左上角 capture 区域，避免被拉伸。
+  let texScale = globals.tex.zw;
+  let uvTex = clamp(vec2f(t.x, 1.0 - t.y) * texScale, halfTexel, max(texScale - halfTexel, halfTexel));
   return textureSample(sourceTexture, sourceSampler, uvTex).rgb;
 }
 
@@ -208,7 +212,7 @@ export class WebGpuGlassSurface implements GlassSurface {
   private scene: GlassSceneSource | null = null
   private format: GPUTextureFormat = 'bgra8unorm'
   private params: GlassParams = { ...GLASS_DOCK_PARAMS }
-  private frozen = false
+  private uploadFrozen = false
   private destroyed = false
   private frame = 0
   private cssWidth = 1
@@ -216,11 +220,16 @@ export class WebGpuGlassSurface implements GlassSurface {
   private textureUploaded = false
   private lastUploadAt = 0
   private uploadedBBox: GlassBBox | null = null
+  private textureWidth = 1
+  private textureHeight = 1
+  private captureWidth = 1
+  private captureHeight = 1
   /** setup 结果：false 表示 device/context/管线任一环节失败，调用方应回落旧路径。 */
   ready: Promise<boolean> = Promise.resolve(false)
   /** device 丢失时通知页面回落；调用后 surface 已自行 destroy。 */
   onLost: (() => void) | null = null
   private errorHandler: ((event: GPUUncapturedErrorEvent) => void) | null = null
+  private previousErrorHandler: ((event: GPUUncapturedErrorEvent) => void) | null = null
 
   mount(canvas: HTMLCanvasElement): void {
     if (this.destroyed || this.canvas) return
@@ -245,9 +254,10 @@ export class WebGpuGlassSurface implements GlassSurface {
     this.schedule()
   }
 
+  /** 过渡期只冻结底图上传：目标四边形每帧重算，折射边缘继续跟手。 */
   setFrozen(paused: boolean): void {
-    this.frozen = paused
-    if (!paused) this.schedule()
+    this.uploadFrozen = paused
+    this.schedule()
   }
 
   resize(width: number, height: number, dpr: number): void {
@@ -283,9 +293,10 @@ export class WebGpuGlassSurface implements GlassSurface {
     this.pipeline = null
     // device 是共享实例：只解绑自己的 handler，不能清掉其他模块挂的。
     if (this.device && this.errorHandler && this.device.onuncapturederror === this.errorHandler) {
-      this.device.onuncapturederror = null
+      this.device.onuncapturederror = this.previousErrorHandler
     }
     this.errorHandler = null
+    this.previousErrorHandler = null
     this.device = null
     this.onLost = null
     this.canvas = null
@@ -298,8 +309,11 @@ export class WebGpuGlassSurface implements GlassSurface {
     if (!device || this.destroyed || this.canvas !== canvas) return false
     this.device = device
     if (import.meta.dev) {
+      const previous = device.onuncapturederror
+      this.previousErrorHandler = previous
       this.errorHandler = (event) => {
         console.warn('[glass] WebGPU error:', event.error?.message ?? event)
+        previous?.call(device, event)
       }
       device.onuncapturederror = this.errorHandler
     }
@@ -409,10 +423,11 @@ export class WebGpuGlassSurface implements GlassSurface {
     data[9] = 0
     data[10] = GLASS_REFRACT_STRENGTH * dpr
     data[11] = 0
-    data[12] = this.sourceTexture?.width ?? 1
-    data[13] = this.sourceTexture?.height ?? 1
-    data[14] = 0
-    data[15] = 0
+    data[12] = this.textureWidth
+    data[13] = this.textureHeight
+    // 纹理可能比本次 capture 大：着色器只取左上角，需要 capture/纹理的 UV 比例。
+    data[14] = this.captureWidth / Math.max(1, this.textureWidth)
+    data[15] = this.captureHeight / Math.max(1, this.textureHeight)
     device.queue.writeBuffer(buffer, 0, data)
   }
 
@@ -442,11 +457,11 @@ export class WebGpuGlassSurface implements GlassSurface {
   }
 
   private schedule(): void {
-    if (this.destroyed || this.frozen || this.frame !== 0) return
+    if (this.destroyed || this.frame !== 0) return
     this.frame = requestAnimationFrame(() => {
       this.frame = 0
       this.render()
-      if (this.scene && this.canvas && !this.frozen && !this.destroyed) this.schedule()
+      if (this.scene && this.canvas && !this.destroyed) this.schedule()
     })
   }
 
@@ -454,15 +469,25 @@ export class WebGpuGlassSurface implements GlassSurface {
     const device = this.device
     if (!device) return false
     let texture = this.sourceTexture
-    if (!texture || texture.width !== capture.width || texture.height !== capture.height) {
+    // 只有放不下或明显过大时才换纹理；小幅抖动留在桶内，采样时按 capture/纹理比例缩回去。
+    const tooSmall = this.textureWidth < capture.width || this.textureHeight < capture.height
+    const oversized = this.textureWidth > Math.max(TEXTURE_BUCKET, capture.width * 2)
+      || this.textureHeight > Math.max(TEXTURE_BUCKET, capture.height * 2)
+    if (!texture || tooSmall || oversized) {
       texture?.destroy()
+      const width = Math.max(TEXTURE_BUCKET, Math.ceil(capture.width / TEXTURE_BUCKET) * TEXTURE_BUCKET)
+      const height = Math.max(TEXTURE_BUCKET, Math.ceil(capture.height / TEXTURE_BUCKET) * TEXTURE_BUCKET)
       texture = device.createTexture({
-        size: [capture.width, capture.height, 1],
+        size: [width, height, 1],
         format: 'rgba8unorm',
         usage: TEXTURE_USAGE_SAMPLED
       })
       this.sourceTexture = texture
+      this.textureWidth = width
+      this.textureHeight = height
       this.bindGroup = null
+      // 新桶还没写入，copy 失败时不能拿空纹理按旧 capture 比例采样。
+      this.textureUploaded = false
     }
     try {
       device.queue.copyExternalImageToTexture(
@@ -473,6 +498,8 @@ export class WebGpuGlassSurface implements GlassSurface {
     } catch {
       return false
     }
+    this.captureWidth = capture.width
+    this.captureHeight = capture.height
     this.textureUploaded = true
     this.lastUploadAt = performance.now()
     return true
@@ -524,7 +551,7 @@ export class WebGpuGlassSurface implements GlassSurface {
       return
     }
     const now = performance.now()
-    const due = !this.textureUploaded || (!this.frozen && now - this.lastUploadAt >= GLASS_UPLOAD_INTERVAL_MS)
+    const due = !this.textureUploaded || (!this.uploadFrozen && now - this.lastUploadAt >= GLASS_UPLOAD_INTERVAL_MS)
     if (due) {
       const source = scene.source()
       const capture = source ? this.capture?.capture(source, bbox, viewport) : null

@@ -1,5 +1,5 @@
 /**
- * T-043 R1/R2：WebGPU 玻璃骨架、局部 bbox 上传与 dev 开关守门。
+ * T-043 R1/R2/R3：WebGPU 玻璃骨架、局部 bbox 上传、过渡期上传冻结与探针守门。
  *
  * 只断言 R1 的接线契约：档位、回落、接口方法、管线骨架、调度行为、地图页默认 old。
  * 真实 GPU 渲染由 L3 手工/Playwright 验证，这里不 mock WebGPU。
@@ -52,6 +52,12 @@ test('webgpu.ts 走共享 device 与全屏 quad 骨架', () => {
   assert.match(source, /bbox\.xy/)
   assert.match(source, /halfTexel/)
   assert.match(source, /lastUploadAt.*GLASS_UPLOAD_INTERVAL_MS/)
+  // R3：过渡期只冻结上传；纹理按桶分配，采样时缩回 capture 区域。
+  assert.ok(source.includes('private uploadFrozen = false'))
+  assert.ok(source.includes('!this.uploadFrozen && now - this.lastUploadAt >= GLASS_UPLOAD_INTERVAL_MS'))
+  assert.ok(source.includes('const TEXTURE_BUCKET = 64'))
+  assert.ok(source.includes('data[14] = this.captureWidth / Math.max(1, this.textureWidth)'))
+  assert.ok(source.includes('let texScale = globals.tex.zw'))
   // discard 必须在所有 textureSample 之后，否则采样落在非统一控制流里。
   assert.ok(source.indexOf('if (inside <= 0.002)') > source.lastIndexOf('textureSample('))
   // 预乘输出必须钳到 [0,1]：超范围颜色会被合成器当透明，R2 实测过。
@@ -70,10 +76,24 @@ test('地图页玻璃段只认 dev 的 ?glass=new，缺省 old', () => {
   assert.match(page, /push\(glassChipsElement\.value, 0\.5, 2, 0\.25\)/)
   assert.match(page, /push\(mobileSheetElement\.value, 0\.008, 3, 1, 0, 'top', 26, 16\)/)
   assert.match(page, /0\.055, 2\.2, 0\.16, 1, 'all', 14/)
+  // R3：引擎档位要能从 DOM 读出来，device.lost 重试上限 3，两张画布层级固定。
+  assert.match(page, /:data-glass-engine="glassEngine"/)
+  assert.match(page, /const glassEngine = computed<'css' \| 'webgl2' \| 'webgpu'>/)
+  assert.ok(page.includes('const WEBGPU_GLASS_MAX_RETRIES = 3'))
+  assert.ok(page.includes('function shouldMountWebGpuGlass('))
+  assert.equal(page.includes('previousCanvas'), false)
+  assert.ok(page.includes("canvas.style.zIndex = '1'"))
+  assert.ok(page.includes("canvas.dataset.glassCanvas = 'webgpu'"))
+  assert.match(page, /\} catch \{\r?\n\s*destroyWebGpuGlass\(\)/)
+  // device.lost 重试计数不能在挂载成功时清零，否则每次都从 0 开始，上限失效。
+  assert.doesNotMatch(page, /webGpuGlassReady\.value = true\r?\n\s*webGpuGlassRetries = 0/)
   // 参数白名单与缺省值仍由 dev-probe 解析，页面不自己发明参数。
   assert.equal(parseMapDevQuery('').glass, 'old')
   assert.equal(parseMapDevQuery('?glass=new').glass, 'new')
   assert.equal(parseMapDevQuery('?glass=webgpu').glass, 'old')
+  // ?glass 只切引擎，必须从相机参数里剔除，避免把探针页锁死在 zoom 16。
+  assert.ok(page.includes("params.delete('glass')"))
+  assert.ok(page.includes('MAP_DEV_CAMERA_LOCK_MS = 30000'))
 })
 
 function roundBBox(box: { left: number; top: number; width: number; height: number } | null): { left: number; top: number; width: number; height: number } | null {
@@ -127,7 +147,7 @@ test('ready 在 mount 前为 false，表示尚无可用管线', async () => {
   assert.equal(await new WebGpuGlassSurface().ready, false)
 })
 
-test('冻结不排帧，解冻排一次，destroy 取消已排帧', () => {
+test('冻结只停上传，渲染调度继续', () => {
   // 只测调度契约：rAF 用 stub，不碰 GPU 与 DOM。
   const scheduled: number[] = []
   const cancelled: number[] = []
@@ -148,9 +168,6 @@ test('冻结不排帧，解冻排一次，destroy 取消已排帧', () => {
     const surface = new WebGpuGlassSurface()
     surface.setFrozen(true)
     surface.setParams({ rim: 80 })
-    assert.equal(scheduled.length, 0)
-    surface.setFrozen(false)
-    surface.setParams({ rim: 81 })
     assert.equal(scheduled.length, 1)
     surface.destroy()
     assert.deepEqual(cancelled, [1])
@@ -160,4 +177,78 @@ test('冻结不排帧，解冻排一次，destroy 取消已排帧', () => {
     if (previousCancel) g.cancelAnimationFrame = previousCancel
     else delete g.cancelAnimationFrame
   }
+})
+
+const parityRun = {
+  oldInfo: { engine: 'webgl2', scale: '100 m', mapCanvas: { width: 780, height: 1688, clientWidth: 390, clientHeight: 844 } },
+  newInfo: { engine: 'webgpu', scale: '100 m', mapCanvas: { width: 780, height: 1688, clientWidth: 390, clientHeight: 844 }, glassRect: { left: 0, top: 44, width: 390, height: 800 }, adapter: { fallback: false, software: false } },
+  oldElapsedMs: 4200,
+  newElapsedMs: 8100,
+  negativeElapsedMs: 6500,
+  negativeInfo: { engine: 'css', scale: '100 m', glassRect: { left: 0, top: 44, width: 390, height: 800 } },
+  negative: { mean: 1.2, diffPercent: 3.4 },
+  comparison: { mean: 0.5, diffPercent: 1.1 },
+  canvasContribution: { mean: 0.6, diffPercent: 4.2 },
+  oldErrors: [],
+  newErrors: [],
+  negativeErrors: []
+}
+
+test('parity 判据能识别档位、兜底适配器、负控与空画布', async () => {
+  const { checkParity } = await import('../scripts/probe-glass-parity.mjs')
+  assert.deepEqual(checkParity(parityRun), [])
+  assert.match(checkParity({ ...parityRun, oldInfo: { engine: 'webgl2' }, newInfo: { engine: 'webgl2' } }).join(' '), /new 档位应为 webgpu/)
+  assert.match(checkParity({ ...parityRun, newInfo: { engine: 'webgpu', scale: '100 m', glassRect: { left: 0, top: 44, width: 390, height: 800 }, adapter: { fallback: true } } }).join(' '), /CPU 兜底/)
+  assert.match(checkParity({ ...parityRun, newInfo: { ...parityRun.newInfo, adapter: { fallback: false, software: true } } }).join(' '), /CPU 兜底或软件渲染/)
+  assert.match(checkParity({ ...parityRun, newInfo: { ...parityRun.newInfo, scale: '500 m' } }).join(' '), /地图视图不一致/)
+  assert.match(checkParity({ ...parityRun, newInfo: { ...parityRun.newInfo, scale: null } }).join(' '), /地图视图不一致/)
+  assert.match(checkParity({ ...parityRun, oldInfo: { ...parityRun.oldInfo, mapCanvas: { width: 780, height: 1600, clientWidth: 390, clientHeight: 800 } } }).join(' '), /底图 canvas 尺寸不一致/)
+  assert.match(checkParity({ ...parityRun, newElapsedMs: 26000 }).join(' '), /超过相机锁安全窗口/)
+  assert.match(checkParity({ ...parityRun, negativeElapsedMs: 26000 }).join(' '), /negative 页面采样 26000ms 超过相机锁安全窗口/)
+  assert.match(checkParity({ ...parityRun, negativeInfo: { engine: 'webgl2', scale: '100 m', glassRect: { left: 0, top: 44, width: 390, height: 800 } } }).join(' '), /负控落回 webgl2/)
+  assert.match(checkParity({ ...parityRun, negativeInfo: { engine: 'css', scale: '100 m', glassRect: null } }).join(' '), /负控没有 WebGPU 画布/)
+  assert.match(checkParity({ ...parityRun, negativeInfo: { engine: 'css', scale: '500 m', glassRect: { left: 0, top: 44, width: 390, height: 800 } } }).join(' '), /负控视图与 new 不一致/)
+  assert.match(checkParity({ ...parityRun, newErrors: [{ kind: 'console', level: 'error', text: 'boom' }] }).join(' '), /页面错误/)
+  assert.deepEqual(checkParity({ ...parityRun, newErrors: [{ kind: 'console', level: 'error', text: 'Failed to load resource: the server responded with a status of 500 (Admin session secret is not configured)' }] }), [])
+  assert.deepEqual(checkParity({ ...parityRun, newErrors: [{ kind: 'console', level: 'error', text: 'Failed to load resource: the server responded with a status of 500 (Internal Server Error)' }] }), [])
+  assert.match(checkParity({ ...parityRun, newErrors: [{ kind: 'console', level: 'error', text: 'Failed to load resource: the server responded with a status of 404' }] }).join(' '), /页面错误/)
+  assert.match(checkParity({ ...parityRun, newInfo: { ...parityRun.newInfo, glassRect: null } }).join(' '), /找不到新画布/)
+  assert.match(checkParity({ ...parityRun, negative: { mean: Number.NaN, diffPercent: 0 } }).join(' '), /负控差异过小/)
+  assert.match(checkParity({ ...parityRun, canvasContribution: { mean: 0, diffPercent: 0 } }).join(' '), /画布可能是空帧/)
+  assert.match(checkParity({ ...parityRun, newErrors: [{ kind: 'pageerror', text: 'boom' }] }).join(' '), /页面错误/)
+  // 良性 console warning 不参与判据。
+  assert.deepEqual(checkParity({ ...parityRun, newErrors: [{ kind: 'console', text: '[Vue warn] hydration' }] }), [])
+  // 接线烟测：探针必须读 DOM 档位并保留负控 URL。
+  const source = read('scripts/probe-glass-parity.mjs')
+  assert.ok(source.includes('data-glass-engine'))
+  assert.ok(source.includes('glassStrength=0'))
+  assert.ok(source.includes("const MAP_VIEW = '&lat=31.2304&lng=121.4737&zoom=16&bearing=0'"))
+  assert.ok(source.includes('waitForStableMapScale'))
+})
+
+const fpsRun = {
+  info: { engine: 'webgpu', adapter: { software: false, fallback: false } },
+  scenarios: Object.fromEntries(['half-static', 'half-drag', 'expanded-static', 'expanded-drag'].map((name) => [name, { frames: 12, fps: 240, frameCost: { maxGapMs: 5 } }])),
+  dragModes: { half: 'pointer', expanded: 'pointer' },
+  dragMovement: { half: { moved: true }, expanded: { moved: true } },
+  errors: []
+}
+
+test('fps 判据能识别软件适配器、未位移拖拽与长帧', async () => {
+  const { collectFpsProblems } = await import('../scripts/probe-fps.mjs')
+  assert.deepEqual(collectFpsProblems(fpsRun), [])
+  assert.match(collectFpsProblems({ ...fpsRun, info: { engine: 'webgpu', adapter: { software: true } } }).join(' '), /软件适配器/)
+  assert.match(collectFpsProblems({ ...fpsRun, dragMovement: { half: { moved: false }, expanded: { moved: true } } }).join(' '), /half 拖拽没有产生地图位移/)
+  assert.match(collectFpsProblems({ ...fpsRun, scenarios: { ...fpsRun.scenarios, 'half-static': { frames: 0, fps: 0 } } }).join(' '), /half-static 没有采到帧/)
+  assert.match(collectFpsProblems({ ...fpsRun, scenarios: { ...fpsRun.scenarios, 'half-drag': { frames: 10, fps: 240, frameCost: { maxGapMs: 400 } } } }).join(' '), /长帧/)
+  assert.match(collectFpsProblems({ ...fpsRun, errors: [{ kind: 'console', level: 'error', text: 'boom' }] }).join(' '), /页面错误/)
+  assert.deepEqual(collectFpsProblems({ ...fpsRun, errors: [{ kind: 'console', level: 'error', text: 'Failed to load resource: the server responded with a status of 500 (Admin session secret is not configured)' }] }), [])
+  assert.deepEqual(collectFpsProblems({ ...fpsRun, errors: [{ kind: 'console', level: 'error', text: 'Failed to load resource: the server responded with a status of 500 (Internal Server Error)' }] }), [])
+  assert.match(collectFpsProblems({ ...fpsRun, errors: [{ kind: 'console', level: 'error', text: 'Failed to load resource: the server responded with a status of 404' }] }).join(' '), /页面错误/)
+  // 接线烟测：四场景名与合成拖拽兜底仍在。
+  const source = read('scripts/probe-fps.mjs')
+  for (const name of ['half-static', 'half-drag', 'expanded-static', 'expanded-drag']) {
+    assert.ok(source.includes(name), `缺少场景 ${name}`)
+  }
+  assert.ok(source.includes('dragCanvasSynthetic'))
 })

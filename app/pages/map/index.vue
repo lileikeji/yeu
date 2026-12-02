@@ -385,13 +385,28 @@ const glassChipsElement = ref<HTMLElement | null>(null)
 const pinPopoverElement = ref<{ rootElement?: HTMLElement | null } | null>(null)
 const glassSourceElement = ref<HTMLElement | null>(null)
 const glassEnabled = ref(true)
+/**
+ * R3 负控：dev 下允许 ?glassStrength=0..4 压低目标强度，探针用它证明自己看得见差异。
+ * 生产恒为 1，查询参数不参与。
+ */
+function readGlassDevStrengthScale(): number {
+  if (!import.meta.dev || typeof window === 'undefined') return 1
+  const raw = new URLSearchParams(window.location.search).get('glassStrength')
+  if (raw === null) return 1
+  const value = Number(raw)
+  return Number.isFinite(value) && value >= 0 && value <= 4 ? value : 1
+}
 /** 低帧降级档：1 → 0.4 → 0（0 = 停渲染，回退 CSS blur）。 */
-const glassStrengthScale = ref(1)
+const glassStrengthScale = ref(readGlassDevStrengthScale())
 let glassLowFpsSamples = 0
 /** dev ?glass=new 时接管 glassLayerElement 的 WebGPU 引擎；生产恒为 null。 */
 let webGpuGlass: WebGpuGlassSurface | null = null
 let webGpuGlassCanvas: HTMLCanvasElement | null = null
 let webGpuGlassMounting = false
+const WEBGPU_GLASS_MAX_RETRIES = 3
+const WEBGPU_GLASS_RETRY_DELAY_MS = 350
+let webGpuGlassRetries = 0
+let webGpuGlassRetryTimer: ReturnType<typeof setTimeout> | null = null
 /** WebGPU 管线真的建起来后才去掉 DOM 上的 backdrop-filter。 */
 const webGpuGlassReady = ref(false)
 
@@ -442,6 +457,12 @@ const {
 
 /** 真折射跑起来了才去掉 DOM 上的 blur；否则一律走兜底。 */
 const mapGlassActive = computed(() => glassEnabled.value && glassStrengthScale.value > 0 && (webGpuGlassReady.value || mapGlassReady.value))
+/** 探针据此断言 old/new 确实走了不同引擎，而不是两路都回落。 */
+const glassEngine = computed<'css' | 'webgl2' | 'webgpu'>(() => {
+  if (!mapGlassActive.value) return 'css'
+  if (webGpuGlassReady.value) return 'webgpu'
+  return mapGlassReady.value ? 'webgl2' : 'css'
+})
 
 /**
  * 展开/收起这 320ms 里玻璃层一直在画：面板在动，底图没动，所以只冻结底图纹理上传，
@@ -508,6 +529,14 @@ function isWebGpuGlassRequested(): boolean {
   return import.meta.dev && (mapDevQuery.value?.glass ?? MAP_GLASS_DEV_DEFAULT) === 'new'
 }
 
+/** 挂载与 device.lost 重连共用同一套前置条件，避免等待期关玻璃或转桌面宽后还挂画布。 */
+function shouldMountWebGpuGlass(layer: HTMLElement): boolean {
+  return isWebGpuGlassRequested()
+    && glassEnabled.value
+    && window.innerWidth < 768
+    && glassLayerElement.value === layer
+}
+
 function attachLegacyGlass(layer: HTMLElement): void {
   try {
     attachMapGlass(layer)
@@ -535,7 +564,19 @@ function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T
   })
 }
 
+function clearWebGpuGlassRetry(): void {
+  if (webGpuGlassRetryTimer === null) return
+  clearTimeout(webGpuGlassRetryTimer)
+  webGpuGlassRetryTimer = null
+}
+
+function resetWebGpuGlassRetry(): void {
+  clearWebGpuGlassRetry()
+  webGpuGlassRetries = 0
+}
+
 function destroyWebGpuGlass(): void {
+  clearWebGpuGlassRetry()
   webGpuGlass?.destroy()
   webGpuGlass = null
   webGpuGlassReady.value = false
@@ -561,9 +602,9 @@ async function mountWebGpuGlass(layer: HTMLElement): Promise<void> {
       import('~/gpu/glass/surface')
     ])
     // await 期间可能已关玻璃、跨过 768 或换了层：直接放弃，不把旧路径重新拉起。
-    if (!isWebGpuGlassRequested() || !glassEnabled.value || window.innerWidth >= 768 || glassLayerElement.value !== layer) return
+    if (!shouldMountWebGpuGlass(layer)) return
     const level = await resolveGlassLevel('webgpu')
-    if (level !== 'webgpu' || !isWebGpuGlassRequested() || glassLayerElement.value !== layer) {
+    if (level !== 'webgpu' || !shouldMountWebGpuGlass(layer)) {
       attachLegacyGlass(layer)
       return
     }
@@ -577,22 +618,27 @@ async function mountWebGpuGlass(layer: HTMLElement): Promise<void> {
     canvas.style.height = '100%'
     canvas.style.display = 'block'
     canvas.style.pointerEvents = 'none'
-    // 旧 canvas 先留着（隐藏），管线失败时原样恢复，避免 attach() 因容器未变而早退。
-    const previousCanvas = layer.querySelector('canvas')
-    if (previousCanvas) previousCanvas.style.display = 'none'
+    canvas.dataset.glassCanvas = 'webgpu'
+    // 底图 canvas 在 0 层，新画布固定在 1 层，合成顺序不靠 DOM 顺序碰运气。
+    canvas.style.zIndex = '1'
     layer.append(canvas)
     const surface = new WebGpuGlassSurface()
     // device 丢失时 surface 已 self-destroy；这里负责把页面切回旧路径或重新 attach。
     surface.onLost = () => {
       if (webGpuGlass !== surface) return
       destroyWebGpuGlass()
-      if (!isWebGpuGlassRequested() || glassLayerElement.value !== layer) return
-      if (previousCanvas && previousCanvas.isConnected) {
-        previousCanvas.style.display = ''
-        startMapGlass()
-      } else {
-        attachLegacyGlass(layer)
+      if (!shouldMountWebGpuGlass(layer)) return
+      // device.lost 后重建最多 3 次；仍失败再回旧路径，避免无限重连。
+      if (webGpuGlassRetries < WEBGPU_GLASS_MAX_RETRIES) {
+        webGpuGlassRetries += 1
+        const delay = WEBGPU_GLASS_RETRY_DELAY_MS * webGpuGlassRetries
+        webGpuGlassRetryTimer = setTimeout(() => {
+          webGpuGlassRetryTimer = null
+          void syncMapGlass()
+        }, delay)
+        return
       }
+      attachLegacyGlass(layer)
     }
     // 每帧现取：底图 canvas 可能被 provider 重建，目标元素也会随面板状态变化。
     surface.setScene({
@@ -609,20 +655,16 @@ async function mountWebGpuGlass(layer: HTMLElement): Promise<void> {
     if (!ready) {
       // 管线失败：撤掉空画布；旧 canvas 若还在就恢复显示并续画，否则重新 attach。
       destroyWebGpuGlass()
-      if (isWebGpuGlassRequested() && glassLayerElement.value === layer) {
-        if (previousCanvas && previousCanvas.isConnected) {
-          previousCanvas.style.display = ''
-          startMapGlass()
-        } else {
-          attachLegacyGlass(layer)
-        }
-      }
+      if (isWebGpuGlassRequested() && glassLayerElement.value === layer) attachLegacyGlass(layer)
       return
     }
     if (webGpuGlass === surface) {
       webGpuGlassReady.value = true
       surface.resize(layer.clientWidth || 1, layer.clientHeight || 1, window.devicePixelRatio || 1)
     }
+  } catch {
+    destroyWebGpuGlass()
+    if (isWebGpuGlassRequested() && glassLayerElement.value === layer) attachLegacyGlass(layer)
   } finally {
     webGpuGlassMounting = false
   }
@@ -630,6 +672,7 @@ async function mountWebGpuGlass(layer: HTMLElement): Promise<void> {
 
 onBeforeUnmount(() => {
   destroyWebGpuGlass()
+  resetWebGpuGlassRetry()
   stopMapGlass()
 })
 
@@ -638,6 +681,7 @@ async function syncMapGlass(): Promise<void> {
   if (!glassEnabled.value || window.innerWidth >= 768) {
     stopMapGlass()
     destroyWebGpuGlass()
+    resetWebGpuGlassRetry()
     sheetCollapsePhase.value = 'off'
     return
   }
@@ -1148,10 +1192,15 @@ if (import.meta.dev && typeof window !== 'undefined') {
   // 探针实现只在 dev 里按需拉取：静态 import 会把它整段打进生产首页 chunk。
   void import('~~/map/core/dev-probe').then((module) => {
     mapDevProbe.value = module
-    const query = module.parseMapDevQuery(window.location.search)
-    mapDevQuery.value = query
+    // ?glass 只切玻璃引擎，不参与 dev 相机覆盖：否则带 ?glass 的探针页会被锁在 zoom 16，
+    // 与自动取景打架，old/new 落在不同比例尺上，像素对比不可比。
+    const params = new URLSearchParams(window.location.search)
+    const glass = params.get('glass')
+    params.delete('glass')
+    const query = module.parseMapDevQuery(`?${params.toString()}`)
+    mapDevQuery.value = glass === 'old' || glass === 'new' ? { ...query, glass } : query
     // 查询参数是异步解析的：只有 ?glass=new 需要在解析完成后补挂一次 WebGPU 骨架。
-    if (query.glass === 'new') void syncMapGlass()
+    if (glass === 'new') void syncMapGlass()
   })
 }
 interface MapDevPin { id: string, x: number, y: number, color?: string }
@@ -1167,6 +1216,8 @@ const mapDevMarks = computed(() => (mapDevProbe.value?.DEV_ANCHORS ?? []).map(an
 })))
 let mapDevFrame = 0
 let mapDevRefreshQueued = 0
+/** dev 探针相机锁只覆盖采样窗口，避免自动取景把比例尺拉走；超时后交还用户操作。 */
+const MAP_DEV_CAMERA_LOCK_MS = 30000
 let mapDevViewportChanges = 0
 let mapDevSignature = ''
 let mapDevLayersHidden = false
@@ -1352,7 +1403,7 @@ watch(mapDevQuery, (state, _outerPrevious, cleanup) => {
       zoom: query.zoom,
       bearing: query.bearing
     }
-    let settleFrames = 0
+    const cameraLockUntil = performance.now() + MAP_DEV_CAMERA_LOCK_MS
     const tick = (): void => {
       mapDevFrame = 0
       const current = mapProvider.value
@@ -1362,8 +1413,7 @@ watch(mapDevQuery, (state, _outerPrevious, cleanup) => {
         current.setCamera?.(desired)
       }
       scheduleMapDevRefresh()
-      settleFrames += 1
-      if (settleFrames < 240) mapDevFrame = requestAnimationFrame(tick)
+      if (performance.now() < cameraLockUntil) mapDevFrame = requestAnimationFrame(tick)
     }
     const stop = provider.onViewportChange?.(() => {
       mapDevViewportChanges += 1
@@ -2670,6 +2720,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
     class="map-workspace relative h-full min-h-0 overflow-hidden bg-[var(--surface)] overscroll-none md:grid md:grid-rows-1"
     :class="sidebarCollapsed ? 'md:grid-cols-1' : 'md:grid-cols-[18rem_minmax(0,1fr)]'"
     :data-glass-ready="mapGlassActive ? 'on' : 'off'"
+    :data-glass-engine="glassEngine"
     :data-glass-fps="mapGlassFps"
     :data-sheet-state="sheetHydrated ? mobileSheetState : 'collapsed'"
     :data-sheet-view="mapSheetView"
