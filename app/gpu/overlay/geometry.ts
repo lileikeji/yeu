@@ -4,7 +4,7 @@ import type { PinInstance, ScreenPoint } from './levels'
 export const PIN_VERTEX_STRIDE = 7
 export const LINE_VERTEX_STRIDE = 5
 
-function parseHex(color: string): [number, number, number] {
+export function parseHex(color: string): [number, number, number] {
   const value = color.replace('#', '')
   return [
     Number.parseInt(value.slice(0, 2), 16) / 255,
@@ -177,6 +177,161 @@ export function findPinCenters(
     if (area >= minArea) centers.push({ x: sumX / area, y: sumY / area, area })
   }
   return centers
+}
+
+/** 逐枚图钉按期望中心采样真实像素：圆心 + 半径环命中，密集重叠时不会像连通域那样合并。 */
+export interface PinSample {
+  id: string
+  visible: boolean
+  centerHit: boolean
+  ringHits: number
+  nearest: number | null
+  x: number | null
+  y: number | null
+}
+
+export function samplePinPresence(
+  pixels: Uint8Array,
+  width: number,
+  height: number,
+  expected: readonly PinInstance[],
+  scale: number,
+  color: string,
+  ringRadius = 5.5,
+  tolerance = 12
+): PinSample[] {
+  const [tr, tg, tb] = parseHex(color).map(channel => Math.round(channel * 255)) as [number, number, number]
+  const matches = (x: number, y: number): boolean => {
+    if (x < 0 || y < 0 || x >= width || y >= height) return false
+    const index = (y * width + x) * 4
+    if (pixels[index + 3]! < 200) return false
+    return Math.abs(pixels[index]! - tr) <= tolerance
+      && Math.abs(pixels[index + 1]! - tg) <= tolerance
+      && Math.abs(pixels[index + 2]! - tb) <= tolerance
+  }
+  const ring = Array.from({ length: 8 }, (_, index) => {
+    const angle = (Math.PI / 4) * index
+    return [Math.cos(angle) * ringRadius, Math.sin(angle) * ringRadius] as const
+  })
+  const centers = expected.map(pin => [Number(pin.x) * scale, Number(pin.y) * scale] as const)
+  const searchRadius = Math.ceil((ringRadius + 3) * scale)
+  const ownership = centers.map(([x, y], index) => {
+    let nearestOther = Number.POSITIVE_INFINITY
+    for (let other = 0; other < centers.length; other += 1) {
+      if (other === index) continue
+      const [otherX, otherY] = centers[other]!
+      nearestOther = Math.min(nearestOther, Math.hypot(x - otherX, y - otherY))
+    }
+    return Number.isFinite(nearestOther) ? Math.min(searchRadius, nearestOther / 2) : searchRadius
+  })
+  return expected.map((pin, pinIndex) => {
+    const centerX = Number(pin.x) * scale
+    const centerY = Number(pin.y) * scale
+    const hit = (offsetX: number, offsetY: number) => matches(
+      Math.round(centerX + offsetX * scale),
+      Math.round(centerY + offsetY * scale)
+    )
+    const centerHit = hit(0, 0)
+    const ringHits = ring.filter(([offsetX, offsetY]) => hit(offsetX, offsetY)).length
+    let nearest: number | null = null
+    let sumX = 0
+    let sumY = 0
+    let count = 0
+    const ownershipRadius = ownership[pinIndex]!
+    for (let dy = -searchRadius; dy <= searchRadius; dy += 1) {
+      for (let dx = -searchRadius; dx <= searchRadius; dx += 1) {
+        const pixelX = Math.round(centerX) + dx
+        const pixelY = Math.round(centerY) + dy
+        if (!matches(pixelX, pixelY)) continue
+        const distance = Math.hypot(dx, dy) / scale
+        if (nearest == null || distance < nearest) nearest = distance
+        let owner = pinIndex
+        let ownerDistance = Number.POSITIVE_INFINITY
+        for (let index = 0; index < centers.length; index += 1) {
+          const [otherX, otherY] = centers[index]!
+          const candidate = Math.hypot(pixelX - otherX, pixelY - otherY)
+          if (candidate < ownerDistance) {
+            ownerDistance = candidate
+            owner = index
+          }
+        }
+        if (owner !== pinIndex) continue
+        if (Math.hypot(dx, dy) > ownershipRadius) continue
+        sumX += pixelX
+        sumY += pixelY
+        count += 1
+      }
+    }
+    const margin = ringRadius * scale
+    const nearEdge = centerX < margin || centerX > width - margin || centerY < margin || centerY > height - margin
+    return {
+      id: String(pin.id),
+      visible: centerHit && (nearEdge || ringHits >= 7),
+      centerHit,
+      ringHits,
+      nearest: nearest == null ? null : Math.round(nearest * 100) / 100,
+      x: count ? (sumX / count + 0.5) / scale : null,
+      y: count ? (sumY / count + 0.5) / scale : null
+    }
+  })
+}
+
+/** 折线等细线按期望点邻域采样；distance 为命中的最近像素到期望点的 CSS 距离。 */
+export interface PointSample {
+  id: string
+  visible: boolean
+  distance: number | null
+  x: number | null
+  y: number | null
+}
+
+export function samplePointPresence(
+  pixels: Uint8Array,
+  width: number,
+  height: number,
+  points: readonly { id: string, x: number, y: number }[],
+  scale: number,
+  color: string,
+  tolerance = 24,
+  radius = 2
+): PointSample[] {
+  const [tr, tg, tb] = parseHex(color).map(channel => Math.round(channel * 255)) as [number, number, number]
+  const matches = (x: number, y: number): boolean => {
+    if (x < 0 || y < 0 || x >= width || y >= height) return false
+    const index = (y * width + x) * 4
+    if (pixels[index + 3]! < 80) return false
+    return Math.abs(pixels[index]! - tr) <= tolerance
+      && Math.abs(pixels[index + 1]! - tg) <= tolerance
+      && Math.abs(pixels[index + 2]! - tb) <= tolerance
+  }
+  const reach = Math.ceil(radius * scale)
+  return points.map((point) => {
+    const centerX = point.x * scale
+    const centerY = point.y * scale
+    let best = Number.POSITIVE_INFINITY
+    let bestX = 0
+    let bestY = 0
+    for (let offsetY = -reach; offsetY <= reach; offsetY += 1) {
+      for (let offsetX = -reach; offsetX <= reach; offsetX += 1) {
+        const pixelX = Math.round(centerX) + offsetX
+        const pixelY = Math.round(centerY) + offsetY
+        if (!matches(pixelX, pixelY)) continue
+        const distance = Math.hypot(offsetX, offsetY)
+        if (distance < best) {
+          best = distance
+          bestX = pixelX
+          bestY = pixelY
+        }
+      }
+    }
+    return {
+      id: point.id,
+      visible: best <= reach,
+      distance: Number.isFinite(best) ? best / scale : null,
+      x: Number.isFinite(best) ? (bestX + 0.5) / scale : null,
+      y: Number.isFinite(best) ? (bestY + 0.5) / scale : null
+    }
+  })
 }
 
 /** 把连通域质心与期望点按最近邻配对；超出 maxDistance 的期望点记 null。 */

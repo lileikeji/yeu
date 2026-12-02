@@ -1231,6 +1231,14 @@ if (import.meta.dev && typeof window !== 'undefined') {
     if (glass === 'new') void syncMapGlass()
   })
 }
+type MapDevFixture = 'none' | 'pins200' | 'cluster' | 'bus' | 'line'
+const mapDevFixture: MapDevFixture = (() => {
+  if (!import.meta.dev || typeof window === 'undefined') return 'none'
+  const value = new URLSearchParams(window.location.search).get('fixture')
+  return value === 'pins200' || value === 'cluster' || value === 'bus' || value === 'line' ? value : 'none'
+})()
+let mapDevLastHit: string | null = null
+let mapDevLastHitSource: 'dom' | 'canvas' | null = null
 interface MapDevPin { id: string, x: number, y: number, color?: string }
 const mapDevPins = shallowRef<MapDevPin[]>([])
 const mapDevLine = shallowRef('')
@@ -1263,16 +1271,22 @@ const mapDevTransit = shallowRef<{ routes: MapDevRouteLike[], buses: MapDevBusLi
 const mapDevFixturePins = computed(() => {
   const query = mapDevQuery.value
   const probe = mapDevProbe.value
-  return query?.fixture === 'pins200' && probe
-    ? probe.buildPinFixture({ lng: query.lng, lat: query.lat, crs: 'WGS84' })
+  if (!query || !probe) return []
+  const center = { lng: query.lng, lat: query.lat, crs: 'WGS84' as const }
+  const points = mapDevFixture === 'pins200' || mapDevFixture === 'cluster' || mapDevFixture === 'bus'
+    ? probe.buildPinFixture(center)
     : []
+  if (mapDevFixture === 'pins200') return points
+  if (mapDevFixture === 'cluster') return [0, 25, 50, 75, 100, 125, 150, 175].map(index => points[index]!).filter(Boolean)
+  if (mapDevFixture === 'bus') return [45, 54, 63].map(index => points[index]!).filter(Boolean)
+  return []
 })
 const mapDevFixtureLine = computed(() => {
   const query = mapDevQuery.value
   const probe = mapDevProbe.value
-  return query?.fixture === 'pins200' && probe
-    ? probe.buildFixturePolyline({ lng: query.lng, lat: query.lat, crs: 'WGS84' })
-    : []
+  if (!query || !probe) return []
+  if (mapDevFixture !== 'pins200' && mapDevFixture !== 'line') return []
+  return probe.buildFixturePolyline({ lng: query.lng, lat: query.lat, crs: 'WGS84' })
 })
 
 /** 同一份数据挂到 window：探针只读它，不反过来调页面函数。 */
@@ -1283,6 +1297,25 @@ function publishMapDevProbe(payload: MapDevProbeSnapshot): void {
 }
 
 const round2 = (value: number): number => Math.round(value * 100) / 100
+
+function recordMapDevHit(id: string | null, source: 'dom' | 'canvas'): void {
+  mapDevLastHit = id
+  mapDevLastHitSource = source
+  const probe = (window as unknown as Record<string, { lastHit?: string | null, lastHitSource?: string | null }>).__mapProbe
+  if (probe) {
+    probe.lastHit = id
+    probe.lastHitSource = source
+  }
+}
+
+function handleMapDevMapClick(event: MouseEvent): void {
+  const query = mapDevQuery.value
+  const element = mapElement.value
+  if (!element || !query?.active || query.overlay !== 'webgpu' || mapDevFixture === 'none') return
+  const rect = element.getBoundingClientRect()
+  const hit = mapDevGeometry?.hitTestPins(mapDevPins.value, event.clientX - rect.left, event.clientY - rect.top, 7) ?? null
+  recordMapDevHit(hit, 'canvas')
+}
 
 /** 逐帧重算覆盖物：POI / 校车 / 折线 / 三点锚 / 图层 visibility 一次性写进 window.__mapProbe。 */
 function refreshMapDevOverlay(): void {
@@ -1302,10 +1335,12 @@ function refreshMapDevOverlay(): void {
   mapDevLayersHidden = hideProviderLayers
   const pins: MapDevPin[] = []
   const lines: MapDevPin[][] = []
-  if (query.fixture === 'pins200') {
+  if (mapDevFixture !== 'none') {
     for (let index = 0; index < mapDevFixturePins.value.length; index += 1) {
       const screen = project(mapDevFixturePins.value[index]!)
-      if (screen) pins.push({ id: String(index), x: round2(screen.x), y: round2(screen.y) })
+      const id = mapDevFixture === 'cluster' ? 'cluster-' + index : mapDevFixture === 'bus' ? 'bus-' + index : String(index)
+      const color = mapDevFixture === 'bus' ? '#1a6cf5' : undefined
+      if (screen) pins.push({ id, x: round2(screen.x), y: round2(screen.y), color })
     }
     const fixtureLine: MapDevPin[] = []
     for (let index = 0; index < mapDevFixtureLine.value.length; index += 1) {
@@ -1343,20 +1378,28 @@ function refreshMapDevOverlay(): void {
   }
   if (hideProviderLayers) mapDevOverlay?.setScene(pins, lines)
   const desiredVisible = provider.getLayerVisibility?.() ?? {}
-  publishMapDevProbe({
+  const lineExpected = mapDevFixture === 'line'
+    ? lines.flatMap(line => line.map(point => ({ id: point.id, x: point.x, y: point.y, kind: 'line' as const, visible: true, size: 2 })))
+    : []
+  const snapshot = {
     provider: provider.id,
     camera: provider.getCamera?.() ?? { zoom: 0, bearing: 0, pitch: 0 },
     providerLayers: desiredVisible,
     glass: query.glass,
     overlay: query.overlay,
-    fixture: query.fixture,
+    fixture: mapDevFixture,
     measure: query.measure,
     pinCount: pins.length,
     pinExpected: pins.map(pin => ({ id: pin.id, x: pin.x, y: pin.y })),
     anchors: mapDevProbe.value?.measureDevAnchors(project) ?? [],
     viewportChanges: mapDevViewportChanges,
-    viewport: { width: element.clientWidth, height: element.clientHeight }
-  })
+    viewport: { width: element.clientWidth, height: element.clientHeight },
+    fixtureName: mapDevFixture,
+    lineExpected,
+    lastHit: mapDevLastHit,
+    lastHitSource: mapDevLastHitSource
+  } as Parameters<typeof publishMapDevProbe>[0] & { fixture: MapDevFixture, fixtureName: MapDevFixture, lineExpected: typeof lineExpected, lastHit: string | null }
+  publishMapDevProbe(snapshot)
 }
 
 /** 单发刷新：tick 与视口回调都只排一次，避免每帧重入。 */
@@ -1394,6 +1437,12 @@ function stopMapDevDpr(): void {
   mapDevDprQuery = null
   mapDevDprListener = null
 }
+
+watch(mapElement, (element, _previous, cleanup) => {
+  if (!element || !import.meta.dev) return
+  element.addEventListener('click', handleMapDevMapClick)
+  cleanup(() => element.removeEventListener('click', handleMapDevMapClick))
+}, { immediate: true })
 
 watch(mapDevQuery, (state, _outerPrevious, cleanup) => {
   if (!state?.active) return
@@ -1440,6 +1489,13 @@ watch(mapDevQuery, (state, _outerPrevious, cleanup) => {
   ;(window as unknown as Record<string, unknown>).__mapOverlayProbe = {
     readPins: (color?: string) => mapDevOverlay?.readPins(color) ?? null,
     readVisible: (color?: string) => mapDevOverlay?.readVisible(color) ?? null,
+    samplePins: (color?: string) => mapDevOverlay?.samplePins(color) ?? [],
+    samplePoints: (points: Array<{ id: string, x: number, y: number }>, color?: string) => mapDevOverlay?.samplePoints(points, color) ?? [],
+    pixelAt: (x: number, y: number, color?: string) => mapDevOverlay?.pixelAt(x, y, color) ?? null,
+    canvasStats: () => mapDevOverlay?.canvasStats() ?? null,
+    debugStats: () => mapDevOverlay?.debugStats ?? null,
+    captureFrame: () => mapDevOverlay?.captureFrame() ?? Promise.resolve(false),
+    clearFrame: () => { mapDevOverlay?.clearFrame() },
     redraw: () => { mapDevOverlay?.invalidate() },
     hitTest: (x: number, y: number) => mapDevGeometry?.hitTestPins(mapDevPins.value, x, y, 7) ?? null,
     get pinCount() { return mapDevPins.value.length }
@@ -3501,9 +3557,10 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
           <span
             v-for="pin in mapDevPins"
             :key="pin.id"
-            class="absolute left-0 top-0 size-3.5 rounded-full"
-            :style="{ transform: `translate3d(${pin.x}px, ${pin.y}px, 0)`, backgroundColor: '#e2452f', marginLeft: '-7px', marginTop: '-7px' }"
+            :class="['absolute left-0 top-0 size-3.5 rounded-full', mapDevFixture !== 'none' ? 'pointer-events-auto' : '']"
+            :style="{ transform: `translate3d(${pin.x}px, ${pin.y}px, 0)`, backgroundColor: pin.color ?? '#e2452f', marginLeft: '-7px', marginTop: '-7px' }"
             :data-pin-at="pin.id"
+            @click.stop="mapDevFixture !== 'none' ? recordMapDevHit(pin.id, 'dom') : undefined"
           >
             <i
               v-if="mapDevQuery.measure === 'dom'"
@@ -3533,7 +3590,9 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
         v-if="glassFpsOverlayVisible"
         data-glass-fps-overlay
         class="pointer-events-none absolute left-3 top-3 z-[calc(var(--z-glass)+1)] rounded-md bg-slate-900/80 px-2 py-1 font-mono text-[11px] leading-none text-white"
-      >{{ glassFpsDisplay.toFixed(1) }} fps · {{ glassEngine }}</div>
+      >
+        {{ glassFpsDisplay.toFixed(1) }} fps · {{ glassEngine }}
+      </div>
       <!-- 校车 ETA 胶囊：只在折叠态浮在地图上方；位置由投影 seam 给出，半屏/展开不显示。 -->
       <div
         v-if="mobileSheetState === 'collapsed'"

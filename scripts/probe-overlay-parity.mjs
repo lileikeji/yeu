@@ -14,12 +14,14 @@ const READY_TIMEOUT = 30000
 const ENGINE_TIMEOUT = 15000
 const PIN_SIZE = 14
 const HIT_RADIUS = 7
+const VIEWPORT_EPSILON = 1
 const MAX_DIFFERENCES = 200
 const DESKTOP_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
 const POI_LAYER_ID = 'yeu-preview-poi-pins'
 const BUS_LAYER_IDS = ['yeu-bus-vehicle-icons', 'yeu-bus-vehicles']
 const POI_COLOR = '#e2452f'
 const BUS_COLOR = '#1a6cf5'
+const LINE_COLOR = '#dc2626'
 const STRICT_PARITY = process.env.OVERLAY_STRICT === '1'
 const ALLOW_UNVERIFIED = process.env.OVERLAY_ALLOW_UNVERIFIED === '1'
 const VISIBLE_TOLERANCE = 1
@@ -28,10 +30,30 @@ function round(value) {
   return Math.round(value * 100) / 100
 }
 
+export const SCENARIOS = [
+  { fixture: 'pins200', zoom: '17', label: 'pins200-near' },
+  { fixture: 'pins200', zoom: '15', label: 'pins200-far' },
+  { fixture: 'cluster', zoom: '17', label: 'cluster-near' },
+  { fixture: 'cluster', zoom: '14', label: 'cluster-far' },
+  { fixture: 'bus', zoom: '17', label: 'bus-near' },
+  { fixture: 'bus', zoom: '15', label: 'bus-far' },
+  { fixture: 'line', zoom: '17', label: 'line-near' },
+  { fixture: 'line', zoom: '14', label: 'line-far' }
+]
+
 function mapUrl(params) {
   const search = new URLSearchParams({ glass: 'old', ...MAP_VIEW })
+  if (params.zoom) search.set('zoom', String(params.zoom))
+  if (params.fixture && params.fixture !== 'none') search.set('fixture', params.fixture)
   if (params.overlay) search.set('overlay', params.overlay)
   return `${BASE}/map?${search.toString()}`
+}
+
+function elementKind(id) {
+  if (id.startsWith('bus-')) return 'bus'
+  if (id.startsWith('cluster-')) return 'cluster'
+  if (id.startsWith('line-')) return 'line'
+  return 'poi'
 }
 
 async function reachable(url) {
@@ -143,10 +165,20 @@ async function readProbe(page) {
         return { left: box.left, top: box.top, width: box.width, height: box.height }
       })(),
       pinExpected: Array.isArray(probe?.pinExpected) ? probe.pinExpected : [],
+      lineExpected: Array.isArray(probe?.lineExpected) ? probe.lineExpected : [],
+      fixtureName: probe?.fixtureName ?? probe?.fixture ?? 'none',
+      lastHit: probe?.lastHit ?? null,
       providerLayers: probe?.providerLayers ?? {},
       overlayRect: rect ? { left: rect.left, top: rect.top, width: rect.width, height: rect.height } : null
     }
   })
+}
+
+async function readLastHit(page) {
+  return page.evaluate(() => ({
+    hit: window.__mapProbe?.lastHit ?? null,
+    source: window.__mapProbe?.lastHitSource ?? null
+  }))
 }
 
 function layerVisible(layers, id) {
@@ -154,66 +186,169 @@ function layerVisible(layers, id) {
   return Boolean(layers[POI_LAYER_ID])
 }
 
-function oldElements(probe) {
+export async function readOldDomPins(page, rect) {
+  return page.evaluate(({ rect: bounds }) => {
+    const probe = window.__mapProbe
+    const pins = Array.isArray(probe?.pinExpected) ? probe.pinExpected : []
+    return pins.map((pin) => {
+      const id = String(pin.id)
+      const expectedX = bounds.left + Number(pin.x)
+      const expectedY = bounds.top + Number(pin.y)
+      const hit = document.elementFromPoint(expectedX, expectedY)?.closest?.('[data-pin-at]') ?? null
+      const node = hit ?? document.querySelector(`[data-pin-at="${id}"]`)
+      const box = node?.getBoundingClientRect?.()
+      const x = box && box.width > 0 ? box.left + box.width / 2 : expectedX
+      const y = box && box.height > 0 ? box.top + box.height / 2 : expectedY
+      return { id, x, y, visible: Boolean(hit) && hit.getAttribute('data-pin-at') === id }
+    })
+  }, { rect })
+}
+
+export function oldElements(probe, domPins = null) {
   const origin = probe.overlayRect ?? { left: 0, top: 0, width: VIEWPORT.width, height: VIEWPORT.height }
-  return probe.pinExpected.map((pin) => {
-    const kind = pin.id.startsWith('bus-') ? 'bus' : 'poi'
+  const fixture = probe.fixtureName ?? 'none'
+  const source = Array.isArray(domPins) && domPins.length > 0
+    ? domPins
+    : probe.pinExpected.map(pin => ({ id: String(pin.id), x: origin.left + Number(pin.x), y: origin.top + Number(pin.y), visible: fixture !== 'none' ? true : layerVisible(probe.providerLayers, String(pin.id)) }))
+  const pins = source.map((pin) => {
+    const id = String(pin.id)
     return {
-      kind,
-      id: String(pin.id),
-      screenX: round(origin.left + Number(pin.x)),
-      screenY: round(origin.top + Number(pin.y)),
-      visible: layerVisible(probe.providerLayers, String(pin.id)),
+      kind: elementKind(id),
+      id,
+      screenX: round(Number(pin.x)),
+      screenY: round(Number(pin.y)),
+      visible: Boolean(pin.visible),
       size: PIN_SIZE
     }
-  }).filter(pin => pin.screenX >= origin.left - PIN_SIZE && pin.screenX <= origin.left + origin.width + PIN_SIZE
-    && pin.screenY >= origin.top - PIN_SIZE && pin.screenY <= origin.top + origin.height + PIN_SIZE)
+  })
+  const lines = (probe.lineExpected ?? []).map(point => ({
+    kind: 'line',
+    id: String(point.id),
+    screenX: round(origin.left + Number(point.x)),
+    screenY: round(origin.top + Number(point.y)),
+    visible: point.visible !== false,
+    size: Number(point.size ?? 2)
+  }))
+  return [...pins, ...lines].filter(pin => inViewport(pin.screenX, pin.screenY, origin, VIEWPORT_EPSILON))
 }
 
 async function readNewReadback(page, poiColor = POI_COLOR, busColor = BUS_COLOR) {
-  return page.evaluate(async ({ poiColor, busColor }) => {
+  const result = await page.evaluate(async ({ poiColor, busColor, lineColor }) => {
     const probe = window.__mapOverlayProbe
-    if (!probe || typeof probe.readPins !== 'function') {
-      return { error: '缺少 __mapOverlayProbe.readPins' }
+    if (!probe || typeof probe.readPins !== 'function' || typeof probe.samplePins !== 'function') {
+      return { error: '缺少 __mapOverlayProbe.readPins/samplePins' }
     }
     const overlay = document.querySelector('[data-map-dev-overlay]')
     const rect = overlay?.getBoundingClientRect() ?? null
     try {
+      if (typeof probe.captureFrame === 'function') await probe.captureFrame()
       const poi = await probe.readPins(poiColor)
       const bus = await probe.readPins(busColor)
+      const poiSamples = await probe.samplePins(poiColor)
+      const busSamples = await probe.samplePins(busColor)
       const poiVisible = await probe.readVisible(poiColor)
       const busVisible = await probe.readVisible(busColor)
+      const lineExpected = (window.__mapProbe?.lineExpected ?? []).map(point => ({ id: String(point.id), x: Number(point.x), y: Number(point.y) }))
+      const lineSamples = lineExpected.length && typeof probe.samplePoints === 'function'
+        ? await probe.samplePoints(lineExpected, lineColor)
+        : null
+      const matched = (poiVisible?.actual ?? []).map((actual, index) => actual
+        ? {
+            index,
+            actual: { x: Number(actual.x), y: Number(actual.y) },
+            expected: { x: Number(poiVisible?.expected?.[index]?.x ?? 0), y: Number(poiVisible?.expected?.[index]?.y ?? 0) }
+          }
+        : null).filter(Boolean).slice(0, 8)
+      const canvas = document.querySelector('[data-map-dev-overlay] canvas')
+      const canvasInfo = canvas ? { width: canvas.width, height: canvas.height, cssWidth: canvas.clientWidth, cssHeight: canvas.clientHeight, dpr: window.devicePixelRatio } : null
+      const sampleDebug = poiSamples.filter(sample => sample?.visible).slice(0, 12).map((sample) => {
+        const expected = poiVisible?.expected?.find(item => String(item.id) === String(sample?.id))
+        return {
+          id: sample?.id ?? null,
+          visible: sample?.visible ?? false,
+          centerHit: sample?.centerHit ?? false,
+          ringHits: sample?.ringHits ?? 0,
+          nearest: sample?.nearest ?? null,
+          x: sample?.x ?? null,
+          y: sample?.y ?? null,
+          expected: expected ? { x: Number(expected.x), y: Number(expected.y) } : null
+        }
+      })
+      const pixelDebug = poiVisible?.expected?.[5]
+        ? await probe.pixelAt(Number(poiVisible.expected[5].x), Number(poiVisible.expected[5].y), poiColor)
+        : null
+      const busPixel = busVisible?.expected?.[0]
+        ? await probe.pixelAt(Number(busVisible.expected[0].x), Number(busVisible.expected[0].y), busColor)
+        : null
+      const stats = typeof probe.canvasStats === 'function' ? await probe.canvasStats() : null
+      const rendererStats = typeof probe.debugStats === 'function' ? probe.debugStats() : null
       return {
         overlayRect: rect ? { left: rect.left, top: rect.top, width: rect.width, height: rect.height } : null,
         poi,
         bus,
-        visible: { poi: poiVisible, bus: busVisible }
+        visible: { poi: poiVisible, bus: busVisible },
+        samples: { poi: poiSamples, bus: busSamples, line: lineSamples },
+        matched,
+        canvasInfo,
+        sampleDebug,
+        pixelDebug,
+        busPixel,
+        stats,
+        rendererStats
       }
     } catch (error) {
       return { error: String(error) }
+    } finally {
+      if (typeof probe.clearFrame === 'function') probe.clearFrame()
     }
-  }, { poiColor, busColor })
+  }, { poiColor, busColor, lineColor: LINE_COLOR })
+  result.sampleStats = {
+    poi: summarizeSamples(result.samples?.poi),
+    bus: summarizeSamples(result.samples?.bus),
+    line: summarizeSamples(result.samples?.line)
+  }
+  return result
 }
 
-export function readbackElements(readback, kind, rect, visibleReadback = null) {
+export function readbackElements(readback, kindHint, rect, samples = null) {
   const origin = rect ?? { left: 0, top: 0, width: VIEWPORT.width, height: VIEWPORT.height }
   const expected = readback?.expected ?? []
   const actual = readback?.actual ?? []
+  const sampleList = Array.isArray(samples) ? samples : null
   return expected.map((pin, index) => {
+    const sample = sampleList?.[index] ?? null
     const seen = actual[index]
-    const seenVisible = visibleReadback?.actual?.[index] ?? null
-    const x = Number(seen?.x ?? pin?.x ?? 0)
-    const y = Number(seen?.y ?? pin?.y ?? 0)
+    const seenVisible = sampleList ? null : samples?.actual?.[index] ?? null
+    const id = String(pin?.id ?? '')
+    const x = sample ? Number(sample.x ?? pin?.x ?? 0) : Number(seen?.x ?? pin?.x ?? 0)
+    const y = sample ? Number(sample.y ?? pin?.y ?? 0) : Number(seen?.y ?? pin?.y ?? 0)
+    const sampleMissing = Boolean(sample && (sample.x === null || sample.y === null))
     return {
-      kind,
-      id: String(pin?.id ?? ''),
+      kind: kindHint === 'auto' ? elementKind(id) : kindHint,
+      id,
       screenX: round(origin.left + x),
       screenY: round(origin.top + y),
-      visible: Boolean(seenVisible ?? seen),
+      visible: sample ? Boolean(sample.visible) : Boolean(seenVisible ?? seen),
+      ...(sampleMissing ? { sampleMissing: true } : {}),
       size: PIN_SIZE
     }
-  }).filter(pin => pin.id && pin.screenX >= origin.left - PIN_SIZE && pin.screenX <= origin.left + origin.width + PIN_SIZE
-    && pin.screenY >= origin.top - PIN_SIZE && pin.screenY <= origin.top + origin.height + PIN_SIZE)
+  }).filter(pin => pin.id && inViewport(pin.screenX, pin.screenY, origin, VIEWPORT_EPSILON))
+}
+
+export function lineElements(probe, rect, samples = null) {
+  const origin = rect ?? { left: 0, top: 0, width: VIEWPORT.width, height: VIEWPORT.height }
+  return (probe?.lineExpected ?? []).map((point, index) => {
+    const sample = samples?.[index]
+    return {
+      kind: 'line',
+      id: String(point.id),
+      screenX: round(origin.left + Number(sample?.x ?? point.x)),
+      screenY: round(origin.top + Number(sample?.y ?? point.y)),
+      visible: sample?.visible ?? point.visible !== false,
+      ...(sample && (sample.x === null || sample.y === null) ? { sampleMissing: true } : {}),
+      size: Number(point.size ?? 2)
+    }
+  }).filter(point => point.id && inViewport(point.screenX, point.screenY, origin, VIEWPORT_EPSILON))
 }
 
 export function nearestId(elements, x, y) {
@@ -302,6 +437,10 @@ export function cameraProblems(oldCamera, newCamera, epsilon = CAMERA_EPSILON) {
   return problems
 }
 
+export function inViewport(screenX, screenY, rect, epsilon = 0) {
+  return screenX >= rect.left - epsilon && screenX <= rect.left + rect.width + epsilon && screenY >= rect.top - epsilon && screenY <= rect.top + rect.height + epsilon
+}
+
 export function compareElements(oldList, newList, { skipSpatial = false, skipSpatialKinds = [] } = {}) {
   const group = (list) => {
     const grouped = new Map()
@@ -347,6 +486,10 @@ export function compareElements(oldList, newList, { skipSpatial = false, skipSpa
       if (oldElement.visible !== newElement.visible) {
         add({ dimension: 'visibility', kind: oldElement.kind, id: oldElement.id, old: oldElement.visible, new: newElement.visible, oldSide: 'layer', newSide: 'pixel' })
       }
+      if (newElement.sampleMissing) {
+        add({ dimension: 'coordinates', kind: oldElement.kind, id: oldElement.id, old: [oldElement.screenX, oldElement.screenY], new: 'sample-missing' })
+        continue
+      }
       const dx = round(newElement.screenX - oldElement.screenX)
       const dy = round(newElement.screenY - oldElement.screenY)
       const compareSpatial = !skipSpatial && !skipSpatialKinds.includes(oldElement.kind)
@@ -379,7 +522,77 @@ export function compareElements(oldList, newList, { skipSpatial = false, skipSpa
   }
 }
 
-async function runOnce(browser, headless) {
+export function pickClickPoint(elements) {
+  const visible = elements.filter(element => element.visible)
+  const pin = visible.find(element => element.kind !== 'line') ?? visible[0] ?? elements[0] ?? null
+  if (!pin) return null
+  return {
+    x: pin.screenX,
+    y: pin.screenY,
+    kind: pin.kind,
+    expectedId: pin.kind === 'line' ? null : pin.id
+  }
+}
+
+function isolatedOrder(elements) {
+  const pins = elements.filter(element => element.kind !== 'line')
+  return pins.map((element) => {
+    let nearest = Number.POSITIVE_INFINITY
+    for (const other of pins) {
+      if (other === element) continue
+      nearest = Math.min(nearest, Math.hypot(other.screenX - element.screenX, other.screenY - element.screenY))
+    }
+    return { element, nearest }
+  }).sort((left, right) => right.nearest - left.nearest).map(item => item.element)
+}
+
+async function pickClickPointOnPage(page, elements, rect) {
+  const origin = rect ?? { top: 0, height: VIEWPORT.height }
+  const pool = isolatedOrder(elements).filter(element => element.visible
+    && element.screenY > origin.top + 80
+    && element.screenY < origin.top + origin.height - 60)
+  if (!pool.length) return pickClickPoint(elements)
+  const candidates = pool.slice(0, 8).map(element => ({ id: element.id, x: element.screenX, y: element.screenY }))
+  const found = await page.evaluate((points) => {
+    for (const point of points) {
+      const element = document.elementFromPoint(point.x, point.y)
+      const pin = element?.closest?.('[data-pin-at]')
+      if (pin?.getAttribute('data-pin-at') === point.id) return point
+    }
+    return null
+  }, candidates)
+  if (found) return { x: found.x, y: found.y, kind: elementKind(found.id), expectedId: found.id }
+  const fallback = pickClickPoint(elements)
+  return fallback?.expectedId ? fallback : null
+}
+
+async function clickAndReadHit(page, point) {
+  if (!point) return null
+  await page.mouse.click(point.x, point.y)
+  await page.waitForTimeout(150)
+  const lastHit = await readLastHit(page)
+  return {
+    x: point.x,
+    y: point.y,
+    kind: point.kind,
+    expectedId: point.expectedId,
+    hit: lastHit.hit,
+    source: lastHit.source
+  }
+}
+
+async function readClickPixel(page, point, rect) {
+  if (!point) return null
+  const color = point.kind === 'bus' ? BUS_COLOR : POI_COLOR
+  return page.evaluate(async ({ x, y, color: pinColor }) => {
+    const probe = window.__mapOverlayProbe
+    if (!probe || typeof probe.samplePoints !== 'function') return null
+    const [sample] = await probe.samplePoints([{ id: 'click', x, y }], pinColor)
+    return sample ?? null
+  }, { x: point.x - rect.left, y: point.y - rect.top, color })
+}
+
+async function runOnce(browser, headless, scenario = null) {
   const context = await browser.newContext({
     viewport: VIEWPORT,
     deviceScaleFactor: 2,
@@ -403,31 +616,42 @@ async function runOnce(browser, headless) {
     if (!/font/i.test(request.url())) requestFailures.push({ url: request.url(), error: request.failure()?.errorText ?? null, resourceType: request.resourceType() })
   })
   const problems = []
+  const fixture = scenario?.fixture ?? 'none'
+  const zoom = scenario?.zoom ?? MAP_VIEW.zoom
+  const label = scenario?.label ?? 'default'
 
   try {
-    await page.goto(mapUrl({}), { waitUntil: 'domcontentloaded', timeout: READY_TIMEOUT })
+    await page.goto(mapUrl({ fixture, zoom }), { waitUntil: 'domcontentloaded', timeout: READY_TIMEOUT })
     await waitForProbe(page)
     await page.waitForTimeout(SETTLE_MS)
     const oldProbe = await readProbe(page)
-    const oldList = oldElements(oldProbe)
+    const domPins = await readOldDomPins(page, oldProbe.overlayRect ?? { left: 0, top: 0, width: VIEWPORT.width, height: VIEWPORT.height })
+    if (fixture !== 'none' && fixture !== 'line' && domPins.length === 0) {
+      problems.push(`旧档 DOM 图钉未读到：fixture=${fixture}`)
+    }
+    const oldList = oldElements(oldProbe, domPins)
+    const clickPoint = await pickClickPointOnPage(page, oldList, oldProbe.overlayRect)
+    const oldClick = await clickAndReadHit(page, clickPoint)
 
-    await page.goto(mapUrl({ overlay: 'webgpu' }), { waitUntil: 'domcontentloaded', timeout: READY_TIMEOUT })
+    await page.goto(mapUrl({ fixture, zoom, overlay: 'webgpu' }), { waitUntil: 'domcontentloaded', timeout: READY_TIMEOUT })
     await waitForProbe(page)
     await waitForEngine(page, 'webgpu')
     await page.waitForTimeout(SETTLE_MS)
     const newProbe = await readProbe(page)
     const readback = await readNewReadback(page)
     const adapter = await readAdapter(page)
+    const newClick = await clickAndReadHit(page, clickPoint)
+    const clickPixel = clickPoint ? await readClickPixel(page, clickPoint, newProbe.overlayRect ?? { left: 0, top: 0, width: VIEWPORT.width, height: VIEWPORT.height }) : null
 
     let newList = []
     if (readback.error) {
       problems.push(`新档读回失败：${readback.error}`)
     } else {
       newList = [
-        ...readbackElements(readback.poi, 'poi', readback.overlayRect ?? newProbe.overlayRect, readback.visible?.poi),
-        ...readbackElements(readback.bus, 'bus', readback.overlayRect ?? newProbe.overlayRect, readback.visible?.bus)
+        ...readbackElements(readback.poi, 'auto', readback.overlayRect ?? newProbe.overlayRect, readback.samples?.poi),
+        ...readbackElements(readback.bus, 'auto', readback.overlayRect ?? newProbe.overlayRect, readback.samples?.bus),
+        ...lineElements(newProbe, readback.overlayRect ?? newProbe.overlayRect, readback.samples?.line)
       ]
-      problems.push(...visibleProblems(readback))
     }
 
     const gpuErrors = [...pageErrors, ...consoleErrors].filter(text => /webgpu|wgsl|shader|device lost|requestadapter|gpu/i.test(text))
@@ -441,13 +665,40 @@ async function runOnce(browser, headless) {
       }
     }
 
+    const click = {
+      point: clickPoint,
+      old: oldClick,
+      new: newClick,
+      pixel: clickPixel
+    }
+    if (clickPoint && oldClick?.hit !== newClick?.hit) {
+      problems.push(`真实点击命中不一致：${clickPoint.kind}:${clickPoint.expectedId ?? '(无)'} 旧档=${oldClick?.hit ?? 'null'} 新档=${newClick?.hit ?? 'null'}`)
+    }
+    if (clickPoint?.expectedId && oldClick?.hit !== clickPoint.expectedId) {
+      problems.push(`真实点击未命中期望：${clickPoint.kind}:${clickPoint.expectedId} 实际=${oldClick?.hit ?? 'null'}`)
+    }
+    if (clickPoint?.expectedId && oldClick?.source !== 'dom') {
+      problems.push(`旧档点击来源不是 DOM：${clickPoint.kind}:${clickPoint.expectedId} 来源=${oldClick?.source ?? 'null'}`)
+    }
+    if (clickPoint?.expectedId && newClick?.source !== 'canvas') {
+      problems.push(`新档点击未落到 canvas：${clickPoint.kind}:${clickPoint.expectedId} 来源=${newClick?.source ?? 'null'}`)
+    }
+    if (clickPoint?.expectedId && !(clickPixel?.distance != null && clickPixel.distance <= 1)) {
+      problems.push(`新档点击位置没有 GPU 图钉像素：${clickPoint.kind}:${clickPoint.expectedId} 距离=${clickPixel?.distance ?? 'null'}`)
+    }
+
     const cameraIssues = cameraProblems(oldProbe.camera, newProbe.camera)
     problems.push(...cameraIssues)
     const comparison = compareElements(oldList, newList, {
-      skipSpatial: cameraIssues.length > 0,
-      skipSpatialKinds: STRICT_PARITY ? ['bus'] : []
+      skipSpatial: cameraIssues.length > 0
     })
-    const strictDimensions = ['count', 'coordinates', 'hit']
+    const rendered = {
+      old: oldList.filter(element => element.kind !== 'line' && element.visible).length,
+      new: newList.filter(element => element.kind !== 'line' && element.visible).length
+    }
+    if (rendered.old !== rendered.new) problems.push(`渲染数量不一致：旧档=${rendered.old} 新档=${rendered.new}`)
+    comparison.rendered = rendered
+    const strictDimensions = ['count', 'coordinates', 'visibility', 'hit']
     const strictDifferences = strictDimensions.reduce((total, dimension) => total + (comparison.summary.byDimension[dimension] ?? 0), 0)
     if (STRICT_PARITY && strictDifferences > 0) problems.push(`parity 硬预算不通过：${strictDifferences} 项`)
     const parity = {
@@ -457,16 +708,18 @@ async function runOnce(browser, headless) {
       total: comparison.summary.total,
       strictDimensions,
       strictDifferences,
-      note: STRICT_PARITY ? '按 count/coordinates/hit 三项零差异执行' : 'R1 只报告差异，不据此判红；设置 OVERLAY_STRICT=1 可启用硬预算'
+      note: STRICT_PARITY ? '按 count/coordinates/visibility/hit 四项零差异执行' : 'R2 逐 fixture 报告差异；设置 OVERLAY_STRICT=1 可启用硬预算'
     }
     return {
       route: headless ? 'headless' : 'headed',
+      scenario: { label, fixture, zoom },
       engine: { old: oldProbe.engine, new: newProbe.engine },
       adapter,
       old: { href: oldProbe.href, pinCount: oldProbe.pinCount, camera: oldProbe.camera, mapRect: oldProbe.mapRect, overlayRect: oldProbe.overlayRect, firstPins: oldProbe.pinExpected.slice(0, 3), providerLayers: oldProbe.providerLayers, elements: oldList },
-      new: { href: newProbe.href, pinCount: newProbe.pinCount, camera: newProbe.camera, mapRect: newProbe.mapRect, overlayRect: newProbe.overlayRect, firstPins: newProbe.pinExpected.slice(0, 3), providerLayers: newProbe.providerLayers, elements: newList, readback: readback.error ? { error: readback.error } : { poiExpected: readback.poi?.expected?.length ?? 0, poiActual: readback.poi?.actual?.filter(Boolean).length ?? 0, busExpected: readback.bus?.expected?.length ?? 0, busActual: readback.bus?.actual?.filter(Boolean).length ?? 0, visible: readback.visible ? { poiVisible: readback.visible.poi?.actual?.filter(Boolean).length ?? 0, busVisible: readback.visible.bus?.actual?.filter(Boolean).length ?? 0, width: readback.visible.poi?.width ?? 0, height: readback.visible.poi?.height ?? 0 } : null } },
+      new: { href: newProbe.href, pinCount: newProbe.pinCount, camera: newProbe.camera, mapRect: newProbe.mapRect, overlayRect: newProbe.overlayRect, firstPins: newProbe.pinExpected.slice(0, 3), providerLayers: newProbe.providerLayers, elements: newList, readback: readback.error ? { error: readback.error } : { poiExpected: readback.poi?.expected?.length ?? 0, poiActual: readback.poi?.actual?.filter(Boolean).length ?? 0, busExpected: readback.bus?.expected?.length ?? 0, busActual: readback.bus?.actual?.filter(Boolean).length ?? 0, visible: readback.visible ? { poiVisible: readback.visible.poi?.actual?.filter(Boolean).length ?? 0, busVisible: readback.visible.bus?.actual?.filter(Boolean).length ?? 0, width: readback.visible.poi?.width ?? 0, height: readback.visible.poi?.height ?? 0 } : null, samples: { poi: summarizeSamples(readback.samples?.poi), bus: summarizeSamples(readback.samples?.bus), line: summarizeSamples(readback.samples?.line) }, matched: readback.matched ?? [], canvasInfo: readback.canvasInfo ?? null, sampleDebug: readback.sampleDebug ?? [], pixelDebug: readback.pixelDebug ?? null, busPixel: readback.busPixel ?? null, stats: readback.stats ?? null, rendererStats: readback.rendererStats ?? null } },
       comparison,
       parity,
+      click,
       problems,
       pageErrors,
       consoleErrors,
@@ -474,6 +727,18 @@ async function runOnce(browser, headless) {
     }
   } finally {
     await context.close()
+  }
+}
+
+export function summarizeSamples(list) {
+  const samples = Array.isArray(list) ? list : []
+  return {
+    total: samples.length,
+    visible: samples.filter(sample => sample?.visible).length,
+    centerHit: samples.filter(sample => sample?.centerHit).length,
+    ringHits7: samples.filter(sample => Number(sample?.ringHits ?? 0) >= 7).length,
+    nearest: samples.slice(0, 12).map(sample => sample?.nearest ?? null),
+    first: samples.slice(0, 3)
   }
 }
 
@@ -492,20 +757,94 @@ function emptyComparison() {
   }
 }
 
-function emptyResult(headless, error) {
+function emptyResult(headless, error, scenario = null) {
   return {
     route: headless === null ? null : headless ? 'headless' : 'headed',
+    scenario: scenario ? { label: scenario.label, fixture: scenario.fixture, zoom: scenario.zoom } : null,
     engine: { old: null, new: null },
     adapter: null,
     old: { elements: [] },
     new: { elements: [] },
     comparison: emptyComparison(),
     parity: null,
+    click: null,
     problems: [String(error)],
     pageErrors: [],
     consoleErrors: [],
     requestFailures: []
   }
+}
+
+export function aggregateResults(results) {
+  const runs = results.filter(Boolean)
+  const byDimension = { count: 0, coordinates: 0, visibility: 0, hit: 0 }
+  const byKind = { poi: 0, bus: 0, cluster: 0, line: 0 }
+  const differences = []
+  let total = 0
+  let oldCount = 0
+  let newCount = 0
+  for (const run of runs) {
+    const summary = run.comparison?.summary
+    total += summary?.total ?? 0
+    oldCount += summary?.oldCount ?? 0
+    newCount += summary?.newCount ?? 0
+    for (const dimension of Object.keys(byDimension)) byDimension[dimension] += summary?.byDimension?.[dimension] ?? 0
+    for (const [kind, count] of Object.entries(summary?.byKind ?? {})) byKind[kind] = (byKind[kind] ?? 0) + count
+    for (const difference of run.comparison?.differences ?? []) {
+      differences.push({ ...difference, scenario: run.scenario?.label ?? 'default' })
+    }
+  }
+  const cameraIssues = runs.flatMap(run => run.parity?.cameraIssues ?? [])
+  const strictDifferences = runs.reduce((sum, run) => sum + (run.parity?.strictDifferences ?? 0), 0)
+  const problems = runs.flatMap(run => (run.problems ?? []).map(problem => `[${run.scenario?.label ?? 'default'}] ${problem}`))
+  const allProvider = runs.length > 0 && runs.every(run => run.engine?.old === 'provider')
+  const allWebgpu = runs.length > 0 && runs.every(run => run.engine?.new === 'webgpu')
+  return {
+    route: runs[0]?.route ?? null,
+    engine: { old: allProvider ? 'provider' : null, new: allWebgpu ? 'webgpu' : null },
+    adapter: runs[0]?.adapter ?? null,
+    old: { elements: runs.flatMap(run => run.old?.elements ?? []) },
+    new: { elements: runs.flatMap(run => run.new?.elements ?? []) },
+    comparison: {
+      differences,
+      summary: {
+        total,
+        listed: differences.length,
+        truncated: total > differences.length,
+        byDimension,
+        byKind,
+        oldCount,
+        newCount
+      }
+    },
+    parity: {
+      enforced: STRICT_PARITY,
+      scenarios: runs.length,
+      cameraAligned: cameraIssues.length === 0,
+      cameraIssues,
+      total,
+      strictDimensions: ['count', 'coordinates', 'visibility', 'hit'],
+      strictDifferences,
+      note: STRICT_PARITY ? '按 count/coordinates/visibility/hit 四项零差异执行' : 'R2 逐 fixture 报告差异；设置 OVERLAY_STRICT=1 可启用硬预算'
+    },
+    scenarios: runs,
+    clicks: runs.map(run => ({ scenario: run.scenario?.label ?? 'default', click: run.click ?? null })),
+    problems,
+    pageErrors: runs.flatMap(run => run.pageErrors ?? []),
+    consoleErrors: runs.flatMap(run => run.consoleErrors ?? []),
+    requestFailures: runs.flatMap(run => run.requestFailures ?? [])
+  }
+}
+
+async function runScenarios(browser, headless) {
+  const selected = process.env.OVERLAY_SCENARIOS
+    ? SCENARIOS.filter(scenario => process.env.OVERLAY_SCENARIOS.split(',').includes(scenario.label))
+    : SCENARIOS
+  const runs = []
+  for (const scenario of selected) {
+    runs.push(await runOnce(browser, headless, scenario).catch(error => emptyResult(headless, error, scenario)))
+  }
+  return runs
 }
 
 async function main() {
@@ -528,7 +867,7 @@ async function main() {
     }
     server = { base: BASE, mode: reused ? 'external' : 'spawned', reused, versionVerified: !reused, unverifiedAllowed: ALLOW_UNVERIFIED }
 
-    let last = null
+    let runs = []
     for (const headless of [true, false]) {
       let browser = null
       try {
@@ -536,29 +875,33 @@ async function main() {
           headless,
           channel: process.env.OVERLAY_CHANNEL || 'chrome'
         })
-        last = await runOnce(browser, headless).catch(error => emptyResult(headless, error))
+        runs = await runScenarios(browser, headless)
       } catch (error) {
-        last = emptyResult(headless, error)
+        runs = SCENARIOS.map(scenario => emptyResult(headless, error, scenario))
       } finally {
         if (browser) await browser.close()
       }
       if (server.mode === 'external' && !ALLOW_UNVERIFIED) {
-        last.problems.push('外部服务未验证代码版本；设置 OVERLAY_ALLOW_UNVERIFIED=1 仅用于本地自证')
+        for (const run of runs) run.problems.push('外部服务未验证代码版本；设置 OVERLAY_ALLOW_UNVERIFIED=1 仅用于本地自证')
       }
-      if (last.engine.new === 'webgpu' && last.problems.length === 0) break
+      const passed = runs.length > 0 && runs.every(run => run.engine.old === 'provider' && run.engine.new === 'webgpu' && run.problems.length === 0)
+      if (passed) break
     }
-    result = last
+    result = aggregateResults(runs)
   } catch (error) {
-    result = emptyResult(null, error)
+    result = aggregateResults(SCENARIOS.map(scenario => emptyResult(null, error, scenario)))
   } finally {
     stopDev(child)
   }
   result.server = server
 
   const generatedAt = new Date().toISOString()
-  const viewportIn = result.comparison?.summary?.oldCount ?? 0
-  const viewportTotal = Math.max(result.old?.pinCount ?? 0, result.new?.pinCount ?? 0)
-  const viewportOut = Math.max(0, viewportTotal - viewportIn)
+  const scenarioViewport = (result.scenarios ?? []).map((run) => {
+    const summary = run.comparison?.summary
+    const scenario = run.scenario ?? {}
+    return `${scenario.label ?? 'default'}(${scenario.fixture ?? '?'}@${scenario.zoom ?? '?'}): 视口内旧 ${summary?.oldCount ?? 0}/新 ${summary?.newCount ?? 0}`
+  }).join('；')
+  const clickSummary = (result.clicks ?? []).map(({ scenario, click }) => `${scenario}:${click?.old?.hit ?? 'null'}@${click?.old?.source ?? 'null'}/${click?.new?.hit ?? 'null'}@${click?.new?.source ?? 'null'}`).join('；')
   const payload = {
     generatedAt,
     route: result.route,
@@ -568,6 +911,9 @@ async function main() {
     settleMs: SETTLE_MS,
     engine: result.engine,
     adapter: result.adapter,
+    scenarioCount: result.scenarios?.length ?? 0,
+    scenarios: result.scenarios ?? [],
+    clicks: result.clicks ?? [],
     old: result.old,
     new: result.new,
     comparison: result.comparison,
@@ -578,11 +924,11 @@ async function main() {
     requestFailures: result.requestFailures,
     coverage: {
       pins: 'POI + 校车；旧档用 provider.projectToScreen 期望坐标，新档用 GPU readback 质心',
-      lines: '未回读，R2 再补',
-      clusters: '未回读，R2 再补',
-      hit: 'R1 为探针侧最近邻合成命中（7px），R2 再真实点击',
+      lines: '30 点折线按页面 lineExpected 投影坐标对齐（非 GPU 像素回读）',
+      clusters: 'cluster fixture 以 cluster-* 独立图钉回读，不做聚合语义重算',
+      hit: `真实点击：同一点分别点旧档 DOM 与新档 canvas，比较 lastHit；本轮 ${clickSummary}`,
       visibility: '旧档取 provider 图层可见性布尔（oldSide=layer），新档取 GPU 像素命中（newSide=pixel）；两者语义不完全等价',
-      viewportOnly: `两档元素均已裁剪到 390×800 覆盖层可见范围；视口内 ${viewportIn}、视口外 ${viewportOut}（共 ${viewportTotal}）个图钉（POI+校车）期望`
+      viewportOnly: `两档元素均已裁剪到 390×800 覆盖层可见范围；${scenarioViewport}`
     }
   }
   const stamp = generatedAt.replace(/[:.]/g, '-')

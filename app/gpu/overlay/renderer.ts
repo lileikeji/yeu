@@ -1,5 +1,5 @@
 import { getSharedDevice, hasWebGpu } from '../device'
-import { buildLinesVertices, buildPinVertices, findPinCenters, matchPinCenters, LINE_VERTEX_STRIDE, PIN_VERTEX_STRIDE } from './geometry'
+import { buildLinesVertices, buildPinVertices, findPinCenters, matchPinCenters, parseHex, samplePinPresence, samplePointPresence, LINE_VERTEX_STRIDE, PIN_VERTEX_STRIDE, type PinSample, type PointSample } from './geometry'
 import type { PinInstance, ScreenPoint } from './levels'
 import { LINE_COLOR, LINE_WIDTH, PIN_COLOR, PIN_RADIUS, pinsForColor } from './levels'
 
@@ -124,6 +124,9 @@ export class OverlayRenderer {
   private readBytesPerRow = 0
   private readQueue: Promise<unknown> = Promise.resolve()
 
+  /** 一次性抓取真实画布：同帧内的多路采样共用同一份像素，避免反复取纹理读到空帧。 */
+  private frame: { data: Uint8Array, width: number, height: number, scale: number } | null = null
+
   async mount(canvas: HTMLCanvasElement): Promise<void> {
     if (!hasWebGpu()) return
     this.canvas = canvas
@@ -155,6 +158,10 @@ export class OverlayRenderer {
 
   get pinPositions(): readonly PinInstance[] {
     return this.pins
+  }
+
+  get debugStats(): { pins: number, vertices: number, lines: number, width: number, height: number, dpr: number, ready: boolean, lost: boolean } {
+    return { pins: this.pins.length, vertices: this.pinVertexCount, lines: this.lineVertexCount, width: this.width, height: this.height, dpr: this.dpr, ready: this.ready, lost: this.deviceLost }
   }
 
   /** 图钉与折线都是地图容器 CSS 坐标；内容（含颜色）没变就不重画（静止零帧）。 */
@@ -196,22 +203,113 @@ export class OverlayRenderer {
     return next
   }
 
-  /** 可见 canvas 采样：读用户实际看到的那张画布，证明 GPU 画出来的图钉就在期望位置。 */
-  async readVisible(color: string = PIN_COLOR): Promise<OverlayReadback> {
-    const expected = pinsForColor(this.pins, color)
-    const empty = { expected, actual: expected.map(() => null), width: this.width, height: this.height, margin: 0 }
-    if (!this.canvas) return empty
+  /** 抓取一次真实画布的像素；同一轮采样共用它，避免第二次取纹理读到空帧。 */
+  private async ensureFrame(): Promise<{ data: Uint8Array, width: number, height: number, scale: number } | null> {
+    if (this.frame && this.canvas && this.frame.width === this.canvas.width && this.frame.height === this.canvas.height) return this.frame
+    if (!this.canvas) return null
     this.drawCanvas()
     await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
     const surface = new OffscreenCanvas(this.canvas.width, this.canvas.height)
     const context = surface.getContext('2d')
-    if (!context) return empty
+    if (!context) return null
     context.drawImage(this.canvas, 0, 0)
     const image = context.getImageData(0, 0, surface.width, surface.height)
-    const scale = this.width > 0 ? surface.width / this.width : 1
-    const centers = findPinCenters(new Uint8Array(image.data.buffer), surface.width, surface.height, color, 12, 24)
-      .map(center => ({ ...center, x: (center.x + 0.5) / scale, y: (center.y + 0.5) / scale }))
+    this.frame = {
+      data: new Uint8Array(image.data.buffer),
+      width: surface.width,
+      height: surface.height,
+      scale: this.width > 0 ? surface.width / this.width : 1
+    }
+    return this.frame
+  }
+
+  /** 抓一张新帧并缓存；采样前调用一次，之后 samplePins / samplePoints / readVisible 都读这份像素。 */
+  async captureFrame(): Promise<boolean> {
+    this.frame = null
+    return Boolean(await this.ensureFrame())
+  }
+
+  /** 释放抓帧缓存，下一次采样重新取帧。 */
+  clearFrame(): void {
+    this.frame = null
+  }
+
+  /** 可见 canvas 采样：读用户实际看到的那张画布，证明 GPU 画出来的图钉就在期望位置。 */
+  async readVisible(color: string = PIN_COLOR): Promise<OverlayReadback> {
+    const expected = pinsForColor(this.pins, color)
+    const empty = { expected, actual: expected.map(() => null), width: this.width, height: this.height, margin: 0 }
+    const frame = await this.ensureFrame()
+    if (!frame) return empty
+    const centers = findPinCenters(frame.data, frame.width, frame.height, color, 12, 24)
+      .map(center => ({ ...center, x: (center.x + 0.5) / frame.scale, y: (center.y + 0.5) / frame.scale }))
     return { expected, actual: matchPinCenters(expected, centers, 30), width: this.width, height: this.height, margin: 0 }
+  }
+
+  /** 逐枚图钉采样真实 canvas：圆心 + 半径环命中，密集重叠时不会像连通域那样合并。 */
+  async samplePins(color: string = PIN_COLOR): Promise<PinSample[]> {
+    const expected = pinsForColor(this.pins, color)
+    const empty = expected.map(pin => ({ id: String(pin.id), visible: false, centerHit: false, ringHits: 0, nearest: null, x: null, y: null }))
+    const frame = await this.ensureFrame()
+    if (!frame) return empty
+    return samplePinPresence(frame.data, frame.width, frame.height, expected, frame.scale, color)
+  }
+
+  /** 折线按期望点邻域采样真实 canvas，证明线确实画在这些点上。 */
+  async samplePoints(points: readonly { id: string, x: number, y: number }[], color: string = LINE_COLOR): Promise<PointSample[]> {
+    const empty = points.map(point => ({ id: point.id, visible: false, distance: null, x: null, y: null }))
+    const frame = await this.ensureFrame()
+    if (!frame) return empty
+    return samplePointPresence(frame.data, frame.width, frame.height, points, frame.scale, color)
+  }
+
+  /** 诊断：统计真实 canvas 的非透明像素与包围盒。 */
+  async canvasStats(): Promise<{ count: number, minX: number, minY: number, maxX: number, maxY: number } | null> {
+    const frame = await this.ensureFrame()
+    if (!frame) return null
+    let count = 0
+    let minX = frame.width
+    let minY = frame.height
+    let maxX = -1
+    let maxY = -1
+    for (let y = 0; y < frame.height; y += 1) {
+      for (let x = 0; x < frame.width; x += 1) {
+        if (frame.data[(y * frame.width + x) * 4 + 3]! > 0) {
+          count += 1
+          if (x < minX) minX = x
+          if (y < minY) minY = y
+          if (x > maxX) maxX = x
+          if (y > maxY) maxY = y
+        }
+      }
+    }
+    return { count, minX, minY, maxX, maxY }
+  }
+
+  /** 诊断：读取 canvas 上某个 CSS 坐标的像素，返回 5×5 邻域 RGBA 与命中数。 */
+  async pixelAt(x: number, y: number, color: string = PIN_COLOR): Promise<{ x: number, y: number, scale: number, center: number[], hits: number, samples: number[][] } | null> {
+    const frame = await this.ensureFrame()
+    if (!frame) return null
+    const [cr, cg, cb] = parseHex(color)
+    const tr = Math.round(cr * 255)
+    const tg = Math.round(cg * 255)
+    const tb = Math.round(cb * 255)
+    const px = Math.round(x * frame.scale)
+    const py = Math.round(y * frame.scale)
+    const samples: number[][] = []
+    let hits = 0
+    for (let dy = -2; dy <= 2; dy += 1) {
+      for (let dx = -2; dx <= 2; dx += 1) {
+        const sx = px + dx
+        const sy = py + dy
+        const inside = sx >= 0 && sy >= 0 && sx < frame.width && sy < frame.height
+        const rgba = inside
+          ? [frame.data[(sy * frame.width + sx) * 4]!, frame.data[(sy * frame.width + sx) * 4 + 1]!, frame.data[(sy * frame.width + sx) * 4 + 2]!, frame.data[(sy * frame.width + sx) * 4 + 3]!]
+          : [0, 0, 0, 0]
+        samples.push(rgba)
+        if (rgba[3]! >= 200 && Math.abs(rgba[0]! - tr) <= 12 && Math.abs(rgba[1]! - tg) <= 12 && Math.abs(rgba[2]! - tb) <= 12) hits += 1
+      }
+    }
+    return { x: px, y: py, scale: frame.scale, center: samples[12]!, hits, samples }
   }
 
   destroy(): void {
