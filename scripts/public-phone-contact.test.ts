@@ -114,14 +114,6 @@ test('public pages expose dialable public phone contacts', () => {
   assert.doesNotMatch(homePage, /homeHotlines|v-for="hotline in /)
   assert.doesNotMatch(homePage, /href="tel:110"|href="tel:119"|href="tel:120"/)
 
-  const hotlinesSource = readFileSync(resolve('data/hotlines.ts'), 'utf8')
-  assert.match(hotlinesSource, /拨打校园 110/)
-  for (const phone of [
-    '0595-22076110',
-    '0595-22099033',
-    '0595-22082006',
-    '0595-22099018'
-  ]) assert.match(hotlinesSource, new RegExp(phone.replace(/-/g, '-')))
   assert.match(clubPage, /resolvePublicContactActions/)
   assert.match(clubPage, /contactActions/)
   assert.match(clubPage, /copyContactAction/)

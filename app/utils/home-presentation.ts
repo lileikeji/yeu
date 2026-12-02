@@ -1,4 +1,3 @@
-import type { ApiProcedure } from '~~/shared/types/server'
 import type { FrontendFeatureKey } from '~~/shared/config/frontend-features'
 
 export interface HomeGuideLike {
@@ -34,52 +33,6 @@ export interface HomeMoreEntry {
   tone: string
   external?: boolean
 }
-
-export interface HomeTrustLink {
-  label: string
-  to: string
-  icon: string
-  external: boolean
-}
-
-export const homeTrustNotice = {
-  badge: '学生整理 · 非学校官网',
-  title: '重要事项，再到学校原文确认一次',
-  description: '报到、缴费、住宿和资助等要求，最终看录取通知书和学校通知。',
-  checkedText: '学校、招生和学生资助入口最近查看：2026年7月23日',
-  links: [
-    {
-      label: '学校官网',
-      to: 'https://www.yeu.edu.cn/',
-      icon: 'i-lucide-school',
-      external: true
-    },
-    {
-      label: '招生官网',
-      to: 'https://zhaosheng.yeu.edu.cn/',
-      icon: 'i-lucide-graduation-cap',
-      external: true
-    },
-    {
-      label: '学生资助',
-      to: 'https://xsb.yeu.edu.cn/xszz/list.htm',
-      icon: 'i-lucide-hand-heart',
-      external: true
-    },
-    {
-      label: '看信息从哪来',
-      to: '/sources',
-      icon: 'i-lucide-book-open-check',
-      external: false
-    },
-    {
-      label: '反馈纠错',
-      to: '/feedback',
-      icon: 'i-lucide-message-square-warning',
-      external: false
-    }
-  ] satisfies HomeTrustLink[]
-} as const
 
 export const homeTimelineStages: HomeTimelineStage[] = [
   {
@@ -240,58 +193,6 @@ export function buildHomeEssentialActions(guides: HomeGuideLike[]): HomeAction[]
       tone: 'bg-orange-50 text-orange-700'
     }
   ]
-}
-
-export interface HomeImportantDate {
-  date: string
-  title: string
-  description: string
-}
-
-const homeImportantDateFallback: HomeImportantDate[] = [
-  { date: '9月5–6日', title: '注册报到', description: '看录取通知书' },
-  { date: '9月7–9日', title: '入学教育', description: '看学院通知' },
-  { date: '9月10日', title: '开始上课', description: '看教务系统' }
-]
-
-/** Turn a step timeText like "2026年9月5日至6日" into "9月5–6日". */
-function homeDateFromTimeText(timeText: string): string {
-  return timeText
-    .replace(/2026年/, '')
-    .replace(/月(\d+)日?(?:至|–|—)(\d+)日/, '月$1–$2日')
-    .replace(/至/g, '–')
-    .replace(/\s+/g, '')
-}
-
-/**
- * Derive the homepage "important time" block from the live arrival procedure so
- * date changes in the database propagate to the home page. Each of the three key
- * dates is matched against the procedure steps by a title keyword; a step without
- * a usable timeText falls back to the curated default.
- */
-export function buildHomeImportantDates(
-  procedures: ApiProcedure[] | null | undefined
-): HomeImportantDate[] {
-  const arrival = (procedures ?? []).find(procedure => procedure.slug === 'arrival')
-  const steps = arrival?.steps ?? []
-
-  const keywordByTitle: Array<{ title: string, keyword: RegExp }> = [
-    { title: '注册报到', keyword: /报到/ },
-    { title: '入学教育', keyword: /入学教育/ },
-    { title: '开始上课', keyword: /上课/ }
-  ]
-
-  return homeImportantDateFallback.map((fallback) => {
-    const keyword = keywordByTitle.find(entry => entry.title === fallback.title)?.keyword
-    const match = keyword
-      ? steps.find(step => step.timeText && keyword.test(step.title))
-      : undefined
-    return {
-      date: match?.timeText ? homeDateFromTimeText(match.timeText) : fallback.date,
-      title: fallback.title,
-      description: fallback.description
-    }
-  })
 }
 
 export function buildHomeSearchTarget(query: string): { path: string, query?: { q: string } } {
