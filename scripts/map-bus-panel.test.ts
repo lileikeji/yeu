@@ -176,3 +176,19 @@ test('收起＝彻底收掉：sheet-hide 回地点列表，标题区可拖，不
   const barBlock = componentSource.slice(barAt, componentSource.indexOf('<template v-else>', barAt))
   assert.equal(barBlock.includes('切回地点列表'), false)
 })
+
+// 冬令时时段只能手改常量，2026-11 的移动端重构曾把这段整段顶回旧值（07:00–22:30），
+// 直到合回 master 才发现。这里把三个常量与比较符一起钉住：改时段必须连测试一起改。
+test('运营时段锁冬令时：07:20–21:20、末班车 21:10，21:20 起算收车', () => {
+  assert.match(componentSource, /const SERVICE_OPEN_MINUTES = 7 \* 60 \+ 20/)
+  assert.match(componentSource, /const SERVICE_CLOSE_MINUTES = 21 \* 60 \+ 20/)
+  assert.match(
+    componentSource,
+    /const SERVICE_HOURS_LABEL = '运营时段 07:20–21:20（冬令时） · 末班车 21:10'/
+  )
+  // 收车判断用左闭右开：21:20 整点已收车，21:19 仍在运营
+  assert.match(componentSource, /minutes >= SERVICE_OPEN_MINUTES && minutes < SERVICE_CLOSE_MINUTES/)
+  // 时段只在常量里写一次，模板与 aria 文案复用 SERVICE_HOURS_LABEL，不再另抄一份
+  assert.equal(componentSource.match(/07:20/g)?.length, 1)
+  assert.equal(componentSource.match(/22:30/g)?.length ?? 0, 0)
+})
