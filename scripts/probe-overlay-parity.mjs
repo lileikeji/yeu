@@ -181,6 +181,13 @@ async function readLastHit(page) {
   }))
 }
 
+/** WebGPU ready 后 provider 业务图层必须全部隐藏；任何仍可见的层都算双绘。 */
+export function visibleBusinessLayers(layers = {}) {
+  return Object.entries(layers)
+    .filter(([id, visible]) => visible && /(poi|cluster|bus|transit)/.test(id))
+    .map(([id]) => id)
+}
+
 function layerVisible(layers, id) {
   if (id.startsWith('bus-')) return BUS_LAYER_IDS.some(layer => Boolean(layers[layer]))
   return Boolean(layers[POI_LAYER_ID])
@@ -375,6 +382,27 @@ export function judgeProblems({ oldEngine, newEngine, oldCount, newCount, adapte
   if (adapter?.fallback) problems.push('WebGPU adapter 为 fallback')
   if (adapter?.software) problems.push('WebGPU adapter 为软件实现')
   if (gpuErrors?.length) problems.push(`页面出现 GPU 错误：${gpuErrors.join(' | ')}`)
+  return problems
+}
+
+const IGNORED_CONSOLE_PATHS = [/\/api\/public\/track\b/, /\/api\/public\/bus-rt\b/, /\/api\/admin\b/]
+
+/** 收紧 console 500：只豁免当前 BASE 下已知的 track/bus-rt 噪声。 */
+export function consoleProblems(errors = [], locations = []) {
+  const problems = []
+  errors.forEach((text, index) => {
+    const adminSecret = /admin secret/i.test(text)
+    if (!adminSecret && !/status of 5\d\d|internal server error/i.test(text)) return
+    const url = locations[index] ?? ''
+    const local = url === '' || url.startsWith(BASE)
+    if (local && adminSecret) {
+      if (!url || /\/api\/admin\b/.test(url)) return
+      problems.push(`控制台 5xx：${url || text}`)
+      return
+    }
+    if (local && IGNORED_CONSOLE_PATHS.some(pattern => pattern.test(url))) return
+    problems.push(`控制台 5xx：${url || text}`)
+  })
   return problems
 }
 
@@ -607,10 +635,13 @@ async function runOnce(browser, headless, scenario = null) {
   const page = await context.newPage()
   const pageErrors = []
   const consoleErrors = []
+  const consoleErrorLocations = []
   const requestFailures = []
   page.on('pageerror', error => pageErrors.push(String(error)))
   page.on('console', (message) => {
-    if (message.type() === 'error') consoleErrors.push(message.text())
+    if (message.type() !== 'error') return
+    consoleErrors.push(message.text())
+    consoleErrorLocations.push(message.location()?.url ?? '')
   })
   page.on('requestfailed', (request) => {
     if (!/font/i.test(request.url())) requestFailures.push({ url: request.url(), error: request.failure()?.errorText ?? null, resourceType: request.resourceType() })
@@ -621,7 +652,7 @@ async function runOnce(browser, headless, scenario = null) {
   const label = scenario?.label ?? 'default'
 
   try {
-    await page.goto(mapUrl({ fixture, zoom }), { waitUntil: 'domcontentloaded', timeout: READY_TIMEOUT })
+    await page.goto(mapUrl({ fixture, zoom, overlay: 'old' }), { waitUntil: 'domcontentloaded', timeout: READY_TIMEOUT })
     await waitForProbe(page)
     await page.waitForTimeout(SETTLE_MS)
     const oldProbe = await readProbe(page)
@@ -630,10 +661,11 @@ async function runOnce(browser, headless, scenario = null) {
       problems.push(`旧档 DOM 图钉未读到：fixture=${fixture}`)
     }
     const oldList = oldElements(oldProbe, domPins)
-    const clickPoint = await pickClickPointOnPage(page, oldList, oldProbe.overlayRect)
+    const pickedClick = await pickClickPointOnPage(page, oldList, oldProbe.overlayRect)
+    const clickPoint = pickedClick?.expectedId ? pickedClick : null
     const oldClick = await clickAndReadHit(page, clickPoint)
 
-    await page.goto(mapUrl({ fixture, zoom, overlay: 'webgpu' }), { waitUntil: 'domcontentloaded', timeout: READY_TIMEOUT })
+    await page.goto(mapUrl({ fixture, zoom }), { waitUntil: 'domcontentloaded', timeout: READY_TIMEOUT })
     await waitForProbe(page)
     await waitForEngine(page, 'webgpu')
     await page.waitForTimeout(SETTLE_MS)
@@ -654,11 +686,14 @@ async function runOnce(browser, headless, scenario = null) {
       ]
     }
 
+    const providerLeaks = newProbe.engine === 'webgpu' ? visibleBusinessLayers(newProbe.providerLayers) : []
+    if (providerLeaks.length) problems.push(`双绘：provider 业务图层仍可见 ${providerLeaks.join(',')}`)
     const gpuErrors = [...pageErrors, ...consoleErrors].filter(text => /webgpu|wgsl|shader|device lost|requestadapter|gpu/i.test(text))
     problems.push(...judgeProblems({ oldEngine: oldProbe.engine, newEngine: newProbe.engine, oldCount: oldList.length, newCount: newList.length, adapter, gpuErrors }))
     for (const error of pageErrors) {
       if (!gpuErrors.includes(error)) problems.push(`页面未捕获异常：${error}`)
     }
+    problems.push(...consoleProblems(consoleErrors, consoleErrorLocations))
     for (const failure of requestFailures) {
       if (failure.url.startsWith(BASE) && ['document', 'script', 'stylesheet', 'xhr', 'fetch'].includes(failure.resourceType)) {
         problems.push(`同源资源加载失败：${failure.url}`)

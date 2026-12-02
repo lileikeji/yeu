@@ -314,6 +314,7 @@ export class OverlayRenderer {
 
   destroy(): void {
     this.disposed = true
+    const canvas = this.canvas
     this.readTexture?.destroy()
     this.readBuffer?.destroy()
     this.readPinBuffer?.destroy()
@@ -330,6 +331,10 @@ export class OverlayRenderer {
     this.context = null
     this.device = null
     this.canvas = null
+    if (canvas) {
+      canvas.width = 0
+      canvas.height = 0
+    }
   }
 
   private pipelineFor(format: GPUTextureFormat): PipelineSet {

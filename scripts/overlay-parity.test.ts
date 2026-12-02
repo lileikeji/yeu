@@ -5,6 +5,7 @@ import test from 'node:test'
 
 import { samplePinPresence, samplePointPresence } from '../app/gpu/overlay/geometry'
 import { BUS_COLOR, pinsForColor } from '../app/gpu/overlay/levels'
+import { nextOverlayRetry, OVERLAY_MAX_RETRIES, resolveOverlayAvailability, shouldHideProviderLayers } from '../app/gpu/overlay/availability'
 
 // 探针是 .mjs 且不发布声明，运行时导入只为验证纯函数。
 // @ts-expect-error .mjs 无类型声明
@@ -57,7 +58,9 @@ const probeSource = readFileSync(resolve('scripts/probe-overlay-parity.mjs'), 'u
 test('overlay parity: 页面暴露实际覆盖物引擎并支持按颜色回读', () => {
   assert.match(page, /:data-overlay-engine="mapDevOverlayEngine"/)
   assert.match(page, /readPins: \(color\?: string\) => mapDevOverlay\?\.readPins\(color\)/)
-  assert.match(page, /mapDevOverlayEngine\.value = renderer\.ready \? 'webgpu' : 'provider'/)
+  assert.match(page, /if \(!renderer\.ready\) \{/)
+  assert.match(page, /fallbackOverlayToProvider\('init'\)/)
+  assert.match(page, /mapDevOverlayEngine\.value = 'webgpu'/)
   assert.match(page, /renderer\.onLost = \(\) =>/)
   assert.match(renderer, /this\.onLost\?\.\(\)/)
   assert.match(renderer, /readPins\(color: string = PIN_COLOR\)/)
@@ -279,7 +282,7 @@ test('overlay parity: 视口边界含边缘、越界排除', () => {
 test('overlay parity: 真实点击按档位区分 DOM 与 canvas 来源', () => {
   assert.match(page, /recordMapDevHit\(pin\.id, 'dom'\)/)
   assert.match(page, /recordMapDevHit\(hit, 'canvas'\)/)
-  assert.match(page, /<template v-if="mapDevQuery\.overlay !== 'webgpu'">/)
+  assert.match(page, /<template v-if="mapDevQuery && mapDevQuery\.active && !mapOverlayRequested">/)
   assert.match(page, /mapDevFixture !== 'none' \? 'pointer-events-auto' : ''/)
   assert.match(page, /lastHitSource: mapDevLastHitSource/)
   assert.match(probeSource, /source: window\.__mapProbe\?\.lastHitSource/)
@@ -393,6 +396,83 @@ test('overlay parity: GPU 点击、帧尺寸与渲染计数已接线', () => {
   assert.match(probeSource, /comparison\.rendered = rendered/)
   assert.match(renderer, /this\.frame\.width === this\.canvas\.width/)
   assert.match(probeSource, /finally \{\n {6}if \(typeof probe\.clearFrame === 'function'\)/)
+})
+
+test('overlay production: dev/prod/参数开关矩阵', () => {
+  const resolve = (input: Record<string, unknown>) => resolveOverlayAvailability({
+    dev: false,
+    hasGpu: true,
+    ...input
+  })
+  assert.equal(resolve({ dev: true }).engine, 'webgpu')
+  assert.equal(resolve({ dev: true, search: '?overlay=old' }).engine, 'provider')
+  assert.equal(resolve({ dev: false }).engine, 'provider')
+  assert.equal(resolve({ dev: false, grayEnabled: true }).engine, 'webgpu')
+  assert.equal(resolve({ dev: false, hasGpu: false, grayEnabled: true }).engine, 'provider')
+  assert.equal(resolve({ dev: false, search: '?overlay=new' }).engine, 'webgpu')
+  assert.equal(resolve({ dev: false, search: '?overlay=webgpu' }).engine, 'webgpu')
+  assert.equal(resolve({ dev: false, search: '?overlay=provider' }).engine, 'provider')
+  assert.equal(resolve({ dev: true, search: '?overlay=old' }).retryLimit, 0)
+})
+
+test('overlay production: 失败重试最多 3 次', () => {
+  assert.equal(OVERLAY_MAX_RETRIES, 3)
+  assert.deepEqual(nextOverlayRetry(0), { retry: true, retries: 1, delayMs: 250 })
+  assert.deepEqual(nextOverlayRetry(2), { retry: true, retries: 3, delayMs: 750 })
+  assert.deepEqual(nextOverlayRetry(3), { retry: false, retries: 3, delayMs: 0 })
+})
+
+test('overlay production: 页面接线与单一路径绘制', () => {
+  assert.match(page, /resolveOverlayAvailability\(/)
+  assert.match(page, /hasGpu: hasWebGpu\(\)/)
+  assert.match(page, /const mapOverlayRequested = mapOverlayAvailability.enabled/)
+  assert.match(page, /data-map-dev-overlay/)
+  assert.doesNotMatch(page, /v-if="mapOverlayEnabled"/)
+  assert.doesNotMatch(page, /v-if="mapOverlayRequested"/)
+  assert.match(page, /if \(!canvas \|\| !mapOverlayRequested\) return/)
+  assert.match(page, /shouldHideProviderLayers\(mapDevOverlayEngine.value, mapDevOverlay\?\.ready === true\)/)
+  assert.equal(shouldHideProviderLayers('webgpu', true), true)
+  assert.equal(shouldHideProviderLayers('webgpu', false), false)
+  assert.equal(shouldHideProviderLayers('provider', true), false)
+  assert.deepEqual(probe.visibleBusinessLayers({ 'yeu-preview-poi-pins': true, 'yeu-campus-boundary-line': true }), ['yeu-preview-poi-pins'])
+  assert.deepEqual(probe.visibleBusinessLayers({ 'yeu-preview-poi-pins': false, 'yeu-bus-vehicles': false }), [])
+  assert.match(page, /fallbackOverlayToProvider\('lost'\)/)
+  assert.match(page, /fallbackOverlayToProvider\('init'\)/)
+  assert.match(page, /setBusinessLayersVisible\?\.\(true\)/)
+  assert.match(page, /mapOverlayMountGeneration \+= 1/)
+  assert.match(page, /const stale = \(\): boolean => generation !== mapOverlayMountGeneration/)
+  assert.match(page, /if \(!mapDevLayersHidden\) return/)
+  assert.match(page, /dataset\.overlayError/)
+  assert.match(page, /mapOverlayMountGeneration \+= 1\r?\n {4}clearMapOverlayRetry\(\)\r?\n {4}stopCanvas\(\)/)
+  assert.match(page, /:data-overlay-requested="mapOverlayClientReady && mapOverlayRequested \? '1' : '0'"/)
+  assert.match(page, /:data-overlay-reason="mapOverlayClientReady \? mapOverlayAvailability\.reason : 'ssr'"/)
+  assert.match(page, /ref="mapDevOverlayHost"/)
+  assert.match(page, /handleMapOverlayClick/)
+  assert.match(page, /filteredPois\.value\.find\(item => item\.id === hit\)/)
+  assert.match(page, /addEventListener\('click', handleMapOverlayClick\)/)
+  assert.match(page, /if \(import\.meta\.dev\) \(window as unknown as Record<string, unknown>\)\.__mapOverlayProbe/)
+  assert.doesNotMatch(page, /^ {4}mapOverlayRetries = 0$/m)
+  assert.match(page, /clearMapOverlayRetry\(\)\r?\n {4}stopCanvas\(\)/)
+  assert.match(page, /stopProvider\(\)\r?\n {2}\}\)\r?\n\}, \{ immediate: true \}\)/)
+})
+
+test('overlay production: 探针旧档显式 old、新档走默认开关', () => {
+  assert.match(probeSource, /mapUrl\(\{ fixture, zoom, overlay: 'old' \}\)/)
+  assert.match(probeSource, /mapUrl\(\{ fixture, zoom \}\)/)
+  assert.doesNotMatch(probeSource, /overlay: 'webgpu'/)
+})
+
+test('overlay production: console 5xx 只豁免已知本地噪声', () => {
+  assert.deepEqual(probe.consoleProblems(['Failed to load resource: the server responded with a status of 500'], ['http://127.0.0.1:3100/api/public/track']), [])
+  assert.deepEqual(probe.consoleProblems(['Failed to load resource: the server responded with a status of 500'], ['http://127.0.0.1:3100/api/public/bus-rt']), [])
+  assert.equal(probe.consoleProblems(['Failed to load resource: the server responded with a status of 503'], ['http://127.0.0.1:3100/api/public/places']).length, 1)
+  assert.equal(probe.consoleProblems(['Failed to load resource: the server responded with a status of 500'], ['https://evil.example/api/public/track']).length, 1)
+  assert.equal(probe.consoleProblems(['Admin secret is not configured'], ['http://127.0.0.1:3100/api/admin/session']).length, 0)
+  assert.equal(probe.consoleProblems(['Admin secret is not configured'], ['http://127.0.0.1:3100/api/public/track']).length, 1)
+  assert.equal(probe.consoleProblems(['Admin secret is not configured'], ['']).length, 0)
+  assert.equal(probe.consoleProblems(['Failed to load resource: the server responded with a status of 500'], ['']).length, 1)
+  assert.equal(probe.consoleProblems(['Admin secret is not configured'], ['https://evil.example/api/admin/session']).length, 1)
+  assert.equal(probe.consoleProblems(['WebGPU device lost'], []).length, 0)
 })
 
 function member(value: number | null): number {

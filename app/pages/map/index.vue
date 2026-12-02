@@ -16,6 +16,8 @@ import { markPanelOriginFromPoint, readTriggerPoint } from '~/utils/panel-origin
 import { parsePublicPhoneContacts } from '~/utils/public-phone-contact'
 import type { GlassTarget } from '~/composables/useMapGlassRefraction'
 import type { WebGpuGlassSurface } from '~/gpu/glass/webgpu'
+import { hasWebGpu } from '~/gpu/device'
+import { nextOverlayRetry, resolveOverlayAvailability, shouldHideProviderLayers } from '~/gpu/overlay/availability'
 import { campusMapReferencePlaces } from '~~/data/seeds/preview-places'
 import { amapImportedPlaces } from '~~/data/seeds/amap-imported-places'
 import { amapImportedAreas } from '~~/data/seeds/amap-imported-areas'
@@ -1243,7 +1245,20 @@ interface MapDevPin { id: string, x: number, y: number, color?: string }
 const mapDevPins = shallowRef<MapDevPin[]>([])
 const mapDevLine = shallowRef('')
 const mapDevOverlayCanvas = ref<HTMLCanvasElement | null>(null)
+const mapDevOverlayHost = ref<HTMLElement | null>(null)
 const mapDevOverlayEngine = ref<'provider' | 'webgpu'>('provider')
+const mapOverlayAvailability = resolveOverlayAvailability({
+  dev: import.meta.dev,
+  search: import.meta.client ? window.location.search : '',
+  hasGpu: hasWebGpu()
+})
+const mapOverlayRequested = mapOverlayAvailability.enabled
+const mapOverlayEnabled = computed(() => mapOverlayRequested || Boolean(mapDevQuery.value?.active))
+const mapOverlayMountNonce = ref(0)
+const mapOverlayClientReady = ref(false)
+let mapOverlayRetries = 0
+let mapOverlayRetryTimer: ReturnType<typeof setTimeout> | null = null
+let mapOverlayMountGeneration = 0
 let mapDevOverlay: import('~/gpu/overlay/renderer').OverlayRenderer | null = null
 let mapDevGeometry: typeof import('~/gpu/overlay/geometry') | null = null
 const mapDevMarks = computed(() => (mapDevProbe.value?.DEV_ANCHORS ?? []).map(anchor => ({
@@ -1311,10 +1326,21 @@ function recordMapDevHit(id: string | null, source: 'dom' | 'canvas'): void {
 function handleMapDevMapClick(event: MouseEvent): void {
   const query = mapDevQuery.value
   const element = mapElement.value
-  if (!element || !query?.active || query.overlay !== 'webgpu' || mapDevFixture === 'none') return
+  if (!element || !query?.active || !mapOverlayRequested || mapDevFixture === 'none') return
   const rect = element.getBoundingClientRect()
   const hit = mapDevGeometry?.hitTestPins(mapDevPins.value, event.clientX - rect.left, event.clientY - rect.top, 7) ?? null
   recordMapDevHit(hit, 'canvas')
+}
+
+/** 覆盖物自己接管命中：provider 业务层隐藏后，按 GPU 图钉位置回选真实 POI。 */
+function handleMapOverlayClick(event: MouseEvent): void {
+  const element = mapElement.value
+  if (!element || mapDevFixture !== 'none' || mapDevOverlayEngine.value !== 'webgpu' || mapDevOverlay?.ready !== true) return
+  const rect = element.getBoundingClientRect()
+  const hit = mapDevGeometry?.hitTestPins(mapDevPins.value, event.clientX - rect.left, event.clientY - rect.top, 7) ?? null
+  if (!hit || hit.startsWith('bus-')) return
+  const poi = filteredPois.value.find(item => item.id === hit)
+  if (poi) selectPoi(poi)
 }
 
 /** 逐帧重算覆盖物：POI / 校车 / 折线 / 三点锚 / 图层 visibility 一次性写进 window.__mapProbe。 */
@@ -1322,9 +1348,9 @@ function refreshMapDevOverlay(): void {
   const query = mapDevQuery.value
   const provider = mapProvider.value
   const element = mapElement.value
-  if (!query || !provider || !element) return
+  if ((!query?.active && !mapOverlayRequested) || !provider || !element) return
   const project = (point: GeoPoint): { x: number, y: number } | null => provider.projectToScreen?.(point) ?? null
-  const hideProviderLayers = query.overlay === 'webgpu' && mapDevOverlay?.ready === true
+  const hideProviderLayers = shouldHideProviderLayers(mapDevOverlayEngine.value, mapDevOverlay?.ready === true)
   if (hideProviderLayers) {
     const visibility = provider.getLayerVisibility?.() ?? {}
     const leaking = Object.keys(visibility).some(id => visibility[id] && /(poi|bus|transit|cluster)/.test(id))
@@ -1377,6 +1403,7 @@ function refreshMapDevOverlay(): void {
     mapDevLine.value = lines.map(line => line.map(point => point.x + ',' + point.y).join(' ')).join(' ')
   }
   if (hideProviderLayers) mapDevOverlay?.setScene(pins, lines)
+  if (!query?.active) return
   const desiredVisible = provider.getLayerVisibility?.() ?? {}
   const lineExpected = mapDevFixture === 'line'
     ? lines.flatMap(line => line.map(point => ({ id: point.id, x: point.x, y: point.y, kind: 'line' as const, visible: true, size: 2 })))
@@ -1404,7 +1431,7 @@ function refreshMapDevOverlay(): void {
 
 /** 单发刷新：tick 与视口回调都只排一次，避免每帧重入。 */
 function scheduleMapDevRefresh(): void {
-  if (!mapDevQuery.value?.active || mapDevRefreshQueued) return
+  if ((!mapDevQuery.value?.active && !mapOverlayRequested) || mapDevRefreshQueued) return
   mapDevRefreshQueued = requestAnimationFrame(() => {
     mapDevRefreshQueued = 0
     refreshMapDevOverlay()
@@ -1439,37 +1466,99 @@ function stopMapDevDpr(): void {
 }
 
 watch(mapElement, (element, _previous, cleanup) => {
-  if (!element || !import.meta.dev) return
+  if (!element) return
+  element.addEventListener('click', handleMapOverlayClick)
+  cleanup(() => element.removeEventListener('click', handleMapOverlayClick))
+  if (!import.meta.dev) return
   element.addEventListener('click', handleMapDevMapClick)
   cleanup(() => element.removeEventListener('click', handleMapDevMapClick))
 }, { immediate: true })
 
-watch(mapDevQuery, (state, _outerPrevious, cleanup) => {
-  if (!state?.active) return
-  if (!mapDevGeometry) {
+function clearMapOverlayRetry(): void {
+  if (mapOverlayRetryTimer === null) return
+  clearTimeout(mapOverlayRetryTimer)
+  mapOverlayRetryTimer = null
+}
+
+function showProviderLayers(): void {
+  if (!mapDevLayersHidden) return
+  mapDevLayersHidden = false
+  mapProvider.value?.setBusinessLayersVisible?.(true)
+}
+
+function scheduleMapOverlayRetry(): void {
+  const decision = nextOverlayRetry(mapOverlayRetries, mapOverlayAvailability.retryLimit)
+  if (!decision.retry) return
+  mapOverlayRetries = decision.retries
+  mapOverlayRetryTimer = setTimeout(() => {
+    mapOverlayRetryTimer = null
+    mapOverlayMountNonce.value += 1
+  }, decision.delayMs)
+}
+
+/** device.lost / 初始化失败 / 重试耗尽：先恢复 provider 图层，再退避重建，页面始终有图。 */
+function fallbackOverlayToProvider(reason: string): void {
+  mapDevOverlay?.destroy()
+  mapDevOverlay = null
+  mapDevOverlayEngine.value = 'provider'
+  showProviderLayers()
+  if (mapDevOverlayHost.value) mapDevOverlayHost.value.dataset.overlayFallback = reason
+  if (mapOverlayRequested) scheduleMapOverlayRetry()
+}
+
+watch([mapDevQuery, mapOverlayEnabled], ([state, enabled], _outerPrevious, cleanup) => {
+  if (!enabled) return
+  if (state?.active && !mapDevGeometry) {
     void import('~/gpu/overlay/geometry')
       .then((module) => { mapDevGeometry = module })
       .catch((error) => {
-        if (mapDevOverlayCanvas.value) {
-          mapDevOverlayCanvas.value.dataset.geometryError = error instanceof Error ? error.message : String(error)
+        if (mapDevOverlayHost.value) {
+          mapDevOverlayHost.value.dataset.geometryError = error instanceof Error ? error.message : String(error)
         }
       })
   }
   const stopCanvas = watch(mapDevOverlayCanvas, async (canvas, _previous, cleanup) => {
-    if (!canvas || mapDevQuery.value?.overlay !== 'webgpu') return
+    const generation = ++mapOverlayMountGeneration
+    const stale = (): boolean => generation !== mapOverlayMountGeneration || !canvas?.isConnected
+    if (!canvas || !mapOverlayRequested) return
     const [rendererModule, geometryModule] = await Promise.all([
       import('~/gpu/overlay/renderer'),
       import('~/gpu/overlay/geometry')
     ])
     mapDevGeometry = geometryModule
-    if (!canvas.isConnected) return
+    if (stale()) return
     const renderer = new rendererModule.OverlayRenderer()
     mapDevOverlay = renderer
     renderer.onLost = () => {
-      if (mapDevOverlay === renderer) mapDevOverlayEngine.value = 'provider'
+      if (mapDevOverlay === renderer && generation === mapOverlayMountGeneration) fallbackOverlayToProvider('lost')
     }
-    await renderer.mount(canvas)
-    mapDevOverlayEngine.value = renderer.ready ? 'webgpu' : 'provider'
+    try {
+      await renderer.mount(canvas)
+    } catch (error) {
+      if (mapDevOverlayHost.value) {
+        mapDevOverlayHost.value.dataset.overlayError = error instanceof Error ? error.message : String(error)
+      }
+      if (mapDevOverlay === renderer) {
+        mapDevOverlay = null
+        renderer.destroy()
+        fallbackOverlayToProvider('init')
+      } else {
+        renderer.destroy()
+      }
+      return
+    }
+    if (stale()) {
+      renderer.destroy()
+      return
+    }
+    if (!renderer.ready) {
+      if (mapDevOverlay === renderer) fallbackOverlayToProvider('init')
+      else renderer.destroy()
+      return
+    }
+    mapDevOverlayEngine.value = 'webgpu'
+    if (mapDevOverlayHost.value) delete mapDevOverlayHost.value.dataset.overlayError
+    clearMapOverlayRetry()
     renderer.resize(canvas.clientWidth, canvas.clientHeight, window.devicePixelRatio || 1)
     refreshMapDevOverlay()
     const observer = new ResizeObserver(() => {
@@ -1479,14 +1568,18 @@ watch(mapDevQuery, (state, _outerPrevious, cleanup) => {
     observer.observe(canvas)
     watchMapDevDpr(canvas)
     cleanup(() => {
+      clearMapOverlayRetry()
       stopMapDevDpr()
       observer.disconnect()
       renderer.destroy()
-      if (mapDevOverlay === renderer) mapDevOverlay = null
-      mapDevOverlayEngine.value = 'provider'
+      if (mapDevOverlay === renderer) {
+        mapDevOverlay = null
+        showProviderLayers()
+        mapDevOverlayEngine.value = 'provider'
+      }
     })
   }, { immediate: true })
-  ;(window as unknown as Record<string, unknown>).__mapOverlayProbe = {
+  if (import.meta.dev) (window as unknown as Record<string, unknown>).__mapOverlayProbe = {
     readPins: (color?: string) => mapDevOverlay?.readPins(color) ?? null,
     readVisible: (color?: string) => mapDevOverlay?.readVisible(color) ?? null,
     samplePins: (color?: string) => mapDevOverlay?.samplePins(color) ?? [],
@@ -1502,7 +1595,6 @@ watch(mapDevQuery, (state, _outerPrevious, cleanup) => {
   }
   const stopProvider = watch([mapDevQuery, mapProvider], ([query, provider], _previous, cleanup) => {
     if (!provider || !query?.active) return
-    mapDevLayersHidden = false
     const desired = {
       center: { lng: query.lng, lat: query.lat, crs: 'WGS84' as const },
       zoom: query.zoom,
@@ -1534,10 +1626,26 @@ watch(mapDevQuery, (state, _outerPrevious, cleanup) => {
     })
   }, { immediate: true })
   cleanup(() => {
+    mapOverlayMountGeneration += 1
+    clearMapOverlayRetry()
     stopCanvas()
     stopProvider()
   })
+}, { immediate: true })
+
+watch([mapProvider, mapOverlayEnabled], ([provider, enabled], _previous, cleanup) => {
+  if (!provider || !enabled) return
+  const stopViewport = provider.onViewportChange?.(() => scheduleMapDevRefresh())
+  scheduleMapDevRefresh()
+  cleanup(() => stopViewport?.())
+}, { immediate: true })
+
+watch([filteredPois, mapDevTransit], () => scheduleMapDevRefresh())
+onMounted(() => {
+  mapOverlayClientReady.value = true
 })
+onBeforeUnmount(() => clearMapOverlayRetry())
+
 /** 锚点是合成的（地点没有坐标 / 地图未就绪）：不画箭头。 */
 const pinDetached = shallowRef(false)
 let pinAnchorRaf = 0
@@ -2183,7 +2291,7 @@ const {
 
 // N2：真实校车线路 / 车标投影要等 useMapTransit 初始化后才能读到，dev 层用这个 ref 后置接线。
 watch([mapDevQuery, busRoutes, busVehicles], ([query, routes, buses]) => {
-  if (!query?.active) return
+  if (!query?.active && !mapOverlayRequested) return
   mapDevTransit.value = { routes, buses }
   scheduleMapDevRefresh()
 }, { immediate: true })
@@ -3528,22 +3636,23 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
           class="h-full w-full outline-none"
         />
       </div>
-      <!-- dev-only 调试层（webgpu.md §8 N0）：?fixture=pins200 的 200 个图钉与 30 点折线、
-           ?measure=dom 的 1px data-pin-id 调试块。生产构建 mapDevQuery 恒为 null，这里不渲染。 -->
+      <!-- 覆盖物宿主恒渲染；dev-only 内容仅在 ?fixture / ?measure 命中时挂载，生产由开关决定是否启用。 -->
       <div
-        v-if="mapDevQuery && mapDevQuery.active"
+        ref="mapDevOverlayHost"
         class="pointer-events-none absolute inset-0 z-[var(--z-glass-top)]"
         aria-hidden="true"
         data-map-dev-overlay
         :data-overlay-engine="mapDevOverlayEngine"
+        :data-overlay-requested="mapOverlayClientReady && mapOverlayRequested ? '1' : '0'"
+        :data-overlay-reason="mapOverlayClientReady ? mapOverlayAvailability.reason : 'ssr'"
       >
         <canvas
-          v-if="mapDevQuery.overlay === 'webgpu'"
+          :key="mapOverlayMountNonce"
           ref="mapDevOverlayCanvas"
           class="pointer-events-none absolute inset-0 h-full w-full"
           data-map-dev-overlay-canvas
         />
-        <template v-if="mapDevQuery.overlay !== 'webgpu'">
+        <template v-if="mapDevQuery && mapDevQuery.active && !mapOverlayRequested">
           <svg
             class="absolute inset-0 h-full w-full"
             fill="none"
