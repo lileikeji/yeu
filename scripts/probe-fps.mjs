@@ -19,6 +19,10 @@ import { chromium } from '@playwright/test'
 const PORT = Number(process.env.FPS_PORT || 3100)
 const BASE = process.env.FPS_BASE || `http://127.0.0.1:${PORT}`
 const MEASURE_MS = Number(process.env.FPS_MEASURE_MS || 2000)
+const SATURATION_MEASURE_MS = Number(process.env.FPS_SATURATION_MS || 4000)
+const SATURATION_DPR = 3
+const G2_MIN_FPS = 50
+const G2_RATIO = 0.95
 const SETTLE_MS = 2600
 const DEBUG = process.env.FPS_DEBUG === '1'
 
@@ -116,8 +120,8 @@ async function pageInfo(page) {
   })
 }
 
-function safeMeasure(page) {
-  return measure(page).catch((error) => ({ frames: 0, elapsed: 0, fps: 0, error: String(error) }))
+function safeMeasure(page, durationMs = MEASURE_MS) {
+  return measure(page, durationMs).catch((error) => ({ frames: 0, elapsed: 0, fps: 0, error: String(error) }))
 }
 
 async function measure(page, durationMs = MEASURE_MS) {
@@ -303,10 +307,17 @@ async function openExpanded(page) {
   if (state !== 'expanded') throw new Error(`sheet did not expand: ${state}`)
 }
 
-async function runScenarios(browser, headless) {
+async function runScenarios(browser, headless, options = {}) {
+  const {
+    glass = 'new',
+    deviceScaleFactor = 2,
+    measureMs = MEASURE_MS,
+    fixture = '',
+    expandedOnly = false
+  } = options
   const context = await browser.newContext({
     viewport: { width: 390, height: 844 },
-    deviceScaleFactor: 2,
+    deviceScaleFactor,
     userAgent: DESKTOP_UA,
     locale: 'zh-CN',
     timezoneId: 'Asia/Shanghai',
@@ -320,63 +331,85 @@ async function runScenarios(browser, headless) {
     const page = await context.newPage()
     page.on('crash', () => console.error(JSON.stringify({ stage: 'page-crash' })))
     const errors = []
+    const serverErrors = new Set()
     page.on('console', (message) => {
       if (message.type() === 'error' || message.type() === 'warning') {
         errors.push({ kind: 'console', level: message.type(), text: message.text() })
       }
     })
     page.on('pageerror', (error) => errors.push({ kind: 'pageerror', text: error.message }))
-    await page.goto(`${BASE}/map?glass=new`, { waitUntil: 'networkidle', timeout: 90000 })
+    page.on('requestfailed', (request) => errors.push({ kind: 'requestfailed', url: request.url(), text: request.failure()?.errorText ?? 'request failed' }))
+    page.on('response', (response) => {
+      if (response.status() >= 500) serverErrors.add(`${response.status()} ${response.url()}`)
+    })
+    const query = new URLSearchParams({ glass })
+    if (fixture) query.set('fixture', fixture)
+    await page.goto(`${BASE}/map?${query.toString()}`, { waitUntil: 'networkidle', timeout: 90000 })
     await page.waitForSelector('.map-workspace', { timeout: 60000 })
     await page.waitForSelector('canvas', { timeout: 30000 })
     await page.waitForTimeout(SETTLE_MS)
     const info = await pageInfo(page)
-    if (info.engine !== 'webgpu') {
-      return { headless, info, scenarios: {}, errors, aborted: true }
+    const expectedEngine = glass === 'old' ? 'webgl2' : 'webgpu'
+    if (info.engine !== expectedEngine) {
+      return { headless, glass, deviceScaleFactor, measureMs, fixture, info, scenarios: {}, errors, serverErrors: [...serverErrors], aborted: true }
     }
 
-    stage('half')
-    await ensureHalf(page)
-    const halfStatic = await safeMeasure(page)
-    const halfDragPromise = safeMeasure(page)
-    const halfDragMode = await dragMap(page)
-    const halfDrag = await halfDragPromise
+    const scenarios = {}
+    let halfDragMode = null
+    let expandedDragMode = null
+    if (!expandedOnly) {
+      stage('half')
+      await ensureHalf(page)
+      scenarios['half-static'] = await safeMeasure(page, measureMs)
+      const halfDragPromise = safeMeasure(page, measureMs)
+      halfDragMode = await dragMap(page)
+      scenarios['half-drag'] = await halfDragPromise
+    }
 
     stage('expanded')
     await openExpanded(page)
     const expandedInfo = await pageInfo(page)
-    const expandedStatic = await safeMeasure(page)
-    const expandedDragPromise = safeMeasure(page)
+    scenarios['expanded-static'] = await safeMeasure(page, measureMs)
+    const expandedDragPromise = safeMeasure(page, measureMs)
     // 展开态面板几乎盖满视口；临时让面板不接指针，保持布局不变，让真实鼠标落到地图画布。
     await page.evaluate(() => {
       const sheet = document.querySelector('.map-glass-sheet')
       if (sheet) sheet.style.pointerEvents = 'none'
     })
-    const expandedDragMode = await dragMap(page, 6)
+    expandedDragMode = await dragMap(page, 6)
     await page.evaluate(() => {
       const sheet = document.querySelector('.map-glass-sheet')
       if (sheet) sheet.style.pointerEvents = ''
     })
-    const expandedDrag = await expandedDragPromise
+    scenarios['expanded-drag'] = await expandedDragPromise
     stage('done')
-
+    const ignoredErrors = errors.filter((item) => !isSignificantError(item))
+    const noiseText = (item) => String(item.text ?? '')
     return {
       headless,
+      glass,
+      deviceScaleFactor,
+      measureMs,
+      fixture,
       info,
       expandedInfo,
-      scenarios: {
-        'half-static': halfStatic,
-        'half-drag': halfDrag,
-        'expanded-static': expandedStatic,
-        'expanded-drag': expandedDrag
+      scenarios,
+      dragModes: {
+        half: halfDragMode?.mode ?? null,
+        expanded: expandedDragMode?.mode ?? null
       },
-      dragModes: { half: halfDragMode.mode, expanded: expandedDragMode.mode },
       dragMovement: {
-        half: { moved: halfDragMode.moved, before: halfDragMode.before, after: halfDragMode.after },
-        expanded: { moved: expandedDragMode.moved, before: expandedDragMode.before, after: expandedDragMode.after }
+        half: halfDragMode ? { moved: halfDragMode.moved, before: halfDragMode.before, after: halfDragMode.after } : null,
+        expanded: expandedDragMode ? { moved: expandedDragMode.moved, before: expandedDragMode.before, after: expandedDragMode.after } : null
       },
       errors,
-      errorsIgnored: errors.filter((item) => !isSignificantError(item)).length
+      serverErrors: [...serverErrors],
+      errorsIgnored: ignoredErrors.length,
+      errorsIgnoredByKind: {
+        warnings: ignoredErrors.filter((item) => item.kind === 'console' && item.level !== 'error').length,
+        network: ignoredErrors.filter((item) => item.kind === 'requestfailed' || DEV_NETWORK_NOISE.test(noiseText(item))).length,
+        dev500: ignoredErrors.filter((item) => item.kind === 'console' && /status of 500/i.test(noiseText(item))).length
+      }
     }
   } finally {
     await context.close()
@@ -384,44 +417,152 @@ async function runScenarios(browser, headless) {
 }
 
 const DEV_ERROR_NOISE = /Admin session secret is not configured|Failed to load resource: the server responded with a status of 500/i
+// 只有字体等非关键资源才允许按 URL 忽略；地图瓦片、玻璃纹理、脚本与接口失败必须判红。
+const FONT_RESOURCE = /\.(woff2?|ttf|otf|eot)(\?|#|$)/i
+const DEV_NETWORK_NOISE = /Failed to load resource: net::ERR_/i
 
-function isAllowedDevNoise(item) {
-  return item.kind === 'console' && DEV_ERROR_NOISE.test(String(item.text))
+function isIgnorableResource(url) {
+  return FONT_RESOURCE.test(url) || /\/fonts?\//i.test(url)
 }
 
 function isSignificantError(item) {
-  if (isAllowedDevNoise(item)) return false
   if (item.kind === 'pageerror') return true
+  if (item.kind === 'requestfailed') {
+    if (/net::ERR_ABORTED/.test(String(item.text ?? ''))) return false
+    return !isIgnorableResource(String(item.url ?? ''))
+  }
+  if (item.kind !== 'console') return false
+  const text = String(item.text)
+  if (DEV_ERROR_NOISE.test(text)) return false
+  // console 的 net::ERR_ 没有 URL；URL 级判据交给 requestfailed，避免把瓦片/脚本失败当噪声。
+  if (DEV_NETWORK_NOISE.test(text)) return false
   if (item.level === 'error') return true
-  return /webgpu|wgsl|shader|device[ _-]?lost|requestAdapter|navigator\.gpu/i.test(String(item.text))
+  return /webgpu|wgsl|shader|device[ _-]?lost|requestAdapter|navigator\.gpu/i.test(text)
 }
 
-export function collectFpsProblems(run) {
+const SCENARIO_NAMES = ['half-static', 'half-drag', 'expanded-static', 'expanded-drag']
+
+export function computeScenarioRatios(nextScenarios, baselineScenarios) {
+  const ratios = {}
+  for (const name of SCENARIO_NAMES) {
+    const next = nextScenarios?.[name]?.fps
+    const baseline = baselineScenarios?.[name]?.fps
+    ratios[name] = typeof next === 'number' && typeof baseline === 'number' && baseline > 0
+      ? Math.round((next / baseline) * 1000000) / 1000000
+      : null
+  }
+  return ratios
+}
+
+async function runSaturation(browser, headless) {
+  const raw = await runScenarios(browser, headless, {
+    glass: 'new',
+    deviceScaleFactor: SATURATION_DPR,
+    measureMs: SATURATION_MEASURE_MS,
+    fixture: 'pins200',
+    expandedOnly: true
+  })
+  const measured = Object.values(raw.scenarios ?? {}).filter((item) => item && item.fps > 0)
+  const maxFps = measured.length ? Math.max(...measured.map((item) => item.fps)) : 0
+  const minAvgGapMs = measured.length
+    ? Math.min(...measured.map((item) => item.frameCost?.avgGapMs ?? Number.POSITIVE_INFINITY))
+    : null
+  const capped = Boolean(
+    raw.info?.engine === 'webgpu'
+    && measured.length
+    && (maxFps >= 235 || (minAvgGapMs !== null && minAvgGapMs <= 4.5))
+  )
+  return {
+    fixture: 'pins200',
+    deviceScaleFactor: SATURATION_DPR,
+    measureMs: SATURATION_MEASURE_MS,
+    capped,
+    maxFps,
+    minAvgGapMs,
+    aborted: Boolean(raw.aborted),
+    info: raw.info ?? null,
+    scenarios: raw.scenarios ?? {},
+    dragModes: raw.dragModes ?? null,
+    dragMovement: raw.dragMovement ?? null,
+    serverErrors: raw.serverErrors ?? [],
+    errorsIgnored: raw.errorsIgnored ?? null
+  }
+}
+
+export function collectFpsProblems(run, baseline = null, saturation = null) {
   const problems = []
   if (!run?.info) return ['缺少页面信息']
   if (run.info.engine !== 'webgpu') problems.push(`引擎应为 webgpu，实际 ${run.info.engine}`)
-  if (run.dragModes?.half !== 'pointer') problems.push('半屏拖拽没有命中真实地图画布')
-  if (!run.dragModes?.expanded) problems.push('展开态拖拽没有执行')
   if (!run.info.adapter || run.info.adapter.error) problems.push('拿不到 WebGPU adapter 信息')
   else if (run.info.adapter.software || run.info.adapter.fallback) problems.push('WebGPU 跑在软件适配器上，帧率不能代表真机')
   const significant = (run.errors ?? []).filter(isSignificantError)
   if (significant.length) problems.push(`页面错误：${significant.map((item) => item.text).join(' | ').slice(0, 240)}`)
-  for (const name of ['half-static', 'half-drag', 'expanded-static', 'expanded-drag']) {
+
+  for (const name of SCENARIO_NAMES) {
     const scenario = run.scenarios?.[name]
     if (!scenario) problems.push(`缺少场景 ${name}`)
     else if (!(scenario.frames > 0) || !(scenario.fps > 0)) problems.push(`场景 ${name} 没有采到帧`)
-    else if (scenario.frameCost && scenario.frameCost.maxGapMs > 250) {
+    else if (scenario.fps < G2_MIN_FPS) problems.push(`场景 ${name} 帧率 ${scenario.fps.toFixed(1)} 低于 ${G2_MIN_FPS}`)
+    if (scenario?.frameCost && scenario.frameCost.maxGapMs > 250) {
       problems.push(`场景 ${name} 出现 ${scenario.frameCost.maxGapMs}ms 长帧`)
     }
   }
+
+  if (run.dragModes?.half !== 'pointer') problems.push('半屏拖拽没有命中真实地图画布')
+  if (run.dragModes?.expanded !== 'pointer') problems.push('展开态拖拽没有命中真实地图画布')
   for (const key of ['half', 'expanded']) {
     const movement = run.dragMovement?.[key]
     if (!movement) problems.push(`缺少 ${key} 拖拽位移记录`)
     else if (!movement.moved) problems.push(`${key} 拖拽没有产生地图位移，画面负载未被验证`)
   }
+
+  if (!baseline?.info) {
+    problems.push('缺少 old 基线（?glass=old），无法比较 new/old 帧率')
+  } else {
+    if (baseline.info.engine !== 'webgl2') problems.push(`old 基线引擎应为 webgl2，实际 ${baseline.info.engine}`)
+    const baselineErrors = (baseline.errors ?? []).filter(isSignificantError)
+    if (baselineErrors.length) problems.push(`old 基线存在页面错误：${baselineErrors.map((item) => String(item.text ?? '')).join(' | ').slice(0, 200)}`)
+    for (const name of SCENARIO_NAMES) {
+      if (!baseline.scenarios?.[name]) problems.push(`old 基线缺少场景 ${name}`)
+      const next = run.scenarios?.[name]?.fps
+      const base = baseline.scenarios?.[name]?.fps
+      const ratio = typeof next === 'number' && typeof base === 'number' && base > 0 ? next / base : null
+      if (ratio === null) problems.push(`场景 ${name} 缺少 new/old 比值`)
+      else if (ratio < G2_RATIO) problems.push(`场景 ${name} new/old 比值 ${ratio.toFixed(6)}（${(ratio * 100).toFixed(1)}%）低于 ${G2_RATIO}`)
+    }
+  }
+
+  if (!saturation) {
+    if (run.info.engine === 'webgpu') problems.push('缺少饱和场景（pins200 / DPR3 / 4s）')
+  } else if (saturation.info?.engine !== 'webgpu' || saturation.aborted) {
+    problems.push(`饱和场景没有跑在 webgpu 上：${saturation.info?.engine ?? 'unknown'}`)
+  } else {
+    for (const name of ['expanded-static', 'expanded-drag']) {
+      const scenario = saturation.scenarios?.[name]
+      if (!scenario || !(scenario.frames > 0) || !(scenario.fps > 0)) problems.push(`饱和场景缺少 ${name} 帧`)
+    }
+    if (saturation.dragModes?.expanded !== 'pointer') problems.push('饱和场景拖拽没有命中真实地图画布')
+    const movement = saturation.dragMovement?.expanded
+    if (!movement) problems.push('饱和场景缺少展开拖拽位移记录')
+    else if (!movement.moved) problems.push('饱和场景展开拖拽没有产生地图位移')
+  }
   return problems
 }
 
+export function buildG2(ratios, saturation) {
+  const ratioValues = Object.values(ratios ?? {}).filter((value) => typeof value === 'number')
+  const panelCapped = Boolean(saturation?.capped)
+  return {
+    thresholdRatio: G2_RATIO,
+    minFps: G2_MIN_FPS,
+    minRatio: ratioValues.length ? Math.min(...ratioValues) : null,
+    panelCapped,
+    realDeviceOnly: true,
+    note: panelCapped
+      ? '本机被面板刷新率钳住（capped），仅比值作回归；G2 绝对帧率必须在真机签字'
+      : '本机未触发面板钳制，但绝对帧率仍只作回归；G2 必须在真机签字'
+  }
+}
 async function main() {
   const startedAt = Date.now()
   let child = null
@@ -430,7 +571,7 @@ async function main() {
     await waitForServer(BASE)
   }
   let route = 'headless'
-  let run = null
+  let bundle = null
   try {
     const launch = async (headless) => {
       const browser = await chromium.launch({
@@ -439,22 +580,29 @@ async function main() {
         args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist']
       })
       try {
-        return await runScenarios(browser, headless)
+        const baseline = await runScenarios(browser, headless, { glass: 'old' })
+        const run = await runScenarios(browser, headless, { glass: 'new' })
+        const saturation = run.info.engine === 'webgpu' ? await runSaturation(browser, headless) : null
+        return { baseline, run, saturation }
       } finally {
         await browser.close()
       }
     }
-    run = await launch(true)
-    if (run.info.engine !== 'webgpu') {
-      console.error(JSON.stringify({ route: 'headless', engine: run.info.engine, retry: 'headed' }))
+    bundle = await launch(true)
+    if (bundle.run.info.engine !== 'webgpu') {
+      console.error(JSON.stringify({ route: 'headless', engine: bundle.run.info.engine, retry: 'headed' }))
       route = 'headed'
-      run = await launch(false)
+      bundle = await launch(false)
     }
   } finally {
     stopDev(child)
   }
 
-  const problems = collectFpsProblems(run)
+  const { baseline, run, saturation } = bundle
+  const ratios = computeScenarioRatios(run.scenarios, baseline?.scenarios)
+  run.ratios = ratios
+  const g2 = buildG2(ratios, saturation)
+  const problems = collectFpsProblems(run, baseline, saturation)
   if (problems.length) process.exitCode = 1
 
   const result = {
@@ -468,13 +616,31 @@ async function main() {
     info: run.info,
     expandedInfo: run.expandedInfo ?? null,
     scenarios: run.scenarios,
+    baseline: baseline
+      ? {
+          engine: baseline.info?.engine ?? null,
+          info: baseline.info ?? null,
+          scenarios: baseline.scenarios,
+          dragModes: baseline.dragModes ?? null,
+          dragMovement: baseline.dragMovement ?? null,
+          errors: baseline.errors ?? [],
+          errorsIgnored: baseline.errorsIgnored ?? null,
+          errorsIgnoredByKind: baseline.errorsIgnoredByKind ?? null,
+          serverErrors: baseline.serverErrors ?? []
+        }
+      : null,
+    ratios,
+    saturation,
+    g2,
     dragModes: run.dragModes ?? null,
     dragMovement: run.dragMovement ?? null,
     errors: run.errors ?? [],
     errorsIgnored: run.errorsIgnored ?? null,
+    errorsIgnoredByKind: run.errorsIgnoredByKind ?? null,
+    serverErrors: run.serverErrors ?? [],
     purpose: 'regression-smoke',
     panelLimit: {
-      note: 'headless 常被 240Hz 面板钳住，fps 绝对值只作无回归冒烟；判据看引擎、adapter、长帧与拖拽位移',
+      note: 'headless 常被 240Hz 面板钳住，fps 绝对值只作无回归冒烟；判据看引擎、adapter、长帧、拖拽位移与 new/old 比值',
       maxObservedFps: Math.max(0, ...Object.values(run.scenarios ?? {}).map((item) => Number(item?.fps) || 0))
     },
     problems,
@@ -484,7 +650,7 @@ async function main() {
   const out = resolve('.tmp', `fps-${stamp}.json`)
   await mkdir(resolve('.tmp'), { recursive: true })
   await writeFile(out, JSON.stringify(result, null, 2), 'utf8')
-  console.log(JSON.stringify({ out, route, engine: result.engine, adapter: result.adapter, scenarios: result.scenarios, problems }))
+  console.log(JSON.stringify({ out, route, engine: result.engine, adapter: result.adapter, scenarios: result.scenarios, ratios, saturation: saturation?.capped ?? null, problems }))
 }
 
 if (globalThis.process?.argv?.[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

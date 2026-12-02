@@ -40,6 +40,9 @@ const NEGATIVE_MIN_MEAN = 0.2
 const NEGATIVE_MIN_DIFF = 0.5
 const CANVAS_MIN_MEAN = 0.2
 const CANVAS_MIN_DIFF = 0.5
+// G1 是人工真机判据，脚本只把阈值写进结果供签字对账。
+const G1_MAX_MEAN = 3
+const G1_MAX_DIFF_PERCENT = 1.5
 const COMPARISON_MIN_MEAN = 0.03
 const COMPARISON_MIN_DIFF = 0.03
 const MAX_PAGE_ELAPSED_MS = 25000
@@ -439,6 +442,7 @@ async function main() {
     frameIntervalMs: FRAME_INTERVAL_MS,
     settleMs: SETTLE_MS,
     threshold: DIFF_THRESHOLD,
+    g1: { maxMean: G1_MAX_MEAN, maxDiffPercent: G1_MAX_DIFF_PERCENT, note: '人工真机签字判据，脚本不据此判红' },
     negativeThreshold: { mean: NEGATIVE_MIN_MEAN, diffPercent: NEGATIVE_MIN_DIFF },
     engine: { old: run?.oldInfo.engine ?? null, new: run?.newInfo.engine ?? null },
     adapter: run?.newInfo.adapter ?? null,

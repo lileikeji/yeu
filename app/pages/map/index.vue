@@ -410,6 +410,32 @@ let webGpuGlassRetryTimer: ReturnType<typeof setTimeout> | null = null
 /** WebGPU 管线真的建起来后才去掉 DOM 上的 backdrop-filter。 */
 const webGpuGlassReady = ref(false)
 
+/** dev-only `?fps=1` 浮层：只读页面 rAF 计数，不参与玻璃或地图逻辑。 */
+const glassFpsOverlayVisible = ref(false)
+const glassFpsDisplay = ref(0)
+let glassFpsOverlayRaf = 0
+function startGlassFpsOverlay(): void {
+  if (!import.meta.dev || !import.meta.client || glassFpsOverlayVisible.value) return
+  if (new URLSearchParams(window.location.search).get('fps') !== '1') return
+  glassFpsOverlayVisible.value = true
+  let frames = 0
+  let started = performance.now()
+  const tick = (now: number): void => {
+    frames += 1
+    if (now - started >= 500) {
+      glassFpsDisplay.value = Math.round((frames * 1000 / (now - started)) * 10) / 10
+      frames = 0
+      started = now
+    }
+    glassFpsOverlayRaf = requestAnimationFrame(tick)
+  }
+  glassFpsOverlayRaf = requestAnimationFrame(tick)
+}
+function stopGlassFpsOverlay(): void {
+  if (glassFpsOverlayRaf) cancelAnimationFrame(glassFpsOverlayRaf)
+  glassFpsOverlayRaf = 0
+}
+
 /**
  * 4 个玻璃目标。参数按 T-018 spec 起步值，用 390×844 截图校对后定稿（见回执）。
  * T-020 起底部面板不再是 target：折射画布在地图 z-18、面板 z-30，面板里 header 与提示行
@@ -896,10 +922,12 @@ onMounted(() => {
   panelMediaQuery?.addEventListener('change', syncPanelVariant)
   // 面板动效原点要真实坐标：capture 阶段被动记录，不拦事件。
   window.addEventListener('pointerdown', rememberSheetMotionAnchor, { capture: true, passive: true })
+  startGlassFpsOverlay()
 })
 onBeforeUnmount(() => {
   panelMediaQuery?.removeEventListener('change', syncPanelVariant)
   window.removeEventListener('pointerdown', rememberSheetMotionAnchor, { capture: true })
+  stopGlassFpsOverlay()
 })
 
 function toggleDisplayOption(option: MapDisplayToggleKey): void {
@@ -1218,6 +1246,12 @@ let mapDevFrame = 0
 let mapDevRefreshQueued = 0
 /** dev 探针相机锁只覆盖采样窗口，避免自动取景把比例尺拉走；超时后交还用户操作。 */
 const MAP_DEV_CAMERA_LOCK_MS = 30000
+/** 只有 parity/fps/pins 这类探针查询才持续锁相机；普通 dev 打开 lat/lng 只设一次，不覆盖用户操作。 */
+const mapDevCameraProbe = import.meta.dev && import.meta.client
+  && (() => {
+    const params = new URLSearchParams(window.location.search)
+    return params.has('glass') || params.get('fps') === '1' || params.has('fixture')
+  })()
 let mapDevViewportChanges = 0
 let mapDevSignature = ''
 let mapDevLayersHidden = false
@@ -1403,7 +1437,7 @@ watch(mapDevQuery, (state, _outerPrevious, cleanup) => {
       zoom: query.zoom,
       bearing: query.bearing
     }
-    const cameraLockUntil = performance.now() + MAP_DEV_CAMERA_LOCK_MS
+    const cameraLockUntil = performance.now() + (mapDevCameraProbe ? MAP_DEV_CAMERA_LOCK_MS : 0)
     const tick = (): void => {
       mapDevFrame = 0
       const current = mapProvider.value
@@ -3479,6 +3513,11 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
         class="pointer-events-none absolute inset-0 z-[var(--z-glass)] md:hidden"
         aria-hidden="true"
       />
+      <div
+        v-if="glassFpsOverlayVisible"
+        data-glass-fps-overlay
+        class="pointer-events-none absolute left-3 top-3 z-[calc(var(--z-glass)+1)] rounded-md bg-slate-900/80 px-2 py-1 font-mono text-[11px] leading-none text-white"
+      >{{ glassFpsDisplay.toFixed(1) }} fps · {{ glassEngine }}</div>
       <!-- 校车 ETA 胶囊：只在折叠态浮在地图上方；位置由投影 seam 给出，半屏/展开不显示。 -->
       <div
         v-if="mobileSheetState === 'collapsed'"

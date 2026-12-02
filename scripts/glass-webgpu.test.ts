@@ -226,29 +226,61 @@ test('parity 判据能识别档位、兜底适配器、负控与空画布', asyn
   assert.ok(source.includes('waitForStableMapScale'))
 })
 
+const fpsScenarios = Object.fromEntries(['half-static', 'half-drag', 'expanded-static', 'expanded-drag'].map((name) => [name, { frames: 12, fps: 240, frameCost: { maxGapMs: 5 } }]))
 const fpsRun = {
   info: { engine: 'webgpu', adapter: { software: false, fallback: false } },
-  scenarios: Object.fromEntries(['half-static', 'half-drag', 'expanded-static', 'expanded-drag'].map((name) => [name, { frames: 12, fps: 240, frameCost: { maxGapMs: 5 } }])),
+  scenarios: fpsScenarios,
+  ratios: { 'half-static': 1, 'half-drag': 1, 'expanded-static': 1, 'expanded-drag': 1 },
   dragModes: { half: 'pointer', expanded: 'pointer' },
   dragMovement: { half: { moved: true }, expanded: { moved: true } },
   errors: []
 }
+const fpsBaseline = { info: { engine: 'webgl2' }, scenarios: fpsScenarios }
+const fpsSaturation = {
+  info: { engine: 'webgpu' },
+  aborted: false,
+  scenarios: { 'expanded-static': fpsScenarios['expanded-static'], 'expanded-drag': fpsScenarios['expanded-drag'] },
+  dragModes: { expanded: 'pointer' },
+  dragMovement: { expanded: { moved: true } }
+}
 
-test('fps 判据能识别软件适配器、未位移拖拽与长帧', async () => {
-  const { collectFpsProblems } = await import('../scripts/probe-fps.mjs')
-  assert.deepEqual(collectFpsProblems(fpsRun), [])
-  assert.match(collectFpsProblems({ ...fpsRun, info: { engine: 'webgpu', adapter: { software: true } } }).join(' '), /软件适配器/)
-  assert.match(collectFpsProblems({ ...fpsRun, dragMovement: { half: { moved: false }, expanded: { moved: true } } }).join(' '), /half 拖拽没有产生地图位移/)
-  assert.match(collectFpsProblems({ ...fpsRun, scenarios: { ...fpsRun.scenarios, 'half-static': { frames: 0, fps: 0 } } }).join(' '), /half-static 没有采到帧/)
-  assert.match(collectFpsProblems({ ...fpsRun, scenarios: { ...fpsRun.scenarios, 'half-drag': { frames: 10, fps: 240, frameCost: { maxGapMs: 400 } } } }).join(' '), /长帧/)
-  assert.match(collectFpsProblems({ ...fpsRun, errors: [{ kind: 'console', level: 'error', text: 'boom' }] }).join(' '), /页面错误/)
-  assert.deepEqual(collectFpsProblems({ ...fpsRun, errors: [{ kind: 'console', level: 'error', text: 'Failed to load resource: the server responded with a status of 500 (Admin session secret is not configured)' }] }), [])
-  assert.deepEqual(collectFpsProblems({ ...fpsRun, errors: [{ kind: 'console', level: 'error', text: 'Failed to load resource: the server responded with a status of 500 (Internal Server Error)' }] }), [])
-  assert.match(collectFpsProblems({ ...fpsRun, errors: [{ kind: 'console', level: 'error', text: 'Failed to load resource: the server responded with a status of 404' }] }).join(' '), /页面错误/)
-  // 接线烟测：四场景名与合成拖拽兜底仍在。
+test('fps 判据能识别软件适配器、未位移拖拽、长帧与 old 基线缺失', async () => {
+  const { buildG2, collectFpsProblems, computeScenarioRatios } = await import('../scripts/probe-fps.mjs')
+  assert.deepEqual(collectFpsProblems(fpsRun, fpsBaseline, fpsSaturation), [])
+  assert.match(collectFpsProblems({ ...fpsRun, info: { engine: 'webgpu', adapter: { software: true } } }, fpsBaseline, fpsSaturation).join(' '), /软件适配器/)
+  assert.match(collectFpsProblems({ ...fpsRun, dragMovement: { half: { moved: false }, expanded: { moved: true } } }, fpsBaseline, fpsSaturation).join(' '), /half 拖拽没有产生地图位移/)
+  assert.match(collectFpsProblems({ ...fpsRun, scenarios: { ...fpsRun.scenarios, 'half-static': { frames: 0, fps: 0 } } }, fpsBaseline, fpsSaturation).join(' '), /half-static 没有采到帧/)
+  assert.match(collectFpsProblems({ ...fpsRun, scenarios: { ...fpsRun.scenarios, 'half-drag': { frames: 10, fps: 240, frameCost: { maxGapMs: 400 } } } }, fpsBaseline, fpsSaturation).join(' '), /长帧/)
+  assert.match(collectFpsProblems({ ...fpsRun, errors: [{ kind: 'console', level: 'error', text: 'boom' }] }, fpsBaseline, fpsSaturation).join(' '), /页面错误/)
+  assert.deepEqual(collectFpsProblems({ ...fpsRun, errors: [{ kind: 'console', level: 'error', text: 'Failed to load resource: the server responded with a status of 500 (Admin session secret is not configured)' }] }, fpsBaseline, fpsSaturation), [])
+  assert.deepEqual(collectFpsProblems({ ...fpsRun, errors: [{ kind: 'console', level: 'error', text: 'Failed to load resource: the server responded with a status of 500 (Internal Server Error)' }] }, fpsBaseline, fpsSaturation), [])
+  assert.deepEqual(collectFpsProblems({ ...fpsRun, errors: [{ kind: 'console', level: 'error', text: 'Failed to load resource: net::ERR_CONNECTION_CLOSED' }] }, fpsBaseline, fpsSaturation), [])
+  assert.match(collectFpsProblems({ ...fpsRun, errors: [{ kind: 'console', level: 'error', text: 'Failed to load resource: the server responded with a status of 404' }] }, fpsBaseline, fpsSaturation).join(' '), /页面错误/)
+  assert.match(collectFpsProblems(fpsRun, null, fpsSaturation).join(' '), /缺少 old 基线/)
+  assert.match(collectFpsProblems(fpsRun, { ...fpsBaseline, info: { engine: 'webgpu' } }, fpsSaturation).join(' '), /old 基线引擎应为 webgl2/)
+  assert.match(collectFpsProblems(fpsRun, { ...fpsBaseline, errors: [{ kind: 'pageerror', text: 'baseline boom' }] }, fpsSaturation).join(' '), /old 基线存在页面错误/)
+  assert.match(collectFpsProblems({ ...fpsRun, scenarios: { ...fpsRun.scenarios, 'half-drag': { ...fpsScenarios['half-drag'], fps: 237.4 } } }, { ...fpsBaseline, scenarios: { ...fpsScenarios, 'half-drag': { ...fpsScenarios['half-drag'], fps: 250 } } }, fpsSaturation).join(' '), /低于 0.95/)
+  assert.match(collectFpsProblems({ ...fpsRun, scenarios: { ...fpsRun.scenarios, 'half-static': { ...fpsScenarios['half-static'], fps: 40 } } }, fpsBaseline, fpsSaturation).join(' '), /低于 50/)
+  assert.deepEqual(collectFpsProblems({ ...fpsRun, errors: [{ kind: 'requestfailed', url: 'https://example.test/font/OpenSans.woff2', text: 'net::ERR_FAILED' }] }, fpsBaseline, fpsSaturation), [])
+  assert.match(collectFpsProblems({ ...fpsRun, errors: [{ kind: 'requestfailed', url: 'https://example.test/tiles/3/1/2.png', text: 'net::ERR_FAILED' }] }, fpsBaseline, fpsSaturation).join(' '), /页面错误/)
+  assert.deepEqual(collectFpsProblems({ ...fpsRun, errors: [{ kind: 'requestfailed', url: 'https://tile.openstreetmap.org/16/1/2.png', text: 'net::ERR_ABORTED' }] }, fpsBaseline, fpsSaturation), [])
+  assert.match(collectFpsProblems(fpsRun, fpsBaseline, { ...fpsSaturation, dragModes: { expanded: 'dom' } }).join(' '), /饱和场景拖拽没有命中真实地图画布/)
+  assert.match(collectFpsProblems(fpsRun, fpsBaseline, { ...fpsSaturation, dragMovement: { expanded: { moved: false } } }).join(' '), /饱和场景展开拖拽没有产生地图位移/)
+  assert.match(collectFpsProblems(fpsRun, fpsBaseline, null).join(' '), /缺少饱和场景/)
+  assert.deepEqual(computeScenarioRatios(fpsRun.scenarios, { ...fpsScenarios, 'half-static': { ...fpsScenarios['half-static'], fps: 120 } }), { 'half-static': 2, 'half-drag': 1, 'expanded-static': 1, 'expanded-drag': 1 })
+  const capped = buildG2({ 'half-static': 1.2, 'half-drag': 0.9496 }, { capped: true })
+  assert.equal(capped.realDeviceOnly, true)
+  assert.equal(capped.panelCapped, true)
+  assert.equal(capped.minRatio, 0.9496)
+  const uncapped = buildG2({ 'half-static': 1, 'half-drag': 0.96 }, { capped: false })
+  assert.equal(uncapped.realDeviceOnly, true)
+  assert.equal(uncapped.panelCapped, false)
+  // 接线烟测：四场景名、合成拖拽兜底与饱和档仍在。
   const source = read('scripts/probe-fps.mjs')
   for (const name of ['half-static', 'half-drag', 'expanded-static', 'expanded-drag']) {
     assert.ok(source.includes(name), `缺少场景 ${name}`)
   }
   assert.ok(source.includes('dragCanvasSynthetic'))
+  assert.ok(source.includes("fixture: 'pins200'"))
+  assert.ok(source.includes('computeScenarioRatios'))
 })
