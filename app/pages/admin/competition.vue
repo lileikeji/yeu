@@ -2,6 +2,7 @@
 import { COMPETITION_EMAIL_MERGE_FIELDS, COMPETITION_MAX_DIMENSION_SCORE, competitionMaxTotal } from '~~/shared/utils/competition'
 import { computeCompetitionAnalytics } from '~~/shared/utils/competition-analytics'
 import type { CompetitionAdminPayload, CompetitionDimension, CompetitionDuelPair, CompetitionRoundEntry, CompetitionRoundKey, CompetitionRoundView } from '~~/shared/types'
+import { fileExtensionOf, isVideoFileName } from '~~/shared/video-formats'
 
 definePageMeta({ layout: 'admin' })
 
@@ -328,13 +329,16 @@ function accompanimentSize(bytes: number | null | undefined): string {
   return `${Math.max(1, Math.round(bytes / 1024))}KB`
 }
 
-/** 决赛第二首可能是 MP4，也可能是打包好的 ZIP，预览方式要分开。 */
+/** 决赛第二首可能是视频（任意容器），也可能是打包好的 ZIP，预览方式要分开。 */
 function accompanimentKind(name: string | null | undefined): 'video' | 'zip' | 'audio' {
-  const value = (name || '').toLowerCase()
-  if (value.endsWith('.mp4')) return 'video'
-  if (value.endsWith('.zip')) return 'zip'
-  return 'audio'
+  const value = name ?? ''
+  if (fileExtensionOf(value) === 'zip') return 'zip'
+  // 只认 .mp4 会把选手传的 MOV/MKV 当成音频塞进 <audio>，点「试看」毫无反应。
+  return isVideoFileName(value) ? 'video' : 'audio'
 }
+
+/** 视频元素报错（MOV 等浏览器不认的容器）：提示下载，别让人对着黑屏猜。 */
+const accompanimentPreviewError = ref(false)
 
 function openAccompaniment(entry: CompetitionRoundEntry): void {
   if (!entry.accompaniment) return
@@ -345,6 +349,7 @@ function openAccompaniment(entry: CompetitionRoundEntry): void {
     updatedAt: entry.accompanimentUpdatedAt ?? null,
     original: entry.accompaniment.original ?? null
   }
+  accompanimentPreviewError.value = false
   accompanimentPreviewOpen.value = true
 }
 
@@ -357,8 +362,9 @@ function openFinalVideo(entry: CompetitionRoundEntry): void {
     url: video.url,
     size: video.size,
     updatedAt: null,
-    original: null
+    original: video.original ?? null
   }
+  accompanimentPreviewError.value = false
   accompanimentPreviewOpen.value = true
 }
 
@@ -3853,6 +3859,7 @@ onBeforeUnmount(stopLiveRefresh)
             playsinline
             preload="metadata"
             class="max-h-[70vh] w-full rounded-lg bg-black"
+            @error="accompanimentPreviewError = true"
           />
           <div
             v-else-if="accompanimentPreview && accompanimentKind(accompanimentPreview.name) === 'zip'"
@@ -3869,8 +3876,8 @@ onBeforeUnmount(stopLiveRefresh)
           />
           <a
             v-if="accompanimentPreview"
-            :href="accompanimentPreview.url"
-            :download="accompanimentPreview.name"
+            :href="accompanimentPreview.original?.url ?? accompanimentPreview.url"
+            :download="accompanimentPreview.original?.name ?? accompanimentPreview.name"
             target="_blank"
             rel="noopener noreferrer"
             class="inline-flex items-center gap-1 text-sm text-emerald-700 underline dark:text-emerald-300"
@@ -3879,22 +3886,31 @@ onBeforeUnmount(stopLiveRefresh)
               :name="accompanimentKind(accompanimentPreview.name) === 'zip' ? 'i-lucide-file-archive' : 'i-lucide-download'"
               class="size-4"
             />
-            下载这个{{ accompanimentKind(accompanimentPreview.name) === 'video' ? '视频' : accompanimentKind(accompanimentPreview.name) === 'zip' ? '压缩包' : '伴奏' }}
+            {{ accompanimentPreview.original
+              ? `下载原始文件（${accompanimentSize(accompanimentPreview.original.size)}）`
+              : `下载这个${accompanimentKind(accompanimentPreview.name) === 'video' ? '视频' : accompanimentKind(accompanimentPreview.name) === 'zip' ? '压缩包' : '伴奏'}` }}
           </a>
           <a
             v-if="accompanimentPreview?.original"
-            :href="accompanimentPreview.original.url"
-            :download="accompanimentPreview.original.name"
+            :href="accompanimentPreview.url"
+            :download="accompanimentPreview.name"
             target="_blank"
             rel="noopener noreferrer"
             class="inline-flex items-center gap-1 text-sm text-zinc-600 underline dark:text-zinc-300"
           >
             <UIcon
-              name="i-lucide-file-audio"
+              :name="accompanimentKind(accompanimentPreview.name) === 'video' ? 'i-lucide-file-video' : 'i-lucide-file-audio'"
               class="size-4"
             />
-            下载原件（{{ accompanimentSize(accompanimentPreview.original.size) }}）
+            下载服务端处理后的文件（{{ accompanimentSize(accompanimentPreview.size) }}）
           </a>
+          <p
+            v-if="accompanimentPreviewError && accompanimentPreview && accompanimentKind(accompanimentPreview.name) === 'video'"
+            class="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-950/60 dark:text-amber-200"
+          >
+            这个视频浏览器放不出来。先点上面「下载原始文件」用本地播放器看；
+            想在线看，让选手在「决赛两首歌」页重新上传一次，服务端会自动转成 MP4。
+          </p>
         </div>
       </template>
     </UModal>

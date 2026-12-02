@@ -160,6 +160,7 @@ const VARIANT_ROTATE_DEG = [0, -10, 12] as const
   font-weight: 800;
   line-height: 1.1;
   white-space: nowrap;
+  box-shadow: 0 6px 18px rgb(225 29 72 / 34%);
   transform: translate3d(-50%, -50%, 0);
   animation: vote-burst-float 780ms var(--ease-soft-fade) forwards;
 }
@@ -199,19 +200,23 @@ const VARIANT_ROTATE_DEG = [0, -10, 12] as const
 @keyframes vote-burst-float {
   0% {
     opacity: 0;
-    transform: translate3d(-50%, -40%, 0) scale(0.65);
+    transform: translate3d(-50%, -35%, 0) scale(0.55);
   }
   20% {
     opacity: 1;
-    transform: translate3d(-50%, -140%, 0) scale(1.12);
+    transform: translate3d(-50%, -148%, 0) scale(1.18);
+  }
+  34% {
+    opacity: 1;
+    transform: translate3d(-50%, -178%, 0) scale(0.96);
   }
   58% {
     opacity: 1;
-    transform: translate3d(-50%, -215%, 0) scale(1);
+    transform: translate3d(-50%, -218%, 0) scale(1.02);
   }
   100% {
     opacity: 0;
-    transform: translate3d(-50%, -265%, 0) scale(0.92);
+    transform: translate3d(-50%, -268%, 0) scale(0.92);
   }
 }
 

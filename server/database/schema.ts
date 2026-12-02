@@ -1385,6 +1385,13 @@ export const competitionFinalSongs = sqliteTable('competition_final_songs', {
   videoName: text('video_name'),
   videoSize: integer('video_size'),
   videoUpdatedAt: integer('video_updated_at'),
+  /**
+   * 转码/换封装之前选手上传的原文件（cos:<objectKey>）；空 = 现在这份文件就是原文件。
+   * 后台「下载原片」拿它：选手传的 MOV/MKV 换完封装后容易出小毛病，交付给选手时给原件。
+   */
+  videoOriginalUrl: text('video_original_url'),
+  videoOriginalName: text('video_original_name'),
+  videoOriginalSize: integer('video_original_size'),
   /** 每次成功提交 +1；客户端提交时回传它做冲突检测。 */
   version: integer('version').notNull().default(1),
   createdAt: timestamp('created_at'),

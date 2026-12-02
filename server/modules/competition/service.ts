@@ -34,7 +34,7 @@ import { tmpdir } from 'node:os'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { join } from 'node:path'
-import { transcodeFileToMp4 } from '../../utils/video-transcode'
+import { remuxToMp4, transcodeFileToMp4 } from '../../utils/video-transcode'
 import { uploadDirectory } from '../../utils/uploaded-images'
 import {
   COS_MULTIPART_PART_SIZE,
@@ -2654,6 +2654,12 @@ export function getPopularityAdminState(
   }
 }
 
+const POPULARITY_MAX_WITHDRAWS_PER_VOTER = 5
+
+function isModerationVoidedBallot(ballot: { voided: number | boolean, voidedReason: string | null | undefined }): boolean {
+  return Number(ballot.voided) === 1 && ballot.voidedReason !== 'voter_cancel'
+}
+
 export function getPopularityPublicState(
   client: DatabaseClient,
   eventId: string,
@@ -2683,8 +2689,10 @@ export function getPopularityPublicState(
         .sort((left, right) => Number(left.voteIndex ?? 0) - Number(right.voteIndex ?? 0))
     : []
   const activeMine = myBallots.filter(ballot => Number(ballot.voided) === 0)
-  const mine = myBallots[0] ?? null
+  const moderationVoidedMine = myBallots.filter(isModerationVoidedBallot)
+  const quotaConsumed = activeMine.length + moderationVoidedMine.length
   const mineActive = activeMine[0] ?? null
+  const mine = mineActive ?? myBallots[0] ?? null
 
   const authMode = normalizePopularityAuthMode(settings.authMode)
   const baseVotes = Math.max(1, Math.min(20, Number(settings.votesPerVoter) || 1))
@@ -2695,8 +2703,8 @@ export function getPopularityPublicState(
     : baseVotes
   const slotMode = votesPerVoter > 1 || maxVotesPerVoter > 1
   const allowRepeatVote = Boolean(settings.allowRepeatVote ?? true)
-  const votesUsed = activeMine.length
-  const votesRemaining = Math.max(0, votesPerVoter - votesUsed)
+  const votesUsed = slotMode ? quotaConsumed : activeMine.length
+  const votesRemaining = Math.max(0, votesPerVoter - (slotMode ? quotaConsumed : activeMine.length))
   const status = popularityStatusOf(settings)
   const results = popularityResultRows(candidates, activeBallots, activeBallots.length)
   const requiresWechatTicket = options.requiresWechatTicket ?? (authMode === 'wechat_mp' && !wechatVerified)
@@ -2704,10 +2712,11 @@ export function getPopularityPublicState(
     && !requiresWechatTicket
     && status === 'open'
     && candidates.length > 0
+    && moderationVoidedMine.length === 0
     && (!mine || (Number(mine.voided) === 0 && settings.allowChange && Number(mine.changeCount) < Number(settings.maxChanges)))
   const allowWithdraw = Boolean(settings.allowWithdraw ?? true)
   const showRankGap = Boolean(settings.showRankGap ?? false)
-  const revision = slotMode ? votesUsed : Number(mineActive?.version ?? 0)
+  const revision = slotMode ? quotaConsumed : Number(mineActive?.version ?? 0)
 
   return {
     title: settings.title,
@@ -2718,7 +2727,7 @@ export function getPopularityPublicState(
     allowChange: settings.allowChange,
     maxChanges: Number(settings.maxChanges),
     allowWithdraw,
-    canWithdraw: allowWithdraw && status === 'open' && activeMine.length > 0,
+    canWithdraw: allowWithdraw && status === 'open' && activeMine.some(ballot => Number(ballot.quarantined) === 0),
     passcodeRequired: Boolean(settings.passcodeRotate),
     votesPerVoter,
     wechatBonusVotes,
@@ -3092,8 +3101,10 @@ export function recordPopularityBallot(
         ))
         .all())
     .sort((left, right) => Number(left.voteIndex ?? 0) - Number(right.voteIndex ?? 0))
-  const existing = myBallots[0] ?? null
   const activeMine = myBallots.filter(ballot => Number(ballot.voided) === 0)
+  const moderationVoidedMine = myBallots.filter(isModerationVoidedBallot)
+  const quotaConsumed = activeMine.length + moderationVoidedMine.length
+  const existing = activeMine[0] ?? myBallots[0] ?? null
   const authMode = normalizePopularityAuthMode(settings.authMode)
   const baseVotes = Math.max(1, Math.min(20, Number(settings.votesPerVoter) || 1))
   const wechatBonusVotes = authMode === 'hybrid' ? clampPopularityBonusVotes(settings.wechatBonusVotes) : 0
@@ -3117,7 +3128,7 @@ export function recordPopularityBallot(
     existing && Number(existing.voided) === 1 && existing.voidedReason === 'voter_cancel'
   )
 
-  if (!slotMode && existing && Number(existing.voided) === 1 && !voterCancelled) {
+  if (!slotMode && moderationVoidedMine.length > 0) {
     conflictError('POPULARITY_BALLOT_VOIDED', '当前选票已被风控作废，无法更改')
   }
 
@@ -3144,7 +3155,10 @@ export function recordPopularityBallot(
       if (!allowRepeatVote && myBallots.some(ballot => ballot.singerId === singerId && Number(ballot.voided) === 0)) {
         conflictError('POPULARITY_VOTE_DUPLICATE', '同一选手最多投 1 票，请把票投给其他选手')
       }
-      if (activeMine.length >= votesPerVoter) {
+      if (quotaConsumed >= votesPerVoter) {
+        if (moderationVoidedMine.length > 0) {
+          conflictError('POPULARITY_BALLOT_VOIDED', '当前选票已被风控作废，无法继续补投')
+        }
         if (authMode === 'hybrid' && !hasWechatIdentity && wechatBonusVotes > 0) {
           conflictError(
             'POPULARITY_HYBRID_BASE_LIMIT',
@@ -3153,7 +3167,7 @@ export function recordPopularityBallot(
         }
         conflictError('POPULARITY_VOTE_LIMIT', `每人最多投 ${votesPerVoter} 票，你的票已经投满`)
       }
-      if (revision != null && revision !== activeMine.length) {
+      if (revision != null && revision !== quotaConsumed) {
         conflictError('POPULARITY_CONFLICT', '投票状态已经变化，请刷新页面后重试')
       }
     } else if (revision != null && revision !== 0) {
@@ -3294,7 +3308,11 @@ export function recordPopularityBallot(
           conflictError('POPULARITY_VOTE_DUPLICATE', '同一选手最多投 1 票，请把票投给其他选手')
         }
         const racedActive = racedRows.filter(ballot => Number(ballot.voided) === 0)
-        if (racedActive.length >= votesPerVoter) {
+        const racedModerationVoided = racedRows.filter(isModerationVoidedBallot)
+        if (racedActive.length + racedModerationVoided.length >= votesPerVoter) {
+          if (racedModerationVoided.length > 0) {
+            conflictError('POPULARITY_BALLOT_VOIDED', '当前选票已被风控作废，无法继续补投')
+          }
           if (authMode === 'hybrid' && !hasWechatIdentity && wechatBonusVotes > 0) {
             conflictError(
               'POPULARITY_HYBRID_BASE_LIMIT',
@@ -3440,11 +3458,26 @@ export function withdrawPopularityBallot(
           eq(competitionPopularityBallots.deviceHash, deviceHash)
         ))
         .all())
+  const voterCancelledCount = rows.filter(
+    row => Number(row.voided) === 1 && row.voidedReason === 'voter_cancel'
+  ).length
+  if (voterCancelledCount >= POPULARITY_MAX_WITHDRAWS_PER_VOTER) {
+    conflictError('POPULARITY_WITHDRAW_LIMIT', '取消投票次数已达上限')
+  }
+
   const active = rows.filter(row => Number(row.voided) === 0)
   const target = options.singerId
-    ? active.find(row => row.singerId === options.singerId) ?? null
-    : active[0] ?? null
-  if (!target) conflictError('POPULARITY_BALLOT_MISSING', '你没有可取消的选票')
+    ? active.find(row => row.singerId === options.singerId && Number(row.quarantined) === 0) ?? null
+    : active.find(row => Number(row.quarantined) === 0) ?? null
+  if (!target) {
+    const hasQuarantinedMatch = options.singerId
+      ? active.some(row => row.singerId === options.singerId && Number(row.quarantined) === 1)
+      : active.some(row => Number(row.quarantined) === 1)
+    if (hasQuarantinedMatch) {
+      conflictError('POPULARITY_BALLOT_QUARANTINED', '该选票正在风控复核中，暂不支持取消')
+    }
+    conflictError('POPULARITY_BALLOT_MISSING', '你没有可取消的选票')
+  }
 
   const now = options.now ?? Date.now()
   client.db.update(competitionPopularityBallots).set({
@@ -6502,11 +6535,17 @@ function finalSongVideoOf(row: {
   videoUrl: string | null
   videoName: string | null
   videoSize: number | null
+  videoOriginalUrl?: string | null
+  videoOriginalName?: string | null
+  videoOriginalSize?: number | null
 }): CompetitionEntryAccompaniment | null {
   return serializeAccompaniment({
     accompanimentUrl: row.videoUrl,
     accompanimentName: row.videoName,
-    accompanimentSize: row.videoSize
+    accompanimentSize: row.videoSize,
+    originalUrl: row.videoOriginalUrl,
+    originalName: row.videoOriginalName,
+    originalSize: row.videoOriginalSize
   })
 }
 
@@ -6803,10 +6842,17 @@ async function normalizeFinalSongVideo(
   config: CosConfig,
   key: string,
   extension: string
-): Promise<{ key: string, size: number, extension: string }> {
+): Promise<{
+  key: string
+  size: number
+  extension: string
+  /** 换封装/转码前的原文件；留空表示当前 key 就是选手上传的那份。 */
+  original: { key: string, size: number, extension: string } | null
+}> {
   const head = await headCosObject(config, key)
   const originalSize = head?.size ?? 0
-  if (extension === 'zip') return { key, size: originalSize, extension }
+  const untouched = { key, size: originalSize, extension, original: null }
+  if (extension === 'zip') return untouched
   const playableUrl = presignCosGet(config, key, 300, FINAL_SONG_MIME_BY_EXTENSION[extension] ?? 'video/mp4')
   const probe = await probeVideoCodec(playableUrl)
   if (!probe.unavailable && !probe.codec) {
@@ -6815,33 +6861,39 @@ async function normalizeFinalSongVideo(
   }
   if (probe.codec === 'h264' && extension === 'mp4') {
     await writeFinalSongVideoPoster(config, key, playableUrl)
-    return { key, size: originalSize, extension }
+    return untouched
   }
-  if (!probe.unavailable && probe.codec === 'h264') {
-    // 容器不是 MP4 但编码已经是 H.264：能直接放，抽封面后留用，不浪费一次转码。
-    await writeFinalSongVideoPoster(config, key, playableUrl)
-    return { key, size: originalSize, extension }
-  }
-  const converted = probe.unavailable ? null : await transcodeCosVideoToMp4(config, key, extension)
+  // 编码是 H.264 但容器不是 MP4（iPhone 的 MOV、剪辑软件导出的 MKV/AVI）也必须换封装：
+  // 浏览器只认 MP4 封装，原样留着的话后台试看和现场大屏都是黑屏。
+  const h264 = !probe.unavailable && probe.codec === 'h264'
+  const converted = probe.unavailable ? null : await transcodeCosVideoToMp4(config, key, extension, h264)
   if (!converted) {
     // 转不了：ffprobe 不可用时无从判断，保留原文件；确知编码不合格才拒收。
-    if (probe.unavailable) return { key, size: originalSize, extension }
+    if (probe.unavailable) return untouched
     await deleteCosObject(config, key)
     validationError(
-      `这个视频是 ${videoCodecLabel(probe.codec || 'unknown')} 编码，转码服务暂时用不了，现场会黑屏。`
-      + '请换一个 MP4 视频再传，或把视频发到微信里再保存一遍（会转成 H.264）。',
+      h264
+        ? '这个视频是 H.264，但容器（MOV/MKV 等）浏览器放不出来，转码服务又暂时用不了。请换一个 MP4 视频再传。'
+        : `这个视频是 ${videoCodecLabel(probe.codec || 'unknown')} 编码，转码服务暂时用不了，现场会黑屏。`
+          + '请换一个 MP4 视频再传，或把视频发到微信里再保存一遍（会转成 H.264）。',
       'key'
     )
   }
   await writeFinalSongVideoPoster(config, converted.key, presignCosGet(config, converted.key, 300, 'video/mp4'))
-  return { key: converted.key, size: converted.size, extension: 'mp4' }
+  return {
+    key: converted.key,
+    size: converted.size,
+    extension: 'mp4',
+    original: { key, size: originalSize, extension }
+  }
 }
 
 /** 从 COS 取回 → 转 H.264 MP4 → 传回同一个桶；失败回 null。大文件全程走磁盘，不占进程内存。 */
 async function transcodeCosVideoToMp4(
   config: CosConfig,
   key: string,
-  extension: string
+  extension: string,
+  copyVideo = false
 ): Promise<{ key: string, size: number } | null> {
   // 大文件转码要落盘：优先用 /data 上的上传目录（根盘只剩十几 G），没有就退回系统临时目录。
   const tempRoot = process.env.NUXT_UPLOAD_DIR?.trim() || tmpdir()
@@ -6853,7 +6905,11 @@ async function transcodeCosVideoToMp4(
     const response = await fetch(presignCosGet(config, key, 600, 'video/mp4'))
     if (!response.ok || !response.body) return null
     await pipeline(Readable.fromWeb(response.body as Parameters<typeof Readable.fromWeb>[0]), createWriteStream(source))
-    if (!(await transcodeFileToMp4(source, target))) return null
+    // H.264 源先试换封装（秒级，音频顺手转 AAC）；换封装失败再整段转码。
+    const done = copyVideo
+      ? (await remuxToMp4(source, target)) || (await transcodeFileToMp4(source, target))
+      : await transcodeFileToMp4(source, target)
+    if (!done) return null
     const size = (await stat(target)).size
     if (size <= 0) return null
     const nextKey = key.replace(/\.[a-z0-9]{1,8}$/i, '') + '-h264.mp4'
@@ -6881,7 +6937,12 @@ async function verifyFinalSongMediaUpload(
   slot: 1 | 2,
   key: string,
   reportedSize: number
-): Promise<{ key: string, size: number, extension: string }> {
+): Promise<{
+  key: string
+  size: number
+  extension: string
+  original: { key: string, size: number, extension: string } | null
+}> {
   const extension = uploadExtensionOf(key)
   const spec = finalSongUploadSpec(slot)
   if (!spec.extensions.includes(extension)) {
@@ -6909,7 +6970,7 @@ async function verifyFinalSongMediaUpload(
   if (slot === 2) {
     return normalizeFinalSongVideo(config, key, extension)
   }
-  return { key, size: head.size, extension }
+  return { key, size: head.size, extension, original: null }
 }
 
 /** 决赛两首歌的上传地址：第一首伴奏音频，第二首 MP4 视频或 ZIP 压缩包。 */
@@ -7132,6 +7193,14 @@ export async function saveFinalSongMediaByThreeFactors(
   }
   const verified = await verifyFinalSongMediaUpload(config, slot, key, reportedSize)
   const name = accompanimentDisplayName(singer.name, row.song, verified.extension)
+  // 换过封装才留原片：原样留用的 MP4 不需要再存一份同样的文件。
+  const originalColumns = verified.original
+    ? {
+        originalUrl: `cos:${verified.original.key}`,
+        originalName: accompanimentDisplayName(singer.name, row.song, verified.original.extension),
+        originalSize: verified.original.size
+      }
+    : { originalUrl: null, originalName: null, originalSize: null }
   const now = Date.now()
   client.db.transaction((transaction) => {
     if (slot === 1) {
@@ -7154,6 +7223,9 @@ export async function saveFinalSongMediaByThreeFactors(
         videoName: name,
         videoSize: verified.size,
         videoUpdatedAt: now,
+        videoOriginalUrl: originalColumns.originalUrl,
+        videoOriginalName: originalColumns.originalName,
+        videoOriginalSize: originalColumns.originalSize,
         updatedAt: now
       })
       .where(and(
@@ -7168,9 +7240,7 @@ export async function saveFinalSongMediaByThreeFactors(
           accompanimentName: name,
           accompanimentSize: verified.size,
           accompanimentUpdatedAt: now,
-          originalUrl: null,
-          originalName: null,
-          originalSize: null
+          ...originalColumns
         })
         .where(and(
           eq(competitionRoundEntries.roundId, final2Round.id),
@@ -7246,6 +7316,13 @@ export async function saveAdminFinalSongMedia(
   assertFinalSongMediaKey(config, singer.id, 2, key)
   const verified = await verifyFinalSongMediaUpload(config, 2, key, reportedSize)
   const name = accompanimentDisplayName(singer.name, row.song, verified.extension)
+  const originalColumns = verified.original
+    ? {
+        originalUrl: `cos:${verified.original.key}`,
+        originalName: accompanimentDisplayName(singer.name, row.song, verified.original.extension),
+        originalSize: verified.original.size
+      }
+    : { originalUrl: null, originalName: null, originalSize: null }
   const now = Date.now()
   client.db.transaction((transaction) => {
     transaction.update(competitionFinalSongs)
@@ -7254,6 +7331,9 @@ export async function saveAdminFinalSongMedia(
         videoName: name,
         videoSize: verified.size,
         videoUpdatedAt: now,
+        videoOriginalUrl: originalColumns.originalUrl,
+        videoOriginalName: originalColumns.originalName,
+        videoOriginalSize: originalColumns.originalSize,
         updatedAt: now
       })
       .where(and(
@@ -7268,9 +7348,7 @@ export async function saveAdminFinalSongMedia(
           accompanimentName: name,
           accompanimentSize: verified.size,
           accompanimentUpdatedAt: now,
-          originalUrl: null,
-          originalName: null,
-          originalSize: null
+          ...originalColumns
         })
         .where(and(
           eq(competitionRoundEntries.roundId, final2Round.id),
