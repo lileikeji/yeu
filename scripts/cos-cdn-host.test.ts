@@ -1,7 +1,16 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { test } from 'node:test'
 
-const ENV_KEYS = ['COS_BUCKET', 'COS_REGION', 'COS_SECRET_ID', 'COS_SECRET_KEY', 'COS_CDN_HOST', 'COS_CDN_SIGNED'] as const
+const ENV_KEYS = [
+  'COS_BUCKET',
+  'COS_REGION',
+  'COS_SECRET_ID',
+  'COS_SECRET_KEY',
+  'COS_CDN_HOST',
+  'COS_CDN_SIGNED',
+  'COS_CDN_AUTH_KEY'
+] as const
 
 const BASE_ENV: Record<string, string> = {
   COS_BUCKET: 'demo-bucket-1250000000',
@@ -10,16 +19,19 @@ const BASE_ENV: Record<string, string> = {
   COS_SECRET_KEY: 'secret-key'
 }
 
-async function withCosEnv(extra: Record<string, string>, run: () => Promise<void> | void): Promise<void> {
+const OBJECT_KEY = 'competition/accompaniment/final-2/a/b.mp4'
+const ENCODED_PATH = '/competition/accompaniment/final-2/a/b.mp4'
+
+async function withCosEnv(extra: Record<string, string>, run: (config: any, api: any) => Promise<void> | void): Promise<void> {
   const saved = new Map<string, string | undefined>()
   for (const key of ENV_KEYS) saved.set(key, process.env[key])
   try {
     for (const key of ENV_KEYS) delete process.env[key]
     Object.assign(process.env, BASE_ENV, extra)
-    const { cosConfig, presignCosGet, presignCosPut } = await import('../server/utils/cos-storage')
-    const config = cosConfig()
+    const module = await import('../server/utils/cos-storage')
+    const config = module.cosConfig()
     assert.ok(config, 'cosConfig() 应有值')
-    await run(config, presignCosGet, presignCosPut)
+    await run(config, module)
   } finally {
     for (const [key, value] of saved) {
       if (value === undefined) delete process.env[key]
@@ -29,43 +41,71 @@ async function withCosEnv(extra: Record<string, string>, run: () => Promise<void
 }
 
 test('未配 COS_CDN_HOST 时读地址直连 COS 源站并带签名', async () => {
-  await withCosEnv({}, (config, presignCosGet) => {
+  await withCosEnv({}, (config, api) => {
     assert.equal(config.cdnHost, null)
-    const url = new URL(presignCosGet(config, 'competition/accompaniment/final-2/a/b.mp4'))
+    assert.equal(config.cdnSignMode, 'cos')
+    const url = new URL(api.presignCosGet(config, OBJECT_KEY))
     assert.equal(url.host, 'demo-bucket-1250000000.cos.ap-shanghai.myqcloud.com')
     assert.ok(url.searchParams.get('q-signature'), '应带 COS 签名')
     assert.equal(url.searchParams.get('response-content-type'), 'audio/mp4')
   })
 })
 
-test('配了 COS_CDN_HOST 时读地址换成 CDN 域名且仍带签名', async () => {
-  await withCosEnv({ COS_CDN_HOST: 'https://cdn.example.com/' }, (config, presignCosGet) => {
+test('COS_CDN_SIGNED=cos 时换 CDN 域名并保留 COS 签名', async () => {
+  await withCosEnv({ COS_CDN_HOST: 'https://cdn.example.com/' }, (config, api) => {
     assert.equal(config.cdnHost, 'cdn.example.com')
-    assert.equal(config.cdnSigned, true)
-    const url = new URL(presignCosGet(config, 'competition/accompaniment/final-2/a/b.mp4'))
+    assert.equal(config.cdnSignMode, 'cos')
+    const url = new URL(api.presignCosGet(config, OBJECT_KEY))
     assert.equal(url.host, 'cdn.example.com')
-    assert.ok(url.searchParams.get('q-signature'), '带签名的 CDN 模式仍应保留 COS 签名')
-    // 签名里的 host 必须和请求 host 一致，否则 CDN 回源会被 COS 判 SignatureDoesNotMatch
     assert.equal(url.searchParams.get('q-header-list'), 'host')
     assert.match(url.searchParams.get('q-signature') ?? '', /^[0-9a-f]{40}$/)
   })
 })
 
-test('COS_CDN_SIGNED=0 时读地址走 CDN 且不带 COS 签名', async () => {
-  await withCosEnv({ COS_CDN_HOST: 'cdn.example.com', COS_CDN_SIGNED: '0' }, (config, presignCosGet) => {
-    assert.equal(config.cdnSigned, false)
-    const url = new URL(presignCosGet(config, 'competition/accompaniment/final-2/a/b.mp4'))
+test('COS_CDN_SIGNED=none 时走 CDN 且不带任何鉴权参数', async () => {
+  await withCosEnv({ COS_CDN_HOST: 'cdn.example.com', COS_CDN_SIGNED: '0' }, (config, api) => {
+    assert.equal(config.cdnSignMode, 'none')
+    const url = new URL(api.presignCosGet(config, OBJECT_KEY))
     assert.equal(url.host, 'cdn.example.com')
     assert.equal(url.searchParams.get('q-signature'), null)
-    assert.equal(url.searchParams.get('q-ak'), null)
+    assert.equal(url.searchParams.get('t'), null)
     assert.equal(url.searchParams.get('response-content-type'), 'audio/mp4')
-    assert.equal(url.pathname, '/competition/accompaniment/final-2/a/b.mp4')
+    assert.equal(url.pathname, ENCODED_PATH)
+  })
+})
+
+test('COS_CDN_SIGNED=cdnd 时生成 CDN TypeD 签名', async () => {
+  const authKey = 'dAz03uUSXXelr5UJJPdFAZzscnl5nQhh'
+  await withCosEnv({ COS_CDN_HOST: 'cdn.example.com', COS_CDN_SIGNED: 'cdnd', COS_CDN_AUTH_KEY: authKey }, (config, api) => {
+    assert.equal(config.cdnSignMode, 'cdnd')
+    assert.equal(config.cdnAuthKey, authKey)
+    const url = new URL(api.presignCosGet(config, OBJECT_KEY))
+    assert.equal(url.host, 'cdn.example.com')
+    assert.equal(url.pathname, ENCODED_PATH)
+    assert.equal(url.searchParams.get('q-signature'), null, 'TypeD 模式不应混入 COS 签名')
+    const t = url.searchParams.get('t') ?? ''
+    const sign = url.searchParams.get('sign') ?? ''
+    assert.match(t, /^\d{10}$/, 't 是十进制秒级时间戳')
+    assert.equal(sign, createHash('md5').update(`${authKey}${ENCODED_PATH}${t}`).digest('hex'))
+    assert.ok(Number(t) > Math.floor(Date.now() / 1000), '过期时间应在将来')
+    // 过期时间对齐到 15 分钟窗口，同一窗口内两次生成必须完全一致，否则 CDN 缓存全 Miss
+    assert.equal(api.presignCosGet(config, OBJECT_KEY), api.presignCosGet(config, OBJECT_KEY))
+    assert.equal(Number(t) % 900, 0)
+  })
+})
+
+test('cdnd 模式缺 COS_CDN_AUTH_KEY 时退回不带签名', async () => {
+  await withCosEnv({ COS_CDN_HOST: 'cdn.example.com', COS_CDN_SIGNED: 'cdnd' }, (config, api) => {
+    assert.equal(config.cdnAuthKey, null)
+    const url = new URL(api.presignCosGet(config, OBJECT_KEY))
+    assert.equal(url.searchParams.get('sign'), null)
+    assert.equal(url.searchParams.get('q-signature'), null)
   })
 })
 
 test('直传 PUT 始终走 COS 源站，不受 CDN 域名影响', async () => {
-  await withCosEnv({ COS_CDN_HOST: 'cdn.example.com' }, (config, _presignCosGet, presignCosPut) => {
-    const url = new URL(presignCosPut(config, 'competition/accompaniment/final-2/a/b.mp4'))
+  await withCosEnv({ COS_CDN_HOST: 'cdn.example.com' }, (config, api) => {
+    const url = new URL(api.presignCosPut(config, OBJECT_KEY))
     assert.equal(url.host, 'demo-bucket-1250000000.cos.ap-shanghai.myqcloud.com')
     assert.ok(url.searchParams.get('q-signature'))
   })

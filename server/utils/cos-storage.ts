@@ -8,7 +8,9 @@ import { createHash, createHmac, randomUUID } from 'node:crypto'
  *   COS_BUCKET / COS_REGION / COS_SECRET_ID / COS_SECRET_KEY
  *   COS_ACCOMPANIMENT_PREFIX（默认 competition/accompaniment）
  *   COS_CDN_HOST（可选）COS 前面挂的 CDN 加速域名，只用于读对象（播放/下载/打包）
- *   COS_CDN_SIGNED=0（可选）CDN 自己回源鉴权（私有桶回源），读地址不再带 COS 签名
+ *   COS_CDN_SIGNED（可选）cos=地址里带 COS 签名；none=不带签名（CDN 私有桶回源）；
+ *                        cdnd=CDN TypeD 鉴权，需要同时配 COS_CDN_AUTH_KEY
+ *   COS_CDN_AUTH_KEY（可选）CDN 控制台「鉴权配置 TypeD」里设置的主密钥
  */
 export interface CosConfig {
   bucket: string
@@ -18,8 +20,22 @@ export interface CosConfig {
   prefix: string
   /** CDN 加速域名；空表示不启用，读对象仍直连 COS 源站。 */
   cdnHost: string | null
-  /** false 表示读地址不带 COS 签名，由 CDN 侧做私有桶回源。 */
-  cdnSigned: boolean
+  /** 读地址的鉴权方式：COS 签名 / 不带签名 / CDN TypeD 签名。 */
+  cdnSignMode: CosCdnSignMode
+  /** CDN TypeD 鉴权的主密钥；缺省时退回不带签名。 */
+  cdnAuthKey: string | null
+}
+
+export type CosCdnSignMode = 'cos' | 'none' | 'cdnd'
+
+/** CDN TypeD 的有效期对齐粒度：URL 在一个窗口内保持稳定，CDN 缓存才能命中。 */
+const CDN_TYPE_D_WINDOW_SECONDS = 15 * 60
+
+function parseCdnSignMode(raw: string | undefined): CosCdnSignMode {
+  const value = (raw || 'cos').trim().toLowerCase()
+  if (value === 'cdnd') return 'cdnd'
+  if (value === '0' || value === 'none') return 'none'
+  return 'cos'
 }
 
 export function cosConfig(): CosConfig | null {
@@ -39,7 +55,8 @@ export function cosConfig(): CosConfig | null {
         .trim()
         .replace(/^https?:\/\//i, '')
         .replace(/\/+$/, '') || null,
-    cdnSigned: (process.env.COS_CDN_SIGNED || '1').trim() !== '0'
+    cdnSignMode: parseCdnSignMode(process.env.COS_CDN_SIGNED),
+    cdnAuthKey: (process.env.COS_CDN_AUTH_KEY || '').trim() || null
   }
 }
 
@@ -152,14 +169,21 @@ export function presignCosGet(config: CosConfig, key: string, expiresIn = 6 * 60
   if (!config.cdnHost) {
     return signCosUrl(config, { method: 'GET', key, expiresIn, params })
   }
-  if (config.cdnSigned) {
+  const pathname = `/${encodeCosKey(key)}`
+  if (config.cdnSignMode === 'cos') {
     return signCosUrl(config, { method: 'GET', key, expiresIn, params, host: config.cdnHost })
   }
-  // CDN 私有桶回源：地址里只留响应头覆盖，鉴权交给 CDN，不带 q-sign-* 参数。
-  const query = Object.entries(params)
-    .map(([name, value]) => `${name}=${encodeURIComponent(value)}`)
-    .join('&')
-  return `https://${config.cdnHost}/${encodeCosKey(key)}?${query}`
+  const contentQuery = `response-content-type=${encodeURIComponent(params['response-content-type'])}`
+  // CDN TypeD：sign=md5(主密钥 + 路径 + 过期时间戳)，时间戳取秒；过期时间对齐到窗口，
+  // 同一窗口内的地址完全一致，CDN 才不会因为 t 每次不同而全部 Cache Miss。
+  if (config.cdnSignMode === 'cdnd' && config.cdnAuthKey) {
+    const expireAt =
+      Math.ceil((Math.floor(Date.now() / 1000) + expiresIn) / CDN_TYPE_D_WINDOW_SECONDS) * CDN_TYPE_D_WINDOW_SECONDS
+    const sign = createHash('md5').update(`${config.cdnAuthKey}${pathname}${expireAt}`).digest('hex')
+    return `https://${config.cdnHost}${pathname}?${contentQuery}&t=${expireAt}&sign=${sign}`
+  }
+  // 私有桶回源：地址里不带任何鉴权参数，鉴权交给 CDN 自己的服务身份。
+  return `https://${config.cdnHost}${pathname}?${contentQuery}`
 }
 
 /** 按展示文件名（姓名《曲目》.ext）推断播放用的 MIME。 */
