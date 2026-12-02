@@ -1,7 +1,7 @@
 import { getSharedDevice, hasWebGpu } from '../device'
 import { buildLinesVertices, buildPinVertices, findPinCenters, matchPinCenters, LINE_VERTEX_STRIDE, PIN_VERTEX_STRIDE } from './geometry'
 import type { PinInstance, ScreenPoint } from './levels'
-import { LINE_COLOR, LINE_WIDTH, PIN_COLOR, PIN_RADIUS } from './levels'
+import { LINE_COLOR, LINE_WIDTH, PIN_COLOR, PIN_RADIUS, pinsForColor } from './levels'
 
 /**
  * WebGPU 覆盖物管线（webgpu.md §5）：透明 canvas 上画屏幕空间折线与圆图钉。
@@ -91,6 +91,8 @@ function sceneSignature(pins: readonly PinInstance[], lines: readonly (readonly 
 }
 
 export class OverlayRenderer {
+  /** device lost 时通知宿主，避免页面仍把 data 属性当 webgpu。 */
+  onLost: (() => void) | null = null
   private canvas: HTMLCanvasElement | null = null
   private context: GPUCanvasContext | null = null
   private device: GPUDevice | null = null
@@ -186,32 +188,29 @@ export class OverlayRenderer {
   }
 
   /** GPU readback：同一套管线渲染到离屏纹理，扫描图钉色连通域质心。 */
-  readPins(): Promise<OverlayReadback> {
-    const expected = this.pins.filter(pin => (pin.color ?? PIN_COLOR) === PIN_COLOR).map(pin => ({ ...pin }))
-    const run = () => this.readPinsNow(expected)
+  readPins(color: string = PIN_COLOR): Promise<OverlayReadback> {
+    const expected = pinsForColor(this.pins, color)
+    const run = () => this.readPinsNow(expected, color)
     const next = this.readQueue.then(run, run)
     this.readQueue = next.catch(() => undefined)
     return next
   }
 
   /** 可见 canvas 采样：读用户实际看到的那张画布，证明 GPU 画出来的图钉就在期望位置。 */
-  async readVisible(): Promise<OverlayReadback> {
-    const expected = this.pins.filter(pin => (pin.color ?? PIN_COLOR) === PIN_COLOR).map(pin => ({ ...pin }))
+  async readVisible(color: string = PIN_COLOR): Promise<OverlayReadback> {
+    const expected = pinsForColor(this.pins, color)
     const empty = { expected, actual: expected.map(() => null), width: this.width, height: this.height, margin: 0 }
-    if (!this.canvas || typeof createImageBitmap !== 'function') return empty
-    const bitmap = await createImageBitmap(this.canvas)
-    const surface = new OffscreenCanvas(bitmap.width, bitmap.height)
+    if (!this.canvas) return empty
+    this.drawCanvas()
+    await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
+    const surface = new OffscreenCanvas(this.canvas.width, this.canvas.height)
     const context = surface.getContext('2d')
-    if (!context) {
-      bitmap.close()
-      return empty
-    }
-    context.drawImage(bitmap, 0, 0)
-    bitmap.close()
+    if (!context) return empty
+    context.drawImage(this.canvas, 0, 0)
     const image = context.getImageData(0, 0, surface.width, surface.height)
     const scale = this.width > 0 ? surface.width / this.width : 1
-    const centers = findPinCenters(new Uint8Array(image.data.buffer), surface.width, surface.height, PIN_COLOR, 12, 24)
-      .map(center => ({ ...center, x: center.x / scale, y: center.y / scale }))
+    const centers = findPinCenters(new Uint8Array(image.data.buffer), surface.width, surface.height, color, 12, 24)
+      .map(center => ({ ...center, x: (center.x + 0.5) / scale, y: (center.y + 0.5) / scale }))
     return { expected, actual: matchPinCenters(expected, centers, 30), width: this.width, height: this.height, margin: 0 }
   }
 
@@ -350,6 +349,7 @@ export class OverlayRenderer {
     this.deviceLost = true
     this.context = null
     this.device = null
+    this.onLost?.()
   }
 
   private drawCanvas(): void {
@@ -377,7 +377,7 @@ export class OverlayRenderer {
     })
   }
 
-  private async readPinsNow(expected: PinInstance[]): Promise<OverlayReadback> {
+  private async readPinsNow(expected: PinInstance[], color: string): Promise<OverlayReadback> {
     const device = this.device
     if (!device || !this.uniform) return { expected, actual: expected.map(() => null), width: this.width, height: this.height, margin: MARGIN }
     const width = this.width + MARGIN * 2
@@ -385,7 +385,7 @@ export class OverlayRenderer {
     this.ensureReadTarget(width, height)
     // 用调用开始时的快照画到独立缓冲：显示用的 pinBuffer 不能被 readback 改写，
     // 否则之后的 drawCanvas()/readVisible() 会拿 POI 子集冒充整张场景。
-    const pinData = buildPinVertices(expected, PIN_RADIUS, PIN_COLOR)
+    const pinData = buildPinVertices(expected, PIN_RADIUS, color)
     if (pinData.byteLength) {
       if (!this.readPinBuffer || this.readPinBuffer.size < pinData.byteLength) {
         this.readPinBuffer?.destroy()
@@ -411,8 +411,9 @@ export class OverlayRenderer {
       pixels.set(padded.subarray(rowStart, rowStart + width * 4), y * width * 4)
     }
     this.readBuffer!.unmap()
-    const centers = findPinCenters(pixels, width, height, PIN_COLOR, 12, 24)
-      .map(center => ({ ...center, x: center.x - MARGIN }))
+    const centers = findPinCenters(pixels, width, height, color, 12, 24)
+      // findPinCenters 返回纹素索引；连续坐标取像素中心，补 +0.5 消除系统性 -0.5px 偏置。
+      .map(center => ({ ...center, x: center.x + 0.5 - MARGIN, y: center.y + 0.5 - MARGIN }))
     const actual = matchPinCenters(expected, centers, 30)
     return { expected, actual, width: this.width, height: this.height, margin: MARGIN }
   }

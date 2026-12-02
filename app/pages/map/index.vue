@@ -1235,6 +1235,7 @@ interface MapDevPin { id: string, x: number, y: number, color?: string }
 const mapDevPins = shallowRef<MapDevPin[]>([])
 const mapDevLine = shallowRef('')
 const mapDevOverlayCanvas = ref<HTMLCanvasElement | null>(null)
+const mapDevOverlayEngine = ref<'provider' | 'webgpu'>('provider')
 let mapDevOverlay: import('~/gpu/overlay/renderer').OverlayRenderer | null = null
 let mapDevGeometry: typeof import('~/gpu/overlay/geometry') | null = null
 const mapDevMarks = computed(() => (mapDevProbe.value?.DEV_ANCHORS ?? []).map(anchor => ({
@@ -1396,6 +1397,15 @@ function stopMapDevDpr(): void {
 
 watch(mapDevQuery, (state, _outerPrevious, cleanup) => {
   if (!state?.active) return
+  if (!mapDevGeometry) {
+    void import('~/gpu/overlay/geometry')
+      .then((module) => { mapDevGeometry = module })
+      .catch((error) => {
+        if (mapDevOverlayCanvas.value) {
+          mapDevOverlayCanvas.value.dataset.geometryError = error instanceof Error ? error.message : String(error)
+        }
+      })
+  }
   const stopCanvas = watch(mapDevOverlayCanvas, async (canvas, _previous, cleanup) => {
     if (!canvas || mapDevQuery.value?.overlay !== 'webgpu') return
     const [rendererModule, geometryModule] = await Promise.all([
@@ -1406,7 +1416,11 @@ watch(mapDevQuery, (state, _outerPrevious, cleanup) => {
     if (!canvas.isConnected) return
     const renderer = new rendererModule.OverlayRenderer()
     mapDevOverlay = renderer
+    renderer.onLost = () => {
+      if (mapDevOverlay === renderer) mapDevOverlayEngine.value = 'provider'
+    }
     await renderer.mount(canvas)
+    mapDevOverlayEngine.value = renderer.ready ? 'webgpu' : 'provider'
     renderer.resize(canvas.clientWidth, canvas.clientHeight, window.devicePixelRatio || 1)
     refreshMapDevOverlay()
     const observer = new ResizeObserver(() => {
@@ -1420,11 +1434,12 @@ watch(mapDevQuery, (state, _outerPrevious, cleanup) => {
       observer.disconnect()
       renderer.destroy()
       if (mapDevOverlay === renderer) mapDevOverlay = null
+      mapDevOverlayEngine.value = 'provider'
     })
   }, { immediate: true })
   ;(window as unknown as Record<string, unknown>).__mapOverlayProbe = {
-    readPins: () => mapDevOverlay?.readPins() ?? null,
-    readVisible: () => mapDevOverlay?.readVisible() ?? null,
+    readPins: (color?: string) => mapDevOverlay?.readPins(color) ?? null,
+    readVisible: (color?: string) => mapDevOverlay?.readVisible(color) ?? null,
     redraw: () => { mapDevOverlay?.invalidate() },
     hitTest: (x: number, y: number) => mapDevGeometry?.hitTestPins(mapDevPins.value, x, y, 7) ?? null,
     get pinCount() { return mapDevPins.value.length }
@@ -3464,6 +3479,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
         class="pointer-events-none absolute inset-0 z-[var(--z-glass-top)]"
         aria-hidden="true"
         data-map-dev-overlay
+        :data-overlay-engine="mapDevOverlayEngine"
       >
         <canvas
           v-if="mapDevQuery.overlay === 'webgpu'"
