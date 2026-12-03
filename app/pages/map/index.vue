@@ -67,6 +67,10 @@ useSeoMeta({
 })
 
 const route = useRoute()
+// R1 探针入口：只改 dev 下打开哪个玻璃面板，不参与生产状态机。
+const glassPanelParam = import.meta.dev && import.meta.client
+  ? new URLSearchParams(window.location.search).get('glassPanel')
+  : null
 // Temporarily keep the official floor-plan data available without exposing a
 // public entry point. Re-enable this switch when the plan is ready to return.
 const OFFICIAL_PLAN_ENTRY_VISIBLE = false
@@ -439,29 +443,52 @@ function stopGlassFpsOverlay(): void {
 }
 
 /**
- * 4 个玻璃目标。参数按 T-018 spec 起步值，用 390×844 截图校对后定稿（见回执）。
+ * 最多 6 个玻璃目标。参数按 T-018 spec 起步值，用 390×844 截图校对后定稿（见回执）。
  * T-020 起底部面板不再是 target：折射画布在地图 z-18、面板 z-30，面板里 header 与提示行
  * 会被折射出来的楼栋标注顶穿（半屏态实测可读性不达标），面板改用 66% 白纱 + blur(2px)（T-033 R7 已与折射态统一）。
  * 返回空数组等于不渲染，所以关开关 / 降级到 0 都不需要另写停机分支。
  */
+let glassTargetsSignature = ''
 function resolveGlassTargets(): GlassTarget[] {
   if (!glassEnabled.value || glassStrengthScale.value <= 0) return []
   const targets: GlassTarget[] = []
-  const push = (element: HTMLElement | null, radius: number, strengthMul: number, frost: number, rim = 1, bandEdges: 'all' | 'top' = 'all', radiusPx?: number, band = 0): void => {
-    if (element) targets.push({ element, radius, radiusPx, strengthMul: strengthMul * glassStrengthScale.value, frost, rim, bandEdges, band })
+  const push = (id: string, element: HTMLElement | null, radius: number, strengthMul: number, frost: number, rim = 1, bandEdges: 'all' | 'top' = 'all', radiusPx?: number, band = 0): void => {
+    if (element) targets.push({ id, element, radius, radiusPx, strengthMul: strengthMul * glassStrengthScale.value, frost, rim, bandEdges, band })
   }
-  push(glassChipsElement.value, 0.5, 2, 0.25)
+  push('dock', glassChipsElement.value, 0.5, 2, 0.25)
   // T-030：面板左右那两条乳白竖带来自边缘 band（0.043 原先是圆角半径，被 band 一起吃了）。
   // radius 收到 0.008，band 交给 bandEdges='top' 只由上边驱动：左右是屏幕边，没有水切面语义。
   // 圆角的裁切在外壳 CSS，rim 仍为 0；顶边高光与折射保留。
   // 2026-11-23 用户「左上角右上角还有白色的亮条」：quad 只按 0.008 比例算圆角（≈2.6px），
   // 比 CSS 的 26px 圆角小一圈，方角就从面板圆弧外露出来变成白色小亮条。按 CSS 圆角实传 26px。
   // frost 归 0：96% 白纱下这层雾化本来也看不见，但它会在面板圆角外缘叠出一圈白亮边。
-  push(mobileSheetElement.value, 0.008, 3, 1, 0, 'top', 26, 16)
+  // 交通/叮叮车视图改用独立 target id 指向 sheet 外壳：子面板根是透明内容层，
+  // 若再叠一个 sheet quad 会让同一块玻璃雾化翻倍，探针也无法分面板点名。
+  const panelElement = (id: string): HTMLElement | null =>
+    typeof document === 'undefined'
+      ? null
+      : document.querySelector<HTMLElement>(`[data-glass-target="${id}"]`)
+  // 交通/叮叮车的玻璃面就是 sheet 外壳本身（面板根是透明内容层）：用同一个 element 和同一组
+  // 圆弧/顶边参数，旧 WebGL2 与新 WebGPU 才在画同一块表面，探针裁剪面板子矩形做定点比较。
+  if (mapSheetView.value === 'transit') push('transit-panel', mobileSheetElement.value, 0.008, 3, 1, 0, 'top', 26, 16)
+  else if (mapSheetView.value === 'bus') push('bus-panel', mobileSheetElement.value, 0.008, 3, 1, 0, 'top', 26, 16)
+  else push('sheet', mobileSheetElement.value, 0.008, 3, 1, 0, 'top', 26, 16)
   // 点位浮窗：圆角 14 CSS px 按短边换算（T-035）。比例 0.055 是按 262 宽度猜的，卡片变高后
   // 折算出的圆角只有 8px，与 CSS 的 14px 不同心，四角露出白月牙。四边都有水切面 → bandEdges='all' + rim 1。
-  push(pinPopoverElement.value?.rootElement ?? null, 0.055, 2.2, 0.16, 1, 'all', 14)
+  push('pin', pinPopoverElement.value?.rootElement ?? null, 0.055, 2.2, 0.16, 1, 'all', 14)
+  // 显示设置是独立浮层：8px 圆角按 CSS px 实传，1px 描边交给 rim。
+  push('display-settings', panelElement('display-settings'), 0.1, 1.4, 0.85, 1, 'all', 8)
   // T-033：搜索胶囊已并入底部合成块，这里不再单独注册 target。
+  // 探针据此证明面板确实进了引擎的 target 列表，而不是只在 DOM 里有一块静态面板。
+  if (import.meta.dev && import.meta.client) {
+    const workspace = document.querySelector('.map-workspace')
+    const signature = targets.map(target => target.id).join(',')
+    if (workspace && signature !== glassTargetsSignature) {
+      glassTargetsSignature = signature
+      if (signature) workspace.setAttribute('data-glass-targets', signature)
+      else workspace.removeAttribute('data-glass-targets')
+    }
+  }
   return targets
 }
 
@@ -2421,6 +2448,15 @@ onBeforeUnmount(() => {
 // ── P-002/impl/04：抽屉首屏 = 收藏 / 最近去过 / 分类；98 个地点列表降级为「全部地点」二级视图 ──
 type MapSheetView = 'sections' | 'all' | 'activity' | 'bus' | 'transit'
 const mapSheetView = ref<MapSheetView>('sections')
+// 探针面板必须等水合完成再打开：SSR 时 glassPanelParam 恒为 null，若在模块初始化就改状态，
+// 客户端首帧与 SSR 不一致会报 hydration mismatch；而且手机端 onMounted 的默认收理会把 transit 重置回 sections。
+onMounted(() => {
+  if (glassPanelParam === 'display') displaySettingsOpen.value = true
+  if (glassPanelParam === 'transit' || glassPanelParam === 'bus') {
+    mapSheetView.value = glassPanelParam
+    mobileSheetState.value = 'half'
+  }
+})
 // 校外公交面板一收成折叠就退回地点视图：它在折叠态高度为 0，第 8 格入口也跟着消失，
 // 视图若留在 transit，用户只能刷新页面才回得来（选地点、按返回、把面板拖到底都会走到这里）。
 // 叮叮车不在此列：它折叠后是一条 84px 的常驻条，本身就是拖拽把手。

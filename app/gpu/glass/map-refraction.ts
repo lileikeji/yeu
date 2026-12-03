@@ -27,6 +27,8 @@ export interface GlassViewport {
 }
 
 export interface GlassQuad {
+  /** 稳定 target id，用于证明面板进入了引擎的实际 quad 列表。 */
+  id?: string
   /** 归一化左下角 x。 */
   x: number
   /** 归一化左下角 y（WebGPU 顶点坐标，原点左下）。 */
@@ -52,10 +54,18 @@ export interface GlassBBox {
   height: number
 }
 
+export interface GlassSoftCapture {
+  canvas: HTMLCanvasElement
+  width: number
+  height: number
+}
+
 export interface GlassCapture {
   canvas: HTMLCanvasElement
   width: number
   height: number
+  /** 全视口 1/20 缩略图：与旧 WebGL2 的 uBlurScene 同源，避免 bbox 裁切后再缩造成相位差。 */
+  soft: GlassSoftCapture
 }
 
 export interface GlassSceneSource {
@@ -64,6 +74,18 @@ export interface GlassSceneSource {
 }
 
 export const GLASS_UPLOAD_SCALE = 0.5
+/** 软纹理下采样因子：1/20 缩略图经双线性上采样，平均掉 20+ CSS px 的细节。 */
+export const GLASS_SOFT_DIVISOR = 20
+
+/** 软纹理尺寸：缩略图至少 4px，宽高独立取整，供采集与测试共用。 */
+export function softSizeFor(width: number, height: number): { width: number, height: number } {
+  const wide = Math.max(1, Math.round(width))
+  const tall = Math.max(1, Math.round(height))
+  return {
+    width: Math.max(4, Math.round(wide / GLASS_SOFT_DIVISOR)),
+    height: Math.max(4, Math.round(tall / GLASS_SOFT_DIVISOR))
+  }
+}
 export const GLASS_UPLOAD_INTERVAL_MS = 33
 export const MAX_GLASS_QUADS = 8
 /** 与地图页 useMapGlassRefraction 的 strength 同口径；只用于 bbox 外扩。 */
@@ -84,7 +106,7 @@ function clamp(value: number, min: number, max: number): number {
  * - y 翻转成左下原点。
  */
 export function collectGlassQuads(
-  targets: readonly GlassTargetSpec[],
+  targets: readonly (GlassTargetSpec & { id?: string })[],
   viewport: GlassViewport
 ): GlassQuad[] {
   if (!(viewport.width > 0) || !(viewport.height > 0)) return []
@@ -108,6 +130,7 @@ export function collectGlassQuads(
       radius: radiusPx > 0 ? clamp(radiusPx / shortSide, 0, 0.5) : clamp(target.radius, 0, 0.5),
       radiusPx,
       strengthMul: clamp(target.strengthMul, 0, 4),
+      id: target.id,
       frost: clamp(target.frost, 0, 1),
       rim: clamp(target.rim ?? 1, 0, 2),
       bandEdges: target.bandEdges === 'top' ? 'top' : 'all',
@@ -157,10 +180,18 @@ export function computeGlassBBox(
 export class GlassSourceCapture {
   private readonly canvas: HTMLCanvasElement
   private readonly context: CanvasRenderingContext2D | null
+  private readonly fullCanvas: HTMLCanvasElement
+  private readonly fullContext: CanvasRenderingContext2D | null
+  private readonly softCanvas: HTMLCanvasElement
+  private readonly softContext: CanvasRenderingContext2D | null
 
   constructor() {
     this.canvas = document.createElement('canvas')
     this.context = this.canvas.getContext('2d', { alpha: false })
+    this.fullCanvas = document.createElement('canvas')
+    this.fullContext = this.fullCanvas.getContext('2d')
+    this.softCanvas = document.createElement('canvas')
+    this.softContext = this.softCanvas.getContext('2d')
   }
 
   capture(
@@ -183,10 +214,12 @@ export class GlassSourceCapture {
     const sy = ((bbox.top - originY) / sourceRect.height) * sourceHeight
     const sw = (bbox.width / sourceRect.width) * sourceWidth
     const sh = (bbox.height / sourceRect.height) * sourceHeight
-    const x0 = clamp(sx, 0, sourceWidth)
-    const y0 = clamp(sy, 0, sourceHeight)
-    const x1 = clamp(sx + sw, 0, sourceWidth)
-    const y1 = clamp(sy + sh, 0, sourceHeight)
+    // 裁切边界对齐到整数源像素：bbox 的 CSS 坐标常带小数，直接交给 drawImage 会在
+    // 0.5× 目标上留下亚像素偏移，和整帧缩略图（旧 WebGL2 路径）对不齐。
+    const x0 = Math.round(clamp(sx, 0, sourceWidth))
+    const y0 = Math.round(clamp(sy, 0, sourceHeight))
+    const x1 = Math.round(clamp(sx + sw, 0, sourceWidth))
+    const y1 = Math.round(clamp(sy + sh, 0, sourceHeight))
     if (!(x1 > x0) || !(y1 > y0)) return null
 
     // 纹理仍按完整 bbox 分配，越界区填黑（2D 画布 alpha:false）；只把裁剪后的源子矩形画到对应位置，
@@ -206,6 +239,25 @@ export class GlassSourceCapture {
       // 跨域污染时 drawImage 会抛 DOMException；本帧不画，下一帧继续试。
       return null
     }
-    return { canvas: this.canvas, width, height }
+    // 软纹理走整帧缩略图，与旧 WebGL2 的 uBlurScene 完全同源：bbox 先裁再缩会把
+    // 亚像素相位带进双线性上采样，面板上表现为整片色块偏移。
+    const fullContext = this.fullContext
+    const softContext = this.softContext
+    if (!fullContext || !softContext) return null
+    const fullWidth = Math.max(1, Math.round(sourceWidth * scale))
+    const fullHeight = Math.max(1, Math.round(sourceHeight * scale))
+    if (this.fullCanvas.width !== fullWidth) this.fullCanvas.width = fullWidth
+    if (this.fullCanvas.height !== fullHeight) this.fullCanvas.height = fullHeight
+    fullContext.clearRect(0, 0, fullWidth, fullHeight)
+    fullContext.drawImage(source, 0, 0, fullWidth, fullHeight)
+    const soft = softSizeFor(fullWidth, fullHeight)
+    const softWidth = soft.width
+    const softHeight = soft.height
+    if (this.softCanvas.width !== softWidth) this.softCanvas.width = softWidth
+    if (this.softCanvas.height !== softHeight) this.softCanvas.height = softHeight
+    softContext.clearRect(0, 0, softWidth, softHeight)
+    softContext.drawImage(this.fullCanvas, 0, 0, softWidth, softHeight)
+
+    return { canvas: this.canvas, width, height, soft: { canvas: this.softCanvas, width: softWidth, height: softHeight } }
   }
 }

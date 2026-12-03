@@ -87,8 +87,8 @@ test('T-029 守卫层跟着面板状态进出，popstate 与 Esc 共用一条判
 
 test('T-030 面板左右竖带：sheet 只按上边算 band，玻璃开也干净', () => {
   // 2026-11-26 玻璃全交 WebGL2：frost 拉满 1、strengthMul 3，第 8 参 band=16px 只留一条薄折射带。
-  assert.match(pageSource, /push\(mobileSheetElement\.value, 0\.008, 3, 1, 0, 'top', 26, 16\)/)
-  assert.match(pageSource, /const push = \(element: HTMLElement \| null, radius: number, strengthMul: number, frost: number, rim = 1, bandEdges: 'all' \| 'top' = 'all', radiusPx\?: number, band = 0\): void => \{/)
+  assert.match(pageSource, /push\('sheet', mobileSheetElement\.value, 0\.008, 3, 1, 0, 'top', 26, 16\)/)
+  assert.match(pageSource, /const push = \(id: string, element: HTMLElement \| null, radius: number, strengthMul: number, frost: number, rim = 1, bandEdges: 'all' \| 'top' = 'all', radiusPx\?: number, band = 0\): void => \{/)
   assert.match(glassSource, /bandEdges\?: 'all' \| 'top'/)
   assert.match(glassSource, /if \(vEdges > 0\.5\)/)
   assert.match(glassSource, /uniform1fv\(pipeline\.uEdges, mount\.edges\)/)

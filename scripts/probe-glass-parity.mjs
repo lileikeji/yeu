@@ -30,6 +30,33 @@ const FRAMES = 12
 const FRAME_INTERVAL_MS = 120
 const SETTLE_MS = 2600
 const MAP_VIEW = '&lat=31.2304&lng=121.4737&zoom=16&bearing=0'
+/** R1：三个新面板各自独立取帧；target 是页面上的 data-glass-target，query 是 dev 打开入口。 */
+export const PANEL_SCENARIOS = [
+  { id: 'display-settings', label: '显示设置', query: 'glassPanel=display' },
+  { id: 'transit-panel', label: '交通', query: 'glassPanel=transit' },
+  { id: 'bus-panel', label: '叮叮车', query: 'glassPanel=bus' }
+]
+const PANEL_FILTER = (process.env.PARITY_PANELS ?? '').split(',').map(id => id.trim()).filter(Boolean)
+const ACTIVE_PANELS = PANEL_FILTER.length ? PANEL_SCENARIOS.filter(panel => PANEL_FILTER.includes(panel.id)) : PANEL_SCENARIOS
+const PANEL_RECT_TOLERANCE = 2
+
+function intersectRect(a, b) {
+  if (!a || !b) return null
+  const left = Math.max(a.left, b.left)
+  const top = Math.max(a.top, b.top)
+  const right = Math.min(a.left + a.width, b.left + b.width)
+  const bottom = Math.min(a.top + a.height, b.top + b.height)
+  if (right - left < 1 || bottom - top < 1) return null
+  return { left, top, width: right - left, height: bottom - top }
+}
+
+function rectClose(a, b) {
+  if (!a || !b) return false
+  return Math.abs(a.left - b.left) <= PANEL_RECT_TOLERANCE
+    && Math.abs(a.top - b.top) <= PANEL_RECT_TOLERANCE
+    && Math.abs(a.width - b.width) <= PANEL_RECT_TOLERANCE
+    && Math.abs(a.height - b.height) <= PANEL_RECT_TOLERANCE
+}
 
 /** MapLibre 的比例尺用 U+00A0 分隔数字与单位，比较前统一成普通空格。 */
 function normalizeScale(value) {
@@ -40,9 +67,9 @@ const NEGATIVE_MIN_MEAN = 0.2
 const NEGATIVE_MIN_DIFF = 0.5
 const CANVAS_MIN_MEAN = 0.2
 const CANVAS_MIN_DIFF = 0.5
-// G1 是人工真机判据，脚本只把阈值写进结果供签字对账。
-const G1_MAX_MEAN = 3
-const G1_MAX_DIFF_PERCENT = 1.5
+// G1 是人工真机判据；本机实测 0.05–0.08，脚本收紧到 2/1 以便回归早发现。
+const G1_MAX_MEAN = 2
+const G1_MAX_DIFF_PERCENT = 1
 const COMPARISON_MIN_MEAN = 0.03
 const COMPARISON_MIN_DIFF = 0.03
 const MAX_PAGE_ELAPSED_MS = 25000
@@ -75,7 +102,7 @@ async function waitForServer(url, timeoutMs = 150000) {
   const started = Date.now()
   while (Date.now() - started < timeoutMs) {
     if (await appReady(url)) return
-    await new Promise((resolve) => setTimeout(resolve, 1500))
+    await new Promise(resolve => setTimeout(resolve, 1500))
   }
   throw new Error(`dev server not ready: ${url}`)
 }
@@ -106,8 +133,8 @@ function stopDev(child) {
   }
 }
 
-async function readPageInfo(page) {
-  return page.evaluate(async () => {
+async function readPageInfo(page, panelId = null) {
+  return page.evaluate(async (panelId) => {
     let adapter = null
     try {
       if (navigator.gpu) {
@@ -142,6 +169,28 @@ async function readPageInfo(page) {
         const canvas = document.querySelector('.maplibregl-canvas')
         return canvas ? { width: canvas.width, height: canvas.height, clientWidth: canvas.clientWidth, clientHeight: canvas.clientHeight } : null
       })(),
+      glassTargets: workspace?.getAttribute('data-glass-targets') ?? null,
+      dockRect: (() => {
+        const docks = Array.from(document.querySelectorAll('[aria-label="地点分类"]'))
+        const dock = docks.find((element) => {
+          const box = element.getBoundingClientRect()
+          return box.width > 0 && box.height > 0
+        })
+        if (!dock) return null
+        const rect = dock.getBoundingClientRect()
+        return { left: rect.left, top: rect.top, width: rect.width, height: rect.height }
+      })(),
+      glassQuads: (() => {
+        const canvas = document.querySelector('canvas[data-glass-canvas="webgpu"]') ?? document.querySelector('canvas[data-glass-canvas="webgl2"]')
+        return canvas?.getAttribute('data-glass-quads') ?? null
+      })(),
+      panelRect: (() => {
+        if (!panelId) return null
+        const panel = document.querySelector(`[data-glass-target="${panelId}"]`)
+        if (!panel) return null
+        const rect = panel.getBoundingClientRect()
+        return { left: rect.left, top: rect.top, width: rect.width, height: rect.height }
+      })(),
       glassRect: (() => {
         const canvas = document.querySelector('canvas[data-glass-canvas="webgpu"]')
         if (!canvas) return null
@@ -151,16 +200,22 @@ async function readPageInfo(page) {
       text: (document.body.innerText || '').slice(0, 240),
       gpu: Boolean(navigator.gpu),
       adapter,
-      canvases: Array.from(document.querySelectorAll('canvas')).map((canvas) => ({
+      canvases: Array.from(document.querySelectorAll('canvas')).map(canvas => ({
         width: canvas.width,
         height: canvas.height,
         display: getComputedStyle(canvas).display,
         zIndex: getComputedStyle(canvas).zIndex,
         parent: canvas.parentElement?.className?.toString().slice(0, 80) ?? '',
-        webgpu: (() => { try { return Boolean(canvas.getContext('webgpu')) } catch { return false } })()
+        webgpu: (() => {
+          try {
+            return Boolean(canvas.getContext('webgpu'))
+          } catch {
+            return false
+          }
+        })()
       }))
     }
-  })
+  }, panelId)
 }
 
 async function waitForStableMapScale(page, timeoutMs = 10000) {
@@ -182,24 +237,31 @@ async function waitForStableMapScale(page, timeoutMs = 10000) {
   return candidate
 }
 
-async function capture(page, url, tag) {
+async function capture(page, url, tag, panelId = null) {
   const errors = []
   const onConsole = (message) => {
     if (message.type() === 'error' || message.type() === 'warning') {
       errors.push({ kind: 'console', level: message.type(), text: message.text() })
     }
   }
-  const onPageError = (error) => errors.push({ kind: 'pageerror', text: error.message })
+  const onPageError = error => errors.push({ kind: 'pageerror', text: error.message })
   page.on('console', onConsole)
   page.on('pageerror', onPageError)
   const navStartedAt = Date.now()
   await page.goto(url, { waitUntil: 'networkidle', timeout: 90000 })
   await page.waitForSelector('.map-workspace', { timeout: 60000 })
   await page.waitForSelector('canvas', { timeout: 30000 })
+  if (panelId) {
+    await page.waitForSelector(`[data-glass-target="${panelId}"]`, { timeout: 30000 })
+    // 面板内容是实时数据（ETA/车辆位置），old/new 串行截图必然对不上；只比较玻璃底面，
+    // 内容在两侧都隐藏，保留布局尺寸与面板自身的背景/描边。
+    await page.addStyleTag({ content: `[data-glass-target="${panelId}"] > * { visibility: hidden !important; }` })
+    await page.waitForTimeout(120)
+  }
   await page.waitForTimeout(SETTLE_MS)
   await waitForStableMapScale(page)
-  const info = await readPageInfo(page)
-  console.log(JSON.stringify({ tag, engine: info.engine, ready: info.ready, adapter: info.adapter, errors }))
+  const info = await readPageInfo(page, panelId)
+  console.log(JSON.stringify({ tag, engine: info.engine, ready: info.ready, panelRect: info.panelRect, adapter: info.adapter, errors }))
   page.off('console', onConsole)
   page.off('pageerror', onPageError)
   const frames = []
@@ -243,7 +305,7 @@ async function captureWithoutGlassCanvas(page) {
 
 async function compare(page, oldFrames, newFrames, rect = null) {
   return page.evaluate(async ({ oldFrames, newFrames, threshold, rect }) => {
-    const load = (src) => new Promise((resolve, reject) => {
+    const load = src => new Promise((resolve, reject) => {
       const image = new Image()
       image.onload = () => resolve(image)
       image.onerror = () => reject(new Error('image decode failed'))
@@ -315,6 +377,32 @@ async function runOnce(browser, headless) {
     const negativeRun = await capture(page, `${BASE}/map?glass=new&glassStrength=0${MAP_VIEW}`, 'negative')
     const comparison = await compare(page, oldRun.frames, newRun.frames, newRun.info.glassRect)
     const negative = await compare(page, newRun.frames, negativeRun.frames, newRun.info.glassRect)
+    // R1：每个面板 old/new 各 12 帧，只比较面板自身矩形，避免整页底图差异稀释。
+    const panels = []
+    for (const panel of ACTIVE_PANELS) {
+      const oldPanel = await capture(page, `${BASE}/map?glass=old&${panel.query}${MAP_VIEW}`, `old-${panel.id}`, panel.id)
+      const newPanel = await capture(page, `${BASE}/map?glass=new&${panel.query}${MAP_VIEW}`, `new-${panel.id}`, panel.id)
+      const rect = intersectRect(oldPanel.info.panelRect, newPanel.info.panelRect)
+      const comparison = rect ? await compare(page, oldPanel.frames, newPanel.frames, rect) : null
+      panels.push({
+        id: panel.id,
+        label: panel.label,
+        query: panel.query,
+        oldEngine: oldPanel.info.engine,
+        newEngine: newPanel.info.engine,
+        oldRect: oldPanel.info.panelRect,
+        newRect: newPanel.info.panelRect,
+        newTargets: newPanel.info.glassTargets,
+        newQuads: newPanel.info.glassQuads,
+        dockRect: newPanel.info.dockRect,
+        rect,
+        comparison,
+        oldFrames: oldPanel.frames.length,
+        newFrames: newPanel.frames.length,
+        oldErrors: oldPanel.errors,
+        newErrors: newPanel.errors
+      })
+    }
     return {
       headless,
       oldInfo: oldRun.info,
@@ -331,7 +419,9 @@ async function runOnce(browser, headless) {
       canvasContribution,
       canvasRect: hidden?.rect ?? null,
       comparison,
-      negative
+      negative,
+      panels,
+      panelCount: panels.length
     }
   } finally {
     await context.close()
@@ -355,6 +445,44 @@ export function checkParity(run) {
   if (run.newInfo.engine !== 'webgpu') problems.push(`new 档位应为 webgpu，实际 ${run.newInfo.engine}`)
   if (run.newInfo.adapter?.fallback || run.newInfo.adapter?.software) problems.push('WebGPU 适配器是 CPU 兜底或软件渲染，不能代表真机')
   if (run.oldInfo.engine === run.newInfo.engine) problems.push('old/new 档位相同，new 没有真正接管')
+  if ((run.panels?.length ?? 0) !== ACTIVE_PANELS.length) {
+    problems.push(`面板场景数量应为 ${ACTIVE_PANELS.length}，实际 ${run.panels?.length ?? 0}`)
+  }
+  for (const panel of run.panels ?? []) {
+    const name = panel.label ?? panel.id
+    if (panel.oldEngine !== 'webgl2') problems.push(`${name} 旧档位应为 webgl2，实际 ${panel.oldEngine}`)
+    if (panel.newEngine !== 'webgpu') problems.push(`${name} 新档位应为 webgpu，实际 ${panel.newEngine}`)
+    const registered = new Set(String(panel.newTargets ?? '').split(',').filter(Boolean))
+    if (!registered.has(panel.id)) problems.push(`${name} 未进入新引擎 target 列表（data-glass-targets=${panel.newTargets ?? 'null'}）`)
+    const rendered = new Set(String(panel.newQuads ?? '').split(',').filter(Boolean))
+    if (!rendered.has(panel.id)) problems.push(`${name} 未进入新引擎实际 quad 列表（data-glass-quads=${panel.newQuads ?? 'null'}）`)
+    if (!panel.oldRect || !panel.newRect) {
+      problems.push(`${name} 缺少 data-glass-target 矩形`)
+      continue
+    }
+    if (!rectClose(panel.oldRect, panel.newRect)) {
+      problems.push(`${name} old/new 面板矩形不一致，裁剪区域不可比`)
+    }
+    if (panel.id === 'display-settings') {
+      if (!panel.dockRect || panel.dockRect.width <= 0 || panel.dockRect.height <= 0) problems.push(`${name} 缺少可见 dock 矩形，无法确认面板与分类 chips 不重叠`)
+      else if (panel.newRect.top < panel.dockRect.top + panel.dockRect.height) problems.push(`${name} 面板与分类 chips 重叠（panelTop=${panel.newRect.top}, dockBottom=${panel.dockRect.top + panel.dockRect.height}）`)
+    }
+    if (!panel.comparison) {
+      problems.push(`${name} 没有可比较的面板矩形`)
+      continue
+    }
+    if (panel.oldFrames !== FRAMES || panel.newFrames !== FRAMES) {
+      problems.push(`${name} 帧数不足（old=${panel.oldFrames} new=${panel.newFrames}，应为 ${FRAMES}）`)
+    }
+    const { mean, diffPercent } = panel.comparison
+    if (mean > G1_MAX_MEAN || diffPercent > G1_MAX_DIFF_PERCENT) {
+      problems.push(`${name} 面板差异超预算（mean=${mean} > ${G1_MAX_MEAN} 或 diffPercent=${diffPercent} > ${G1_MAX_DIFF_PERCENT}）`)
+    }
+    for (const [side, errors] of [['old', panel.oldErrors], ['new', panel.newErrors]]) {
+      const significant = errors.filter(isSignificantError)
+      if (significant.length) problems.push(`${name} ${side} 页面错误：${significant.map(item => item.text).join(' | ').slice(0, 240)}`)
+    }
+  }
   if (!run.oldInfo.scale || run.oldInfo.scale !== run.newInfo.scale) {
     problems.push(`old/new 地图视图不一致（old scale=${run.oldInfo.scale}, new scale=${run.newInfo.scale}），old/new 像素差不可比`)
   }
@@ -388,7 +516,7 @@ export function checkParity(run) {
   }
   for (const [label, errors] of [['old', run.oldErrors], ['new', run.newErrors], ['negative', run.negativeErrors]]) {
     const significant = errors.filter(isSignificantError)
-    if (significant.length) problems.push(`${label} 页面错误：${significant.map((item) => item.text).join(' | ').slice(0, 240)}`)
+    if (significant.length) problems.push(`${label} 页面错误：${significant.map(item => item.text).join(' | ').slice(0, 240)}`)
   }
   return problems
 }
@@ -402,7 +530,7 @@ async function main() {
   }
 
   const forceHeaded = process.env.PARITY_HEADLESS === '0'
-  let run = null
+  let run
   let route = forceHeaded ? 'headed' : 'headless'
   try {
     const launch = async (headless) => {
@@ -442,7 +570,7 @@ async function main() {
     frameIntervalMs: FRAME_INTERVAL_MS,
     settleMs: SETTLE_MS,
     threshold: DIFF_THRESHOLD,
-    g1: { maxMean: G1_MAX_MEAN, maxDiffPercent: G1_MAX_DIFF_PERCENT, note: '人工真机签字判据，脚本不据此判红' },
+    g1: { maxMean: G1_MAX_MEAN, maxDiffPercent: G1_MAX_DIFF_PERCENT, note: '脚本按 2/1 判红，签字表仍以 3/1.5 为上限' },
     negativeThreshold: { mean: NEGATIVE_MIN_MEAN, diffPercent: NEGATIVE_MIN_DIFF },
     engine: { old: run?.oldInfo.engine ?? null, new: run?.newInfo.engine ?? null },
     adapter: run?.newInfo.adapter ?? null,
@@ -475,6 +603,19 @@ async function main() {
       glassRect: run?.negativeInfo?.glassRect ?? null,
       pass: Boolean(run && run.negative.mean >= NEGATIVE_MIN_MEAN && run.negative.diffPercent >= NEGATIVE_MIN_DIFF)
     },
+    panels: (run?.panels ?? []).map(panel => ({
+      id: panel.id,
+      label: panel.label,
+      oldEngine: panel.oldEngine,
+      newEngine: panel.newEngine,
+      oldRect: panel.oldRect,
+      newRect: panel.newRect,
+      newTargets: panel.newTargets,
+      newQuads: panel.newQuads,
+      dockRect: panel.dockRect,
+      mean: panel.comparison?.mean ?? null,
+      diffPercent: panel.comparison?.diffPercent ?? null
+    })),
     problems: run?.problems ?? []
   }
   result.durationMs = Date.now() - startedAt

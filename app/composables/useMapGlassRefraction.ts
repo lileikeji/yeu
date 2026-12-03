@@ -35,6 +35,8 @@ export interface GlassRectSource {
 }
 
 export interface GlassTarget {
+  /** 稳定 id：探针与回归按名字点名，不靠数组下标。 */
+  id: string
   element: HTMLElement
   /** 圆角，相对短边。0.5=胶囊，0.2 左右=圆角矩形 */
   radius: number
@@ -68,6 +70,7 @@ export interface MapGlassOptions {
 /** 归一化后的玻璃矩形（原点在左下，和 WebGL 的纹理坐标一致）。 */
 export interface GlassQuad {
   /** 左下角 x */
+  id?: string
   x: number
   /** 左下角 y */
   y: number
@@ -405,6 +408,7 @@ export function collectGlassQuads(
           ? clamp(target.radiusPx / Math.min(rect.width, rect.height), 0, 0.5)
           : clamp(target.radius, 0, 0.5),
       strengthMul: clamp(target.strengthMul, 0, 4),
+      id: target.id,
       frost: clamp(target.frost, 0, 1),
       rim: clamp(target.rim ?? 1, 0, 2),
       bandEdges: target.bandEdges === 'top' ? 'top' : 'all',
@@ -677,6 +681,8 @@ export function useMapGlassRefraction(options: MapGlassOptions): {
       width: bounds.width,
       height: bounds.height
     })
+    const quadIds = quads.map(quad => quad.id ?? '').filter(Boolean).join(',')
+    if (canvas.getAttribute('data-glass-quads') !== quadIds) canvas.setAttribute('data-glass-quads', quadIds)
     // 空数组 = 没有玻璃要画：已经 clear 过，直接返回，不提交 draw call。
     if (quads.length === 0) return
 
@@ -820,6 +826,7 @@ export function useMapGlassRefraction(options: MapGlassOptions): {
     canvas.style.display = 'block'
     // 盖在地图上但绝不能挡住手势：所有 pointer 事件穿透给下面的地图。
     canvas.style.pointerEvents = 'none'
+    canvas.dataset.glassCanvas = 'webgl2'
     // 玻璃内容（文字、边框）由调用方的 DOM 层负责，这一层只画折射底。
     canvas.style.zIndex = '1'
 

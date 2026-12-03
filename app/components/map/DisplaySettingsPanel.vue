@@ -40,7 +40,8 @@ const displayToggleItems: Array<{ key: DisplayToggleKey, label: string, icon: st
 
 <template>
   <section
-    class="absolute right-16 top-3 z-20 w-[min(19rem,calc(100%-5rem))] rounded-lg border border-zinc-200 dark:border-zinc-800 bg-[var(--surface)] dark:bg-zinc-900 p-3 shadow-xl md:right-20 md:top-4"
+    data-glass-target="display-settings"
+    class="absolute right-16 top-[calc(env(safe-area-inset-top)+58px)] z-20 w-[min(19rem,calc(100%-5rem))] rounded-lg border border-zinc-200/80 bg-[color-mix(in_srgb,var(--surface)_62%,transparent)] p-3 shadow-xl backdrop-blur-[12px] backdrop-saturate-115 dark:border-zinc-800 md:right-20 md:top-4"
     aria-label="地图显示设置"
   >
     <div class="flex items-center justify-between gap-3">

@@ -639,6 +639,7 @@ const snapshotText = computed(() => {
        T-030：顶部两段选线路，滚动体只画所选线；时刻表按上午/下午四列重排。 -->
   <section
     v-if="variant === 'sheet'"
+    data-glass-target="transit-panel"
     class="flex h-full min-h-0 flex-col"
     aria-label="校外公交线路"
   >

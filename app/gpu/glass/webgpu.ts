@@ -51,6 +51,7 @@ struct TargetData {
 @group(0) @binding(1) var sourceSampler: sampler;
 @group(0) @binding(2) var<uniform> globals: Globals;
 @group(0) @binding(3) var<storage, read> targets: array<TargetData>;
+@group(0) @binding(4) var softTexture: texture_2d<f32>;
 
 struct VertexOut {
   @builtin(position) position: vec4f,
@@ -98,6 +99,12 @@ fn sampleSrc(uvFull: vec2f) -> vec3f {
   let texScale = globals.tex.zw;
   let uvTex = clamp(vec2f(t.x, 1.0 - t.y) * texScale, halfTexel, max(texScale - halfTexel, halfTexel));
   return textureSample(sourceTexture, sourceSampler, uvTex).rgb;
+}
+
+fn sampleSoft(uvFull: vec2f) -> vec3f {
+  // 软纹理覆盖整帧视口（与旧 WebGL2 的 uBlurScene 同源），直接按左下原点翻 y 采样；
+  // 不走 bbox：先裁后缩会把亚像素相位带进双线性上采样，面板上表现为整片色块偏移。
+  return textureSample(softTexture, sourceSampler, clamp(vec2f(uvFull.x, 1.0 - uvFull.y), vec2f(0.0), vec2f(1.0))).rgb;
 }
 
 fn blur9(uv: vec2f, stepPx: f32) -> vec3f {
@@ -159,7 +166,9 @@ fn fs_main(in: VertexOut) -> @location(0) vec4f {
   sharp.z = sampleSrc(uvLens + off * 0.982).z;
 
   let blurStep = mix(0.6, 6.0, frost * frost) * globals.full.z;
-  let blurred = blur9(uvLens, blurStep);
+  // 纯 5×5 稀疏采样在 12 设备像素步长下会把底图高频细节混叠成方块；
+  // 与旧 WebGL2 一致，frost 越大越依赖 1/20 缩略图的双线性上采样来真正平均细节。
+  let blurred = mix(blur9(uvLens, blurStep), sampleSoft(uvLens), frost * 0.9);
   var col = mix(blurred, sharp, 0.5 * smoothstep(0.0, 0.55, band) * (1.0 - frost));
 
   let dark = globals.env.x;
@@ -207,6 +216,9 @@ export class WebGpuGlassSurface implements GlassSurface {
   private targetBuffer: GPUBuffer | null = null
   private bindGroup: GPUBindGroup | null = null
   private sourceTexture: GPUTexture | null = null
+  private softTexture: GPUTexture | null = null
+  private softTextureWidth = 1
+  private softTextureHeight = 1
   private sampler: GPUSampler | null = null
   private capture: GlassSourceCapture | null = null
   private scene: GlassSceneSource | null = null
@@ -284,6 +296,8 @@ export class WebGpuGlassSurface implements GlassSurface {
     this.context = null
     this.sourceTexture?.destroy()
     this.sourceTexture = null
+    this.softTexture?.destroy()
+    this.softTexture = null
     this.sampler = null
     this.uniformBuffer?.destroy()
     this.uniformBuffer = null
@@ -312,7 +326,8 @@ export class WebGpuGlassSurface implements GlassSurface {
       const previous = device.onuncapturederror
       this.previousErrorHandler = previous
       this.errorHandler = (event) => {
-        console.warn('[glass] WebGPU error:', event.error?.message ?? event)
+        // 开发期把未捕获的 WebGPU 错误留在画布上，探针与 DevTools 都能直接读到。
+        this.canvas?.setAttribute('data-glass-error', event.error?.message ?? String(event))
         previous?.call(device, event)
       }
       device.onuncapturederror = this.errorHandler
@@ -355,6 +370,18 @@ export class WebGpuGlassSurface implements GlassSurface {
       { width: 1, height: 1 }
     )
     this.sourceTexture = texture
+    const soft = device.createTexture({
+      size: [1, 1, 1],
+      format: 'rgba8unorm',
+      usage: TEXTURE_USAGE_SAMPLED
+    })
+    device.queue.writeTexture(
+      { texture: soft },
+      new Uint8Array([196, 208, 220, 255]),
+      { bytesPerRow: 4 },
+      { width: 1, height: 1 }
+    )
+    this.softTexture = soft
     this.sampler = device.createSampler({
       addressModeU: 'clamp-to-edge',
       addressModeV: 'clamp-to-edge',
@@ -390,14 +417,15 @@ export class WebGpuGlassSurface implements GlassSurface {
 
   private ensureBindGroup(device: GPUDevice): void {
     if (this.bindGroup) return
-    if (!this.pipeline || !this.sourceTexture || !this.sampler || !this.uniformBuffer || !this.targetBuffer) return
+    if (!this.pipeline || !this.sourceTexture || !this.softTexture || !this.sampler || !this.uniformBuffer || !this.targetBuffer) return
     this.bindGroup = device.createBindGroup({
       layout: this.pipeline.getBindGroupLayout(0),
       entries: [
         { binding: 0, resource: this.sourceTexture.createView() },
         { binding: 1, resource: this.sampler },
         { binding: 2, resource: { buffer: this.uniformBuffer } },
-        { binding: 3, resource: { buffer: this.targetBuffer } }
+        { binding: 3, resource: { buffer: this.targetBuffer } },
+        { binding: 4, resource: this.softTexture.createView() }
       ]
     })
   }
@@ -474,20 +502,30 @@ export class WebGpuGlassSurface implements GlassSurface {
     const oversized = this.textureWidth > Math.max(TEXTURE_BUCKET, capture.width * 2)
       || this.textureHeight > Math.max(TEXTURE_BUCKET, capture.height * 2)
     if (!texture || tooSmall || oversized) {
-      texture?.destroy()
       const width = Math.max(TEXTURE_BUCKET, Math.ceil(capture.width / TEXTURE_BUCKET) * TEXTURE_BUCKET)
       const height = Math.max(TEXTURE_BUCKET, Math.ceil(capture.height / TEXTURE_BUCKET) * TEXTURE_BUCKET)
-      texture = device.createTexture({
-        size: [width, height, 1],
-        format: 'rgba8unorm',
-        usage: TEXTURE_USAGE_SAMPLED
-      })
+      let created: GPUTexture
+      try {
+        created = device.createTexture({
+          size: [width, height, 1],
+          format: 'rgba8unorm',
+          usage: TEXTURE_USAGE_SAMPLED
+        })
+      } catch (error) {
+        // 创建失败时保留旧纹理并停止采样，避免后续帧继续引用已销毁对象。
+        this.canvas?.setAttribute('data-glass-error', `source-texture: ${String(error)}`)
+        this.textureUploaded = false
+        return false
+      }
+      const previous = texture
+      texture = created
       this.sourceTexture = texture
       this.textureWidth = width
       this.textureHeight = height
       this.bindGroup = null
       // 新桶还没写入，copy 失败时不能拿空纹理按旧 capture 比例采样。
       this.textureUploaded = false
+      previous?.destroy()
     }
     try {
       device.queue.copyExternalImageToTexture(
@@ -502,7 +540,48 @@ export class WebGpuGlassSurface implements GlassSurface {
     this.captureHeight = capture.height
     this.textureUploaded = true
     this.lastUploadAt = performance.now()
+    this.uploadSoft(capture)
     return true
+  }
+
+  /** 上传 1/20 缩略图：frost 用它做真正的低频平均，避免稀疏采样把路名/圆点混叠成方块。 */
+  private uploadSoft(capture: GlassCapture): void {
+    const device = this.device
+    if (!device) return
+    const soft = capture.soft
+    const width = soft.width
+    const height = soft.height
+    let texture = this.softTexture
+    if (!texture || this.softTextureWidth !== width || this.softTextureHeight !== height) {
+      try {
+        texture = device.createTexture({
+          size: [width, height, 1],
+          format: 'rgba8unorm',
+          usage: TEXTURE_USAGE_SAMPLED
+        })
+      } catch (error) {
+        // 建纹理失败时保留上一张可用软纹理，避免采样指向已销毁对象。
+        this.canvas?.setAttribute('data-glass-error', `soft-texture: ${String(error)}`)
+        return
+      }
+      const previous = this.softTexture
+      this.softTexture = texture
+      this.softTextureWidth = width
+      this.softTextureHeight = height
+      this.bindGroup = null
+      previous?.destroy()
+    }
+    if (!texture) return
+    try {
+      device.queue.copyExternalImageToTexture(
+        { source: soft.canvas },
+        { texture },
+        [width, height]
+      )
+    } catch (error) {
+      // 尺寸变更时旧软纹理已释放，这里保留新尺寸的空纹理；下一帧同尺寸重试写入。
+      this.canvas?.setAttribute('data-glass-error', `soft-upload: ${String(error)}`)
+    }
   }
 
   private clear(): void {
@@ -541,6 +620,8 @@ export class WebGpuGlassSurface implements GlassSurface {
       height: this.cssHeight
     }
     const quads = collectGlassQuads(scene.targets(), viewport)
+    const quadIds = quads.map(quad => quad.id ?? '').filter(Boolean).join(',')
+    if (this.canvas && this.canvas.getAttribute('data-glass-quads') !== quadIds) this.canvas.setAttribute('data-glass-quads', quadIds)
     if (!quads.length) {
       this.clear()
       return

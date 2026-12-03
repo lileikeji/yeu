@@ -392,6 +392,7 @@ function markerBarTop(ratio: number): string {
   <div
     v-if="isSheet"
     data-bus-sheet
+    data-glass-target="bus-panel"
     :data-bus-state="sheetState"
     :data-bus-stops="sheetStops.length"
     class="flex h-full min-h-0 w-full flex-col md:hidden"
