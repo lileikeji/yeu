@@ -1350,6 +1350,7 @@ const mapOverlayClientReady = ref(false)
 let mapOverlayRetries = 0
 let mapOverlayRetryTimer: ReturnType<typeof setTimeout> | null = null
 let mapOverlayMountGeneration = 0
+const mapOverlayFallbackNotice = ref('')
 let mapDevOverlay: import('~/gpu/overlay/renderer').OverlayRenderer | null = null
 let mapDevGeometry: typeof import('~/gpu/overlay/geometry') | null = null
 const mapDevMarks = computed(() => (mapDevProbe.value?.DEV_ANCHORS ?? []).map(anchor => ({
@@ -1588,12 +1589,14 @@ function scheduleMapOverlayRetry(): void {
 }
 
 /** device.lost / 初始化失败 / 重试耗尽：先恢复 provider 图层，再退避重建，页面始终有图。 */
-function fallbackOverlayToProvider(reason: string): void {
+function fallbackOverlayToProvider(reason: string, generation?: number): void {
+  if (generation !== undefined && generation !== mapOverlayMountGeneration) return
   mapDevOverlay?.destroy()
   mapDevOverlay = null
   mapDevOverlayEngine.value = 'provider'
   showProviderLayers()
   if (mapDevOverlayHost.value) mapDevOverlayHost.value.dataset.overlayFallback = reason
+  mapOverlayFallbackNotice.value = reason === 'lost' ? '覆盖物渲染中断，已切回标准图层' : '覆盖物暂时不可用，已切回标准图层'
   if (mapOverlayRequested) scheduleMapOverlayRetry()
 }
 
@@ -1621,7 +1624,7 @@ watch([mapDevQuery, mapOverlayEnabled], ([state, enabled], _outerPrevious, clean
     const renderer = new rendererModule.OverlayRenderer()
     mapDevOverlay = renderer
     renderer.onLost = () => {
-      if (mapDevOverlay === renderer && generation === mapOverlayMountGeneration) fallbackOverlayToProvider('lost')
+      if (mapDevOverlay === renderer && generation === mapOverlayMountGeneration) fallbackOverlayToProvider('lost', generation)
     }
     try {
       await renderer.mount(canvas)
@@ -1632,7 +1635,7 @@ watch([mapDevQuery, mapOverlayEnabled], ([state, enabled], _outerPrevious, clean
       if (mapDevOverlay === renderer) {
         mapDevOverlay = null
         renderer.destroy()
-        fallbackOverlayToProvider('init')
+        fallbackOverlayToProvider('init', generation)
       } else {
         renderer.destroy()
       }
@@ -1643,11 +1646,12 @@ watch([mapDevQuery, mapOverlayEnabled], ([state, enabled], _outerPrevious, clean
       return
     }
     if (!renderer.ready) {
-      if (mapDevOverlay === renderer) fallbackOverlayToProvider('init')
+      if (mapDevOverlay === renderer && generation === mapOverlayMountGeneration) fallbackOverlayToProvider('init', generation)
       else renderer.destroy()
       return
     }
     mapDevOverlayEngine.value = 'webgpu'
+    mapOverlayFallbackNotice.value = ''
     if (mapDevOverlayHost.value) delete mapDevOverlayHost.value.dataset.overlayError
     clearMapOverlayRetry()
     renderer.resize(canvas.clientWidth, canvas.clientHeight, window.devicePixelRatio || 1)
@@ -3809,6 +3813,15 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
           :data-anchor-id="mark.id"
         />
       </div>
+
+      <p
+        v-if="mapOverlayFallbackNotice"
+        data-overlay-fallback-text
+        role="status"
+        class="pointer-events-none absolute inset-x-0 bottom-24 z-[var(--z-overlay)] mx-auto w-fit max-w-[calc(100vw-2rem)] rounded-md border border-zinc-200 bg-[var(--page-bg)]/95 px-3 py-1.5 text-center text-xs text-zinc-700 shadow-sm dark:border-zinc-800 dark:text-zinc-200"
+      >
+        {{ mapOverlayFallbackNotice }}
+      </p>
 
       <!-- 玻璃折射画布：缺省由 useMapGlassRefraction.attach() 在这里建 canvas；
            dev ?glass=new 时由 WebGpuGlassSurface 接管同一层。

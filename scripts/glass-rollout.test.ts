@@ -223,6 +223,20 @@ test('传输同步抛错或异步拒绝都不冒泡到调用方', async () => {
   await new Promise(resolve => setImmediate(resolve))
 })
 
+test('429 后本会话不再重试，只记一次', async () => {
+  let calls = 0
+  const telemetry = createGlassTelemetry(() => {
+    calls += 1
+    const error = new Error('rate limited') as Error & { status?: number }
+    error.status = 429
+    throw error
+  })
+  reportGlassFallback(telemetry, { deviceId: 'device-1', reason: 'device-lost' })
+  reportGlassFallback(telemetry, { deviceId: 'device-1', reason: 'device-lost' })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(calls, 1)
+})
+
 test('ratio 档位来自 runtimeConfig，缺省 5', () => {
   assert.equal(resolveGlassHoldoutRatioFromConfig(undefined), GLASS_HOLDOUT_RATIO_INITIAL)
   assert.equal(resolveGlassHoldoutRatioFromConfig('12'), 12)

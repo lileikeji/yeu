@@ -34,14 +34,25 @@ const visitorTrackTransport: GlassTelemetryTransport = (event) => {
   return plainFetch<unknown>('/api/public/track', { method: 'POST', body: event }).then(() => undefined)
 }
 
-/** 埋点失败一律静默，不能影响玻璃渲染路径。 */
+function isRateLimited(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false
+  const value = error as { status?: number, statusCode?: number, response?: { status?: number } }
+  return value.status === 429 || value.statusCode === 429 || value.response?.status === 429
+}
+
+/** 埋点失败一律静默，不能影响玻璃渲染路径；429 后本会话不再重试。 */
 export function createGlassTelemetry(transport: GlassTelemetryTransport = visitorTrackTransport): GlassTelemetry {
+  let suppressed = false
   return {
     report(event) {
+      if (suppressed) return
       try {
-        void Promise.resolve(transport(event)).catch(() => undefined)
-      } catch {
-        // 埋点异常不冒泡
+        void Promise.resolve(transport(event)).catch((error) => {
+          if (isRateLimited(error)) suppressed = true
+        })
+      } catch (error) {
+        // 埋点异常不冒泡；429 只记一次，后续静默。
+        if (isRateLimited(error)) suppressed = true
       }
     }
   }
