@@ -19,6 +19,13 @@ import type { WebGpuGlassSurface } from '~/gpu/glass/webgpu'
 import { hasWebGpu } from '~/gpu/device'
 import { useGlassRollout } from '~/composables/useGlassRollout'
 import { setGlassIntendedVariant } from '~/gpu/glass/legacy-instantiated'
+import {
+  clearGlassEnginePreference,
+  readGlassEnginePreference,
+  resolveGlassEngineIntent,
+  writeGlassEnginePreference,
+  type GlassEnginePreference
+} from '~/gpu/glass/engine-preference'
 import type { GlassLegacyReason } from '~/gpu/glass/rollout-telemetry'
 import { nextOverlayRetry, resolveOverlayAvailability, shouldHideProviderLayers } from '~/gpu/overlay/availability'
 import { campusMapReferencePlaces } from '~~/data/seeds/preview-places'
@@ -76,12 +83,20 @@ const glassPanelParam = import.meta.dev && import.meta.client
   : null
 // T-047 W5 灰度：deviceId 稳定分桶决定新/旧玻璃引擎，dev 的 ?glass= 覆盖优先。
 const glassRollout = useGlassRollout()
+/** 显示设置里用户显式选的引擎；null = 跟随灰度。localStorage 只在 onMounted 读，避开 SSR。 */
+const glassEnginePreference = ref<GlassEnginePreference | null>(null)
+/** 只记录 URL 显式出现的 ?glass=...：dev 探针默认值不能压过用户偏好。 */
+const glassDevOverride = ref<'new' | 'old' | 'css' | null>(null)
 
 /** 灰度「意图」：old_glass_instantiated 靠它区分 holdout / unsupported / 真回落。 */
 function resolveGlassIntent(): { variant: 'webgpu' | 'webgl2', reason?: GlassLegacyReason } {
   const devGlass = import.meta.dev ? route.query.glass : undefined
   if (devGlass === 'old') return { variant: 'webgl2', reason: 'forced' }
-  if (import.meta.dev && (devGlass ?? MAP_GLASS_DEV_DEFAULT) === 'new') return { variant: 'webgpu' }
+  if (devGlass === 'new') return { variant: 'webgpu' }
+  if (devGlass === 'css') return { variant: 'webgl2', reason: 'forced' }
+  if (glassEnginePreference.value === 'webgl2') return { variant: 'webgl2', reason: 'forced' }
+  if (glassEnginePreference.value === 'css') return { variant: 'webgl2', reason: 'forced' }
+  if (glassEnginePreference.value === 'webgpu') return { variant: 'webgpu' }
   if (glassRollout.variant === 'webgl2') {
     return { variant: 'webgl2', reason: glassRollout.supportsWebGpu ? 'holdout' : 'unsupported' }
   }
@@ -404,8 +419,6 @@ const mapProvider = shallowRef<MapProvider | null>(null)
 // 键名沿用项目既有约定（`yeu-palette` / `yeu-admin-sidebar-collapsed`），不用冒号分段。
 const MAP_GLASS_STORAGE_KEY = 'yeu-map-glass-refraction'
 const MAP_GLASS_LOW_FPS = 40
-/** dev 专用 ?glass= 开关；缺省沿用旧 WebGL2 折射。 */
-const MAP_GLASS_DEV_DEFAULT = 'old'
 const glassLayerElement = ref<HTMLElement | null>(null)
 // T-033：搜索入口搬进底部合成块（ShellDock），本页不再持有独立搜索胶囊元素。
 const glassChipsElement = ref<HTMLElement | null>(null)
@@ -533,9 +546,19 @@ const {
 })
 
 /** 真折射跑起来了才去掉 DOM 上的 blur；否则一律走兜底。 */
-/** R2 探针：?glass=css 强制走改造前的 CSS 玻璃，不挂任何折射引擎；仅 dev 生效。 */
+/** dev 的 ?glass 覆盖 > 用户偏好 > 灰度裁决；能力探测留给挂载阶段，失败照旧回落。 */
+function currentGlassEngineIntent(): ReturnType<typeof resolveGlassEngineIntent> {
+  return resolveGlassEngineIntent({
+    devOverride: import.meta.dev ? glassDevOverride.value : null,
+    stored: glassEnginePreference.value,
+    rollout: glassRollout.variant === 'webgpu' && glassRollout.deviceId ? 'webgpu' : 'webgl2'
+  })
+}
+/** dev ?glass=css 与用户选「普通」都走改造前的 CSS 玻璃，不挂任何折射引擎。 */
 function isGlassCssForced(): boolean {
-  return import.meta.dev && mapDevQuery.value?.glass === 'css'
+  // dev 探针基线直接短路，省掉偏好与灰度读取；其余情况统一走 currentGlassEngineIntent。
+  if (import.meta.dev && glassDevOverride.value === 'css') return true
+  return currentGlassEngineIntent().engine === 'css'
 }
 const mapGlassActive = computed(() => !isGlassCssForced() && glassEnabled.value && glassStrengthScale.value > 0 && (webGpuGlassReady.value || mapGlassReady.value))
 /** 探针据此断言 old/new 确实走了不同引擎，而不是两路都回落。 */
@@ -603,14 +626,36 @@ function persistGlassPreference(): void {
 }
 
 function setGlassRefraction(enabled: boolean): void {
+  // 重新打开折射时若还留着「普通」偏好，会看起来开了却仍不画；清掉让它回到灰度默认档。
+  if (enabled && glassEnginePreference.value === 'css') {
+    glassEnginePreference.value = null
+    clearGlassEnginePreference()
+  }
   glassEnabled.value = enabled
 }
 
+/** 用户在显示设置里切换引擎：写偏好并立即重挂，不需要刷新。 */
+function setGlassEngine(engine: GlassEnginePreference): void {
+  glassEnginePreference.value = engine
+  writeGlassEnginePreference(engine)
+  // 「普通」等于关掉折射引擎；切回引擎档时顺手打开，免得用户还要再拨一次开关。
+  const nextEnabled = engine !== 'css'
+  if (glassEnabled.value !== nextEnabled) {
+    glassEnabled.value = nextEnabled
+    return
+  }
+  void syncMapGlass()
+}
+
 function isWebGpuGlassRequested(): boolean {
-  const forcedNew = import.meta.dev && (mapDevQuery.value?.glass ?? MAP_GLASS_DEV_DEFAULT) === 'new'
+  const devGlass = import.meta.dev ? glassDevOverride.value : null
+  if (devGlass === 'css') return false
+  const forcedNew = import.meta.dev && glassDevOverride.value === 'new'
   if (forcedNew) return true
-  // ?glass=old 明确走旧管线；无参数时交给灰度裁决，MAP_GLASS_DEV_DEFAULT 只占位。
-  if (import.meta.dev && mapDevQuery.value?.glass === 'old') return false
+  // ?glass=old 明确走旧管线；无参数时交给用户偏好与灰度裁决。
+  if (import.meta.dev && glassDevOverride.value === 'old') return false
+  if (glassEnginePreference.value === 'webgpu') return true
+  if (glassEnginePreference.value === 'webgl2') return false
   return glassRollout.variant === 'webgpu' && Boolean(glassRollout.deviceId)
 }
 
@@ -622,8 +667,15 @@ function shouldMountWebGpuGlass(layer: HTMLElement): boolean {
     && glassLayerElement.value === layer
 }
 
+/** 旧 WebGL2 画布留在 DOM 里复用；切到新引擎或关玻璃时只隐藏，避免透明画布叠在新画布上。 */
+function setLegacyGlassCanvasVisible(layer: HTMLElement, visible: boolean): void {
+  const canvas = layer.querySelector<HTMLCanvasElement>('canvas[data-glass-canvas="webgl2"]')
+  if (canvas) canvas.style.display = visible ? 'block' : 'none'
+}
+
 function attachLegacyGlass(layer: HTMLElement): void {
   try {
+    setLegacyGlassCanvasVisible(layer, true)
     attachMapGlass(layer)
     startMapGlass()
   } catch {
@@ -698,6 +750,7 @@ async function mountWebGpuGlass(layer: HTMLElement): Promise<void> {
     if (!shouldMountWebGpuGlass(layer)) return
     // 确认走 WebGPU 后才停旧路径：提前停会在中途 return 时留下两条路都不画。
     stopMapGlass()
+    setLegacyGlassCanvasVisible(layer, false)
     const canvas = document.createElement('canvas')
     canvas.setAttribute('aria-hidden', 'true')
     canvas.style.position = 'absolute'
@@ -774,6 +827,10 @@ onBeforeUnmount(() => {
 
 async function syncMapGlass(): Promise<void> {
   if (!import.meta.client) return
+  if (isGlassCssForced() || !glassEnabled.value || window.innerWidth >= 768) {
+    const legacyLayer = glassLayerElement.value
+    if (legacyLayer) setLegacyGlassCanvasVisible(legacyLayer, false)
+  }
   if (isGlassCssForced()) {
     stopMapGlass()
     destroyWebGpuGlass()
@@ -797,7 +854,11 @@ async function syncMapGlass(): Promise<void> {
     await mountWebGpuGlass(layer)
     return
   }
+  // 从 WebGPU 切回 WebGL2 时先撤掉新引擎，否则 ready 仍为 true，glassEngine 会继续报 webgpu。
+  destroyWebGpuGlass()
+  resetWebGpuGlassRetry()
   try {
+    setLegacyGlassCanvasVisible(layer, true)
     attachMapGlass(layer)
     startMapGlass()
   } catch {
@@ -1310,7 +1371,9 @@ if (import.meta.dev && typeof window !== 'undefined') {
     const glass = params.get('glass')
     params.delete('glass')
     const query = module.parseMapDevQuery(`?${params.toString()}`)
-    mapDevQuery.value = glass === 'old' || glass === 'new' || glass === 'css' ? { ...query, glass } : query
+    const explicitGlass = glass === 'old' || glass === 'new' || glass === 'css' ? glass : null
+    glassDevOverride.value = explicitGlass
+    mapDevQuery.value = explicitGlass ? { ...query, glass: explicitGlass } : query
     // 查询参数是异步解析的：只有 ?glass=new 需要在解析完成后补挂一次 WebGPU 骨架。
     if (glass === 'new' || glass === 'css') void syncMapGlass()
   })
@@ -2465,7 +2528,8 @@ onMounted(() => {
   window.addEventListener('popstate', handleSheetPopState)
   window.addEventListener('keydown', handleSheetKeydown)
   // 玻璃开关按上次的选择恢复；移动端才 attach（桌面浮层是 md:hidden，不需要这一层）
-  glassEnabled.value = readGlassPreference()
+  glassEnginePreference.value = readGlassEnginePreference()
+  glassEnabled.value = readGlassPreference() && glassEnginePreference.value !== 'css'
   void syncMapGlass()
   // 面板高度实时回流给浮动件基线（拖动、三态过渡、窗口旋转都走这一条）
   if (typeof ResizeObserver !== 'undefined' && mobileSheetElement.value) {
@@ -4132,11 +4196,14 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
           :display-options="mapDisplayOptions"
           :glass-refraction="glassEnabled"
           :glass-engine="glassEngine"
+          :glass-engine-preference="glassEnginePreference"
+          :glass-web-gpu-supported="glassRollout.supportsWebGpu"
           @close="displaySettingsOpen = false"
           @set-base-style="setMapBaseStyle"
           @toggle-option="toggleDisplayOption"
           @set-label-size="setLabelSize"
           @set-glass-refraction="setGlassRefraction"
+          @set-glass-engine="setGlassEngine"
         />
       </Transition>
 
@@ -4413,7 +4480,6 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
       :fetched-at="busFetchedAt"
       :left-offset="sidebarCollapsed ? '1rem' : '19rem'"
       :user-location="userLocation"
-      :glass-engine="glassEngine"
       @select-route="busSelectedRouteId = $event"
     />
 
