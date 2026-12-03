@@ -114,8 +114,58 @@ async function pageInfo(page) {
       ready: workspace?.getAttribute('data-glass-ready') ?? null,
       sheet: workspace?.getAttribute('data-sheet-state') ?? null,
       fps: workspace?.getAttribute('data-glass-fps') ?? null,
+      quads: document.querySelector('[data-glass-canvas]')?.getAttribute('data-glass-quads') ?? null,
       gpu: Boolean(navigator.gpu),
       adapter
+    }
+  })
+}
+
+async function readUploadBudget(page) {
+  return page.evaluate(() => {
+    const workspace = document.querySelector('.map-workspace')
+    const ids = (workspace?.getAttribute('data-glass-targets') ?? '').split(',').filter(Boolean)
+    const selectors = {
+      'dock': '[data-glass-target="dock"], .map-glass-shell[aria-label="地点分类"]',
+      'sheet': '.map-glass-sheet',
+      'pin': '.pin-popover',
+      'display-settings': '[data-glass-target="display-settings"]',
+      'transit-panel': '.map-glass-sheet, [data-glass-target="transit-panel"]',
+      'bus-panel': '.map-glass-sheet, [data-glass-target="bus-panel"]'
+    }
+    const viewportArea = innerWidth * innerHeight
+    let cssArea = 0
+    const targets = []
+    const missing = []
+    const hidden = []
+    for (const id of ids) {
+      const el = document.querySelector(selectors[id] ?? '[data-glass-target="' + id + '"]')
+      if (!el) {
+        missing.push(id)
+        continue
+      }
+      const rect = el.getBoundingClientRect()
+      if (rect.width <= 0 || rect.height <= 0) {
+        hidden.push(id)
+        continue
+      }
+      const width = Math.max(0, Math.min(rect.width, innerWidth))
+      const height = Math.max(0, Math.min(rect.height, innerHeight))
+      const area = Math.round(width * height)
+      cssArea += area
+      targets.push({ id, width: Math.round(width), height: Math.round(height), area })
+    }
+    const quads = (document.querySelector('[data-glass-canvas]')?.getAttribute('data-glass-quads') ?? '').split(',').filter(Boolean)
+    return {
+      targetCount: targets.length,
+      quadCount: quads.length,
+      missingTargets: missing,
+      hiddenTargets: hidden,
+      targets,
+      cssArea: Math.round(cssArea),
+      viewportArea: Math.round(viewportArea),
+      cssCoveragePercent: Math.round(cssArea / viewportArea * 1000) / 10,
+      uploadPercent: Math.round(cssArea * 0.25 / viewportArea * 1000) / 10
     }
   })
 }
@@ -129,6 +179,7 @@ async function measure(page, durationMs = MEASURE_MS) {
     let frames = 0
     let last = 0
     let gapTotal = 0
+    const gapSamples = []
     let maxGap = 0
     let longFrames = 0
     const started = performance.now()
@@ -137,6 +188,7 @@ async function measure(page, durationMs = MEASURE_MS) {
       if (last > 0) {
         const gap = now - last
         gapTotal += gap
+        gapSamples.push(gap)
         maxGap = Math.max(maxGap, gap)
         if (gap > 22) longFrames += 1
       }
@@ -147,6 +199,8 @@ async function measure(page, durationMs = MEASURE_MS) {
       }
       const elapsed = now - started
       const gaps = Math.max(1, frames - 1)
+      const sortedGaps = [...gapSamples].sort((a, b) => a - b)
+      const p95GapMs = sortedGaps.length ? sortedGaps[Math.min(sortedGaps.length - 1, Math.max(0, Math.ceil(sortedGaps.length * 0.95) - 1))] : 0
       resolve({
         frames,
         elapsed: Math.round(elapsed),
@@ -155,6 +209,7 @@ async function measure(page, durationMs = MEASURE_MS) {
           avgGapMs: Math.round((gapTotal / gaps) * 100) / 100,
           maxGapMs: Math.round(maxGap * 100) / 100,
           longFrames,
+          p95GapMs: Math.round(p95GapMs * 100) / 100,
           longFrameRatio: Math.round((longFrames / gaps) * 1000) / 1000
         }
       })
@@ -343,6 +398,7 @@ async function runScenarios(browser, headless, options = {}) {
       if (response.status() >= 500) serverErrors.add(`${response.status()} ${response.url()}`)
     })
     const query = new URLSearchParams({ glass })
+    new URLSearchParams(process.env.FPS_EXTRA_QUERY ?? '').forEach((value, key) => query.set(key, value))
     if (fixture) query.set('fixture', fixture)
     await page.goto(`${BASE}/map?${query.toString()}`, { waitUntil: 'networkidle', timeout: 90000 })
     await page.waitForSelector('.map-workspace', { timeout: 60000 })
@@ -361,6 +417,7 @@ async function runScenarios(browser, headless, options = {}) {
       stage('half')
       await ensureHalf(page)
       scenarios['half-static'] = await safeMeasure(page, measureMs)
+      scenarios['half-static'].budget = await readUploadBudget(page)
       const halfDragPromise = safeMeasure(page, measureMs)
       halfDragMode = await dragMap(page)
       scenarios['half-drag'] = await halfDragPromise
@@ -370,6 +427,7 @@ async function runScenarios(browser, headless, options = {}) {
     await openExpanded(page)
     const expandedInfo = await pageInfo(page)
     scenarios['expanded-static'] = await safeMeasure(page, measureMs)
+    scenarios['expanded-static'].budget = await readUploadBudget(page)
     const expandedDragPromise = safeMeasure(page, measureMs)
     // 展开态面板几乎盖满视口；临时让面板不接指针，保持布局不变，让真实鼠标落到地图画布。
     await page.evaluate(() => {
@@ -580,8 +638,8 @@ async function main() {
         args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist']
       })
       try {
-        const baseline = await runScenarios(browser, headless, { glass: 'old' })
-        const run = await runScenarios(browser, headless, { glass: 'new' })
+        const baseline = await runScenarios(browser, headless, { glass: 'old', expandedOnly: process.env.FPS_EXPANDED_ONLY === '1' })
+        const run = await runScenarios(browser, headless, { glass: 'new', expandedOnly: process.env.FPS_EXPANDED_ONLY === '1' })
         const saturation = run.info.engine === 'webgpu' ? await runSaturation(browser, headless) : null
         return { baseline, run, saturation }
       } finally {

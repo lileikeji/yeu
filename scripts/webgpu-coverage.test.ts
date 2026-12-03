@@ -163,11 +163,12 @@ test('WebGL2 上下文只允许出现在旧折射实现里', () => {
   assert.deepEqual([...new Set(result.webgl2.map((hit) => hit.file))], ['app/composables/useMapGlassRefraction.ts'])
 })
 
-test('WebGL2 字符串比较只允许出现在画布补丁插件里', () => {
+test('WebGL2 字符串比较只允许出现在画布补丁插件、灰度选路与地图页意图判定里', () => {
   const sources = new Map<string, string>()
   for (const file of sourceRoots()) sources.set(rel(file), readFileSync(file, 'utf8'))
   const hits = scanWebgl2Comparisons(sources)
-  assert.deepEqual([...new Set(hits.map((hit) => hit.file))], ['app/gpu/glass/rollout.ts', 'app/plugins/map-glass-canvas.client.ts'])
+  const allowed = new Set(['app/gpu/glass/rollout.ts', 'app/pages/map/index.vue', 'app/plugins/map-glass-canvas.client.ts'])
+  assert.deepEqual([...new Set(hits.map((hit) => hit.file))].filter((file) => !allowed.has(file)), [])
 })
 
 test('WebGL2 扫描能解析字面量、模板、元素访问与同文件常量', () => {

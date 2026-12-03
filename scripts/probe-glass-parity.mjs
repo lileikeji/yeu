@@ -262,8 +262,9 @@ async function capture(page, url, tag, panelId = null) {
     await page.waitForSelector(`[data-glass-target="${panelId}"]`, { timeout: 30000 })
     // 面板内容是实时数据（ETA/车辆位置），old/new 串行截图必然对不上；只比较玻璃底面，
     // 内容在两侧都隐藏，保留布局尺寸与面板自身的背景/描边。
+    // 其他玻璃 target 的子树也可能落进裁剪区（dock 的来源条会压在面板顶部），一并隐藏。
     // dev 锚点 (data-anchor-id) 是面板之外的 8px 红块，会落进裁剪区，必须一起隐藏。
-    await page.addStyleTag({ content: `[data-glass-target="${panelId}"] > *, [data-anchor-id] { visibility: hidden !important; }` })
+    await page.addStyleTag({ content: `[data-glass-target="${panelId}"] *, [data-glass-target]:not([data-glass-target="${panelId}"]) *, .map-glass-shell:not([data-glass-target]), [data-anchor-id] { visibility: hidden !important; }` })
     await page.waitForTimeout(120)
   }
   await page.waitForTimeout(SETTLE_MS)

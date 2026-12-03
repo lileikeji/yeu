@@ -98,7 +98,7 @@ node scripts/probe-fps.mjs
 FPS_BASE=http://127.0.0.1:3013 node scripts/probe-fps.mjs
 ```
 
-结果 JSON 关键字段：`baseline`、`ratios`、`g2`、`saturation.capped`、`errorsIgnoredByKind`、`serverErrors`、`problems`；每场景的 `frameCost.p95GapMs` 记录 95 分位帧间隔，`budget` 记录 `targetCount` / `quadCount` / `uploadPercent`（按 `data-glass-targets` 实测算上传面积）。缺 `old` 基线或 `old` 引擎不是 `webgl2` 时脚本非零退出。`errorsIgnoredByKind` 按 warnings / network / dev500 计数；`serverErrors` 另外记录响应状态 ≥500 的 URL，供签字前核对被 dev500 白名单放过的请求。只有字体资源失败可按 URL 忽略，地图瓦片、纹理与脚本失败仍判红。本机（390×844、DPR 2、RTX 50 系）半屏/展开静止均 240.3–240.4 fps、p95 4.3 ms；展开态叠加显示设置后仍 240.4 fps / p95 4.3 ms，即 2 个 target 没有拉高帧耗（本机被 240 Hz 刷新率钳住，绝对值只作回归）。
+结果 JSON 关键字段：`baseline`、`ratios`、`g2`、`saturation.capped`、`errorsIgnoredByKind`、`serverErrors`、`problems`；每场景的 `frameCost.p95GapMs` 记录 95 分位帧间隔，`budget` 记录 `targetCount` / `quadCount` / `uploadPercent`（按 `data-glass-targets` 实测算上传面积），并输出 `missingTargets` / `hiddenTargets`（后者为匹配到但当前不可见的 target，不计入面积）。缺 `old` 基线或 `old` 引擎不是 `webgl2` 时脚本非零退出。`errorsIgnoredByKind` 按 warnings / network / dev500 计数；`serverErrors` 另外记录响应状态 ≥500 的 URL，供签字前核对被 dev500 白名单放过的请求。只有字体资源失败可按 URL 忽略，地图瓦片、纹理与脚本失败仍判红。本机（390×844、DPR 2、RTX 50 系）半屏/展开静止均 240.3–240.4 fps、p95 4.3 ms；展开态叠加显示设置后仍 240.4 fps / p95 4.3 ms，即 2 个 target 没有拉高帧耗（本机被 240 Hz 刷新率钳住，绝对值只作回归）。
 
 ### 真机 G2 签字
 
@@ -137,9 +137,9 @@ FPS_BASE=http://127.0.0.1:3013 node scripts/probe-fps.mjs
 
 | action | 触发时机 | meta |
 | --- | --- | --- |
-| `glass_rollout_exposed` | 地图页拿到裁决时，每设备每次进图页一次 | `device_id_hash` / `glass_variant` / `bucket` / `holdout_ratio` |
+| `glass_rollout_exposed` | 地图页拿到裁决时，每设备每次进图页一次 | `device_id_hash` / `glass_variant` / `bucket` / `holdout_ratio` / `attempted` |
 | `glass_fallback` | 运行期观测：从 WebGPU 回落 WebGL2（device lost、创建失败等）；**不计入 E6 分子** | `device_id_hash` / `glass_variant: webgl2` / `reason` |
-| `old_glass_instantiated` | 旧实现被实例化（E6 分子）：只在旧管线 `start()` 或 `getContext('webgl2')` 成功后上报，不在模块顶层；所有设备都发，靠意图字段过滤 | `device_id_hash` / `glass_variant: webgl2` / `intended_variant: webgpu\|webgl2` / `reason: holdout\|unsupported\|device-lost\|init-failed\|forced` |
+| `old_glass_instantiated` | 旧实现被实例化（E6 分子）：只在旧管线 `start()` 或 `getContext('webgl2')` 成功后上报，不在模块顶层；仅旧管线实例化时发：holdout/unsupported 直走旧管线，或意图 WebGPU 但 level-unavailable / create-failed / mount-error / device-lost 重试耗尽后回落 | `device_id_hash` / `glass_variant: webgl2` / `intended_variant: webgpu\|webgl2` / `reason: holdout\|unsupported\|device-lost\|init-failed\|forced` |
 | `glass_pageerror` | 玻璃页出现未捕获错误 | `device_id_hash` / `glass_variant` / `message`（截断 200 字） |
 
 - **E6 口径**（spec §8，2026-12-03 lead 裁决）：7 天窗口；回落率分子 = `old_glass_instantiated` 里 **`intended_variant = webgpu`** 的去重设备数，`intended_variant = webgl2`（holdout / unsupported / forced）明确排除，**不用 `glass_fallback` 替代分子**；分母 = 窗口内真正尝试过 WebGPU 的非 holdout 设备数（`glass_rollout_exposed` 中 `glass_variant = webgpu` **且 `attempted = true`** 去重；桌面 / 关玻璃 / 从未挂载的设备 `attempted = false`，不进分母）。回落率 **< 1%**；pageerror 率 = 出现 `glass_pageerror` 的新实现设备数 ÷ 新实现设备数，**≤ 0.1%**；该事件只带 `glass_variant`，判「未回落」需与 `old_glass_instantiated` 按 `device_id_hash` join。分母都按 `device_id_hash` 去重，每设备一次。
