@@ -112,3 +112,20 @@ FPS_BASE=http://127.0.0.1:3013 node scripts/probe-fps.mjs
 | --- | --- | --- |
 | `OfficialCampusPlan` | 桌面端单实例详情卡，挂在页面自身容器 | 只在桌面详情态出现，不覆盖地图持续背景，且其背景与圆角由独立卡片样式决定；纳入折射会改桌面视觉，却不在手机 G1/G2 的测量面内 |
 | `GalleryTile` | 地图页未直接挂载（`app/pages/map/index.vue` 无实例） | 图库详情路由，无地图背景可折射；如后续进入地图浮层，再按 `display-settings` 同一路径登记 |
+## 7. 灰度与回滚（T-047 W5）
+
+- **ratio 是 holdout 百分比**：`hash(deviceId) % 100 < ratio` 的设备留在旧 WebGL2 实现，其余进 WebGPU。不是放量比例。初值 5%，N4 期间只降不升，收尾 0；回滚改回 100。
+- **分桶**：`app/gpu/glass/rollout.ts` 的 `hashGlassDeviceId`（FNV-1a 32 位）取 `% 100`；同一 deviceId 在任何端得到同一个桶。deviceId 存 localStorage `yeu:glass-device:v1`，首次生成 `crypto.randomUUID()`，不采集设备指纹字段；原始 id 不出端，埋点只发 16 进制哈希。
+- **裁决顺序**（`resolveGlassRollout`）：kill switch（`forced: 'webgl2'`）→ 能力探测（无 `navigator.gpu` 恒 `webgl2`）→ 强制 `webgpu`（仍受能力约束）→ 分桶；空 deviceId 按未知设备留在旧实现。
+- **埋点**：复用 `/api/public/track`（`shared/schemas/server.ts` 的 `visitorTrackSchema`），不新建上报栈。
+
+| action | 触发时机 | meta |
+| --- | --- | --- |
+| `glass_rollout_exposed` | 地图页拿到裁决时，每设备每次进图页一次 | `device_id_hash` / `glass_variant` / `bucket` / `holdout_ratio` |
+| `glass_fallback` | 运行中从 WebGPU 回落 WebGL2（device lost、创建失败等） | `device_id_hash` / `glass_variant: webgl2` / `reason` |
+| `glass_pageerror` | 玻璃页出现未捕获错误 | `device_id_hash` / `message`（截断 200 字） |
+
+- **E6 口径**（spec §8）：7 天窗口；回落率 = 窗口内出现过 `glass_fallback` 的非 holdout 设备数 ÷ 非 holdout 设备数，**< 1%**；pageerror 率 = 出现 `glass_pageerror` 的新实现设备数 ÷ 新实现设备数（非 holdout 且未回落），**≤ 0.1%**；分母都按 `device_id_hash` 去重，每设备一次。
+- **回滚**：① 单机/单渠道 kill switch，`forced: 'webgl2'` 即刻生效，不必发版；② 全量回滚把 holdout ratio 改 100 发版，或回退到删旧实现前打的 tag `pre-webgpu-glass-removal`；③ 灰度调档只能降 ratio，每次调整记进 `tasks/T-047-glass-rollout/report-domain-e.md`。
+- **现状**：R1 落的是分桶 / 埋点 / 守门骨架（`scripts/glass-rollout.test.ts`），地图页接线属 W5 集成，仍由地图侧改 `app/pages/map/index.vue`；dev 开关 `?glass=old` 行为不变。
+
