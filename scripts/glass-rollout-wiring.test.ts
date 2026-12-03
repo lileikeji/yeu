@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
+import { resolveGlassIntent, shouldRequestWebGpuGlass } from '../app/gpu/glass/intent'
 
+// 页面接线只能读源码：DOM 生命周期、事件监听与调用顺序无法从纯函数断言。
 const page = readFileSync(new URL('../app/pages/map/index.vue', import.meta.url), 'utf8')
 const composable = readFileSync(new URL('../app/composables/useGlassRollout.ts', import.meta.url), 'utf8')
 const legacy = readFileSync(new URL('../app/composables/useMapGlassRefraction.ts', import.meta.url), 'utf8')
@@ -11,27 +13,36 @@ function occurrences(text: string, needle: string): number {
   return text.split(needle).length - 1
 }
 
-test('地图页用组合式拿裁决，不再自带 dev 默认引擎开关', () => {
+test('地图页只实例化一次灰度裁决', () => {
   assert.match(page, /const glassRollout = useGlassRollout\(\)/)
   assert.equal(occurrences(page, 'useGlassRollout()'), 1)
 })
 
-test('裁决为 webgpu 且拿得到 deviceId 才请求 WebGPU', () => {
-  assert.match(page, /glassRollout\.variant === 'webgpu' && Boolean\(glassRollout\.deviceId\)/)
+test('dev ?glass 覆盖灰度：new 强制 WebGPU，old/css 强制旧管线', () => {
+  assert.deepEqual(resolveGlassIntent({ devGlass: 'new', rolloutVariant: 'webgl2', supportsWebGpu: false }), { variant: 'webgpu' })
+  assert.deepEqual(resolveGlassIntent({ devGlass: 'old', rolloutVariant: 'webgpu', supportsWebGpu: true }), { variant: 'webgl2', reason: 'forced' })
+  assert.deepEqual(resolveGlassIntent({ devGlass: 'css', rolloutVariant: 'webgpu', supportsWebGpu: true }), { variant: 'webgl2', reason: 'forced' })
 })
 
-test('dev 的 ?glass=new 覆盖灰度裁决，?glass=old|css 强制旧管线', () => {
-  const fnStart = page.indexOf('function isWebGpuGlassRequested')
-  const fnEnd = page.indexOf('function shouldMountWebGpuGlass')
-  const body = page.slice(fnStart, fnEnd)
-  const forcedNewAt = body.indexOf('if (devGlass === \'new\') return true')
-  const forcedOldAt = body.indexOf('devGlass === \'old\' || devGlass === \'css\'')
-  const variantAt = body.indexOf('glassRollout.variant === \'webgpu\'')
-  assert.notEqual(forcedNewAt, -1)
-  assert.notEqual(forcedOldAt, -1)
-  assert.notEqual(variantAt, -1)
-  assert.ok(forcedNewAt < forcedOldAt)
-  assert.ok(forcedOldAt < variantAt)
+test('无 dev 覆盖时按灰度裁决，holdout 与能力不足可区分', () => {
+  assert.deepEqual(resolveGlassIntent({ devGlass: null, rolloutVariant: 'webgpu', supportsWebGpu: true }), { variant: 'webgpu' })
+  assert.deepEqual(resolveGlassIntent({ devGlass: null, rolloutVariant: 'webgl2', supportsWebGpu: true }), { variant: 'webgl2', reason: 'holdout' })
+  assert.deepEqual(resolveGlassIntent({ devGlass: null, rolloutVariant: 'webgl2', supportsWebGpu: false }), { variant: 'webgl2', reason: 'unsupported' })
+})
+
+test('只有 dev new 绕过能力检查，产品路径需 WebGPU 与 deviceId 同时成立', () => {
+  assert.equal(shouldRequestWebGpuGlass({ devGlass: 'new', hasGpu: false, rolloutVariant: 'webgl2', deviceId: '' }), true)
+  assert.equal(shouldRequestWebGpuGlass({ devGlass: 'old', hasGpu: true, rolloutVariant: 'webgpu', deviceId: 'd1' }), false)
+  assert.equal(shouldRequestWebGpuGlass({ devGlass: 'css', hasGpu: true, rolloutVariant: 'webgpu', deviceId: 'd1' }), false)
+  assert.equal(shouldRequestWebGpuGlass({ devGlass: null, hasGpu: false, rolloutVariant: 'webgpu', deviceId: 'd1' }), false)
+  assert.equal(shouldRequestWebGpuGlass({ devGlass: null, hasGpu: true, rolloutVariant: 'webgl2', deviceId: 'd1' }), false)
+  assert.equal(shouldRequestWebGpuGlass({ devGlass: null, hasGpu: true, rolloutVariant: 'webgpu', deviceId: '' }), false)
+  assert.equal(shouldRequestWebGpuGlass({ devGlass: null, hasGpu: true, rolloutVariant: 'webgpu', deviceId: 'd1' }), true)
+})
+
+test('页面把状态注入纯决策，不在模板里重复判断', () => {
+  assert.match(page, /resolveGlassIntentDecision\(\{/)
+  assert.match(page, /shouldRequestWebGpuGlass\(\{/)
 })
 
 test('暴露事件区分「拿到裁决」与「真正尝试 WebGPU」，后者才进 E6 分母', () => {
@@ -40,7 +51,7 @@ test('暴露事件区分「拿到裁决」与「真正尝试 WebGPU」，后者�
 })
 
 test('进图页上报一次 exposed，且只在客户端挂载时发', () => {
-  const mounted = page.slice(page.indexOf('  startGlassFpsOverlay()'), page.indexOf('window.addEventListener(\'error\''))
+  const mounted = page.slice(page.indexOf(' startGlassFpsOverlay()'), page.indexOf('window.addEventListener(\'error\''))
   assert.equal(occurrences(mounted, 'glassRollout.reportExposed()'), 1)
   assert.match(page, /window\.addEventListener\('error', handleGlassWindowError\)/)
   assert.match(page, /window\.removeEventListener\('error', handleGlassWindowError\)/)
@@ -65,7 +76,6 @@ test('组合式 SSR 无 deviceId，事件口在无 id 时不发', () => {
 test('地图页挂载时写入灰度意图，device-lost 回落改标 device-lost', () => {
   assert.match(page, /setGlassIntendedVariant\(glassIntent\.variant, glassIntent\.reason\)/)
   assert.match(page, /setGlassIntendedVariant\('webgpu', 'device-lost'\)/)
-  assert.match(page, /glassRollout\.supportsWebGpu \? 'holdout' : 'unsupported'/)
 })
 
 test('pageerror 每会话上限 3 条，防 429 静默吞掉事故数据', () => {

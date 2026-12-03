@@ -105,6 +105,30 @@ test('?fixture=pins200：20×10 等距网格，相邻中心 ≥18px', () => {
   assert.ok(Math.abs(midLat - DEV_DEFAULT_CENTER.lat) < 1e-9)
 })
 
+test('?fixture=cluster/bus 取两簇相邻网格，覆盖真实重叠 regime', () => {
+  const pins = buildPinFixture()
+  const groups = [
+    { name: 'cluster', indices: [[0, 1, 2, 3], [100, 101, 102, 103]] },
+    { name: 'bus', indices: [[45, 46, 47], [54, 55, 56]] }
+  ]
+  for (const group of groups) {
+    assert.equal(group.indices.length, 2, group.name + ' 应有两簇')
+    const centers: Array<{ lng: number, lat: number }> = []
+    for (const indices of group.indices) {
+      assert.ok(indices.length >= 3, group.name + ' 每簇至少 3 个元素')
+      const cluster = indices.map(index => pins[index]!)
+      assert.ok(cluster.every(Boolean), group.name + ' 索引必须落在 fixture 内')
+      const lngs = cluster.map(pin => pin.lng)
+      const lats = cluster.map(pin => pin.lat)
+      assert.ok(Math.max(...lngs) - Math.min(...lngs) <= DEV_FIXTURE_PIN_LNG_STEP * 4)
+      assert.ok(Math.max(...lats) - Math.min(...lats) <= DEV_FIXTURE_PIN_LAT_STEP * 4)
+      centers.push({ lng: lngs.reduce((a, b) => a + b, 0) / lngs.length, lat: lats.reduce((a, b) => a + b, 0) / lats.length })
+    }
+    assert.ok(Math.abs(centers[0]!.lng - centers[1]!.lng) > DEV_FIXTURE_PIN_LNG_STEP * 5
+      || Math.abs(centers[0]!.lat - centers[1]!.lat) > DEV_FIXTURE_PIN_LAT_STEP * 2, group.name + ' 两簇必须分离')
+  }
+})
+
 test('?fixture=pins200 折线：30 点、横跨网格、纬度有振幅', () => {
   const line = buildFixturePolyline()
   assert.equal(line.length, DEV_FIXTURE_LINE_POINTS)

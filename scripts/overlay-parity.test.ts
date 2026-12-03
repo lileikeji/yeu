@@ -5,7 +5,7 @@ import test from 'node:test'
 
 import { samplePinPresence, samplePointPresence } from '../app/gpu/overlay/geometry'
 import { BUS_COLOR, pinsForColor } from '../app/gpu/overlay/levels'
-import { nextOverlayRetry, OVERLAY_MAX_RETRIES, resolveOverlayAvailability, shouldHideProviderLayers } from '../app/gpu/overlay/availability'
+import { isStaleOverlayAttempt, nextOverlayRetry, OVERLAY_MAX_RETRIES, overlayFallbackNotice, resolveOverlayAvailability, shouldHideProviderLayers } from '../app/gpu/overlay/availability'
 
 // 探针是 .mjs 且不发布声明，运行时导入只为验证纯函数。
 // @ts-expect-error .mjs 无类型声明
@@ -61,7 +61,7 @@ test('overlay parity: 页面暴露实际覆盖物引擎并支持按颜色回读'
   assert.match(page, /if \(!renderer\.ready\) \{/)
   assert.match(page, /fallbackOverlayToProvider\('init', generation\)/)
   assert.match(page, /function fallbackOverlayToProvider\(reason: string, generation\?: number\)/)
-  assert.match(page, /if \(generation !== undefined && generation !== mapOverlayMountGeneration\) return/)
+  // DOM 接线只能读源码：模板宿主、data 属性与 onLost 回调由运行期绑定，纯函数断言不到。
   assert.match(page, /data-overlay-fallback-text/)
   assert.match(page, /mapDevOverlayEngine\.value = 'webgpu'/)
   assert.match(page, /renderer\.onLost = \(\) =>/)
@@ -70,6 +70,14 @@ test('overlay parity: 页面暴露实际覆盖物引擎并支持按颜色回读'
   assert.match(renderer, /buildPinVertices\(expected, PIN_RADIUS, color\)/)
   assert.match(renderer, /pinsForColor\(this\.pins, color\)/)
   assert.match(renderer, /\(center\.x \+ 0\.5\) \/ frame\.scale/)
+})
+
+test('overlay parity: 迟到挂载与回落文案由纯函数决定', () => {
+  assert.equal(isStaleOverlayAttempt(undefined, 2), false)
+  assert.equal(isStaleOverlayAttempt(2, 3), true)
+  assert.equal(isStaleOverlayAttempt(3, 3), false)
+  assert.equal(overlayFallbackNotice('lost'), '覆盖物渲染中断，已切回标准图层')
+  assert.equal(overlayFallbackNotice('init'), '覆盖物暂时不可用，已切回标准图层')
 })
 
 test('overlay parity: 探针自证引擎并输出四项差异', () => {

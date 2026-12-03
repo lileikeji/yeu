@@ -61,6 +61,16 @@ export function resolveOverlayAvailability(input: OverlayAvailabilityInput): Ove
   return { enabled: false, engine: 'provider', reason: 'production-off', retryLimit: 0 }
 }
 
+/** 迟到的初始化/丢失回调不得覆盖新一代挂载结果。 */
+export function isStaleOverlayAttempt(generation: number | undefined, current: number): boolean {
+  return generation !== undefined && generation !== current
+}
+
+/** 回落提示：lost 是运行中断，init 是首次不可用，两者文案需可区分。 */
+export function overlayFallbackNotice(reason: string): string {
+  return reason === 'lost' ? '覆盖物渲染中断，已切回标准图层' : '覆盖物暂时不可用，已切回标准图层'
+}
+
 /** 只有 WebGPU 已 ready 时才隐藏 provider 业务图层，避免双绘或空图。 */
 export function shouldHideProviderLayers(engine: OverlayEngine, ready: boolean): boolean {
   return engine === 'webgpu' && ready

@@ -19,8 +19,8 @@ import type { WebGpuGlassSurface } from '~/gpu/glass/webgpu'
 import { hasWebGpu } from '~/gpu/device'
 import { useGlassRollout } from '~/composables/useGlassRollout'
 import { setGlassIntendedVariant } from '~/gpu/glass/legacy-instantiated'
-import type { GlassLegacyReason } from '~/gpu/glass/rollout-telemetry'
-import { nextOverlayRetry, resolveOverlayAvailability, shouldHideProviderLayers } from '~/gpu/overlay/availability'
+import { resolveGlassIntent as resolveGlassIntentDecision, shouldRequestWebGpuGlass, type GlassDevOverride } from '~/gpu/glass/intent'
+import { isStaleOverlayAttempt, nextOverlayRetry, overlayFallbackNotice, resolveOverlayAvailability, shouldHideProviderLayers } from '~/gpu/overlay/availability'
 import { campusMapReferencePlaces } from '~~/data/seeds/preview-places'
 import { amapImportedPlaces } from '~~/data/seeds/amap-imported-places'
 import { amapImportedAreas } from '~~/data/seeds/amap-imported-areas'
@@ -77,18 +77,15 @@ const glassPanelParam = import.meta.dev && import.meta.client
 // T-047 W5 灰度：deviceId 稳定分桶决定新/旧玻璃引擎，dev 的 ?glass= 覆盖优先。
 const glassRollout = useGlassRollout()
 /** 只记录 URL 显式出现的 ?glass=...：dev 探针默认值不能压过用户偏好。 */
-const glassDevOverride = ref<'new' | 'old' | 'css' | null>(null)
+const glassDevOverride = ref<GlassDevOverride>(null)
 
 /** 引擎自动择优：dev 的 ?glass 优先；否则按 T-047 灰度裁决，能走 WebGPU 就请求，adapter 失败在挂载阶段回落 WebGL2。 */
-function resolveGlassIntent(): { variant: 'webgpu' | 'webgl2', reason?: GlassLegacyReason } {
-  const devGlass = import.meta.dev ? route.query.glass : undefined
-  if (devGlass === 'old') return { variant: 'webgl2', reason: 'forced' }
-  if (devGlass === 'new') return { variant: 'webgpu' }
-  if (devGlass === 'css') return { variant: 'webgl2', reason: 'forced' }
-  if (glassRollout.variant === 'webgl2') {
-    return { variant: 'webgl2', reason: glassRollout.supportsWebGpu ? 'holdout' : 'unsupported' }
-  }
-  return { variant: 'webgpu' }
+function resolveGlassIntent() {
+  return resolveGlassIntentDecision({
+    devGlass: import.meta.dev ? glassDevOverride.value : null,
+    rolloutVariant: glassRollout.variant,
+    supportsWebGpu: glassRollout.supportsWebGpu
+  })
 }
 function handleGlassWindowError(event: ErrorEvent): void {
   const message = event.message || ''
@@ -608,12 +605,12 @@ function setGlassRefraction(enabled: boolean): void {
 }
 
 function isWebGpuGlassRequested(): boolean {
-  const devGlass = import.meta.dev ? glassDevOverride.value : null
-  if (devGlass === 'new') return true
-  if (devGlass === 'old' || devGlass === 'css') return false
-  // 产品路径自动择优：有 WebGPU 入口就先试；adapter/device 失败在 mountWebGpuGlass 里回落 WebGL2。
-  if (!hasWebGpu()) return false
-  return glassRollout.variant === 'webgpu' && Boolean(glassRollout.deviceId)
+  return shouldRequestWebGpuGlass({
+    devGlass: import.meta.dev ? glassDevOverride.value : null,
+    hasGpu: hasWebGpu(),
+    rolloutVariant: glassRollout.variant,
+    deviceId: glassRollout.deviceId
+  })
 }
 /** 挂载与 device.lost 重连共用同一套前置条件，避免等待期关玻璃或转桌面宽后还挂画布。 */
 function shouldMountWebGpuGlass(layer: HTMLElement): boolean {
@@ -1384,8 +1381,9 @@ const mapDevFixturePins = computed(() => {
     ? probe.buildPinFixture(center)
     : []
   if (mapDevFixture === 'pins200') return points
-  if (mapDevFixture === 'cluster') return [0, 25, 50, 75, 100, 125, 150, 175].map(index => points[index]!).filter(Boolean)
-  if (mapDevFixture === 'bus') return [45, 54, 63].map(index => points[index]!).filter(Boolean)
+  // 两簇各 4 点 / 3 点：同簇取网格相邻位，才能覆盖真实聚集而非稀疏抽样。
+  if (mapDevFixture === 'cluster') return [[0, 1, 2, 3], [100, 101, 102, 103]].flat().map(index => points[index]!).filter(Boolean)
+  if (mapDevFixture === 'bus') return [[45, 46, 47], [54, 55, 56]].flat().map(index => points[index]!).filter(Boolean)
   return []
 })
 const mapDevFixtureLine = computed(() => {
@@ -1590,13 +1588,13 @@ function scheduleMapOverlayRetry(): void {
 
 /** device.lost / 初始化失败 / 重试耗尽：先恢复 provider 图层，再退避重建，页面始终有图。 */
 function fallbackOverlayToProvider(reason: string, generation?: number): void {
-  if (generation !== undefined && generation !== mapOverlayMountGeneration) return
+  if (isStaleOverlayAttempt(generation, mapOverlayMountGeneration)) return
   mapDevOverlay?.destroy()
   mapDevOverlay = null
   mapDevOverlayEngine.value = 'provider'
   showProviderLayers()
   if (mapDevOverlayHost.value) mapDevOverlayHost.value.dataset.overlayFallback = reason
-  mapOverlayFallbackNotice.value = reason === 'lost' ? '覆盖物渲染中断，已切回标准图层' : '覆盖物暂时不可用，已切回标准图层'
+  mapOverlayFallbackNotice.value = overlayFallbackNotice(reason)
   if (mapOverlayRequested) scheduleMapOverlayRetry()
 }
 

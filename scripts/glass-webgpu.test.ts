@@ -73,8 +73,8 @@ test('webgpu.ts 走共享 device 与全屏 quad 骨架', () => {
 
 test('地图页玻璃段只认 dev 的显式 ?glass，缺省自动择优', () => {
   const page = read('app/pages/map/index.vue')
-  assert.match(page, /const glassDevOverride = ref<'new' \| 'old' \| 'css' \| null>\(null\)/)
-  assert.match(page, /glassRollout\.variant === 'webgl2'[\s\S]*?glassRollout\.supportsWebGpu \? 'holdout' : 'unsupported'[\s\S]*?return \{ variant: 'webgpu' \}/)
+  assert.match(page, /const glassDevOverride = ref<GlassDevOverride>\(null\)/)
+  assert.match(page, /resolveGlassIntentDecision\(\{[\s\S]*?rolloutVariant: glassRollout\.variant,[\s\S]*?supportsWebGpu: glassRollout\.supportsWebGpu/)
   assert.match(page, /import\('~\/gpu\/glass\/webgpu'\)/)
   // R2：挂载前注入底图源与目标提供者。
   assert.match(page, /surface\.setScene\(/)
@@ -91,9 +91,11 @@ test('地图页玻璃段只认 dev 的显式 ?glass，缺省自动择优', () =>
   assert.match(read('app/composables/useMapGlassRefraction.ts'), /setAttribute\('data-glass-quads'/)
   assert.match(page, /detach: detachMapGlass/)
   assert.match(page, /detachMapGlass\(\)/)
-  assert.match(page, /if \(devGlass === 'old' \|\| devGlass === 'css'\) return false/)
-  assert.match(page, /if \(!hasWebGpu\(\)\) return false/)
-  assert.match(page, /glassRollout\.variant === 'webgpu' && Boolean\(glassRollout\.deviceId\)/)
+  assert.match(page, /shouldRequestWebGpuGlass\(\{/)
+  const intent = read('app/gpu/glass/intent.ts')
+  assert.match(intent, /if \(input\.devGlass === 'old' \|\| input\.devGlass === 'css'\) return false/)
+  assert.match(intent, /if \(!input\.hasGpu\) return false/)
+  assert.match(intent, /input\.rolloutVariant === 'webgpu' && Boolean\(input\.deviceId\)/)
   assert.match(read('app/gpu/glass/webgpu.ts'), /const previous = this\.softTexture/)
   assert.match(read('app/gpu/glass/webgpu.ts'), /let created: GPUTexture/)
   assert.match(read('app/gpu/glass/webgpu.ts'), /创建失败时保留旧纹理并停止采样/)
@@ -149,9 +151,8 @@ test('玻璃目标带稳定 id，交通/叮叮车按视图替换 sheet', () => {
   // css 档只在 dev 强制，用来给面板提供「改造前 CSS」基线。
   assert.match(page, /function isGlassCssForced\(\): boolean/)
   assert.match(page, /return import\.meta\.dev && glassDevOverride\.value === 'css'/)
-  assert.match(page, /if \(devGlass === 'new'\) return true/)
+  assert.match(page, /shouldRequestWebGpuGlass\(\{/)
   assert.match(page, /:glass-engine="glassEngine"/)
-  assert.doesNotMatch(page, /glass-engine-preference=|glass-web-gpu-supported=/)
   // 引擎档必须摘掉 DOM backdrop，否则玻璃 quad 与 CSS 双绘。
   assert.match(read('app/components/map/DisplaySettingsPanel.vue'), /glassRefracting\s*\?\s*'bg-transparent backdrop-blur-none'/)
   assert.match(read('app/components/map/DisplaySettingsPanel.vue'), /'bg-\[color-mix\(in_srgb,var\(--surface\)_62%,transparent\)\] backdrop-blur-\[12px\] backdrop-saturate-115'/)
