@@ -523,6 +523,8 @@ const {
   fps: mapGlassFps
 } = useMapGlassRefraction({
   strength: 36,
+  // 复用灰度已解析的 deviceId：storage 被禁时 legacy 事件二次解析会换 id，两条事件就 join 不上。
+  deviceId: glassRollout.deviceId,
   // 底图 canvas 由 provider 建在 mapElement 里（maplibre 的 getCanvas 就是它）；
   // 换 provider 时如果拿不到 canvas，source 返回 null，玻璃层只清屏不画。
   source: () => {
@@ -1332,6 +1334,7 @@ let mapDevLastHit: string | null = null
 let mapDevLastHitSource: 'dom' | 'canvas' | null = null
 interface MapDevPin { id: string, x: number, y: number, color?: string }
 const mapDevPins = shallowRef<MapDevPin[]>([])
+const mapDevClusters = shallowRef<MapDevCluster[]>([])
 const mapDevLine = shallowRef('')
 const mapDevOverlayCanvas = ref<HTMLCanvasElement | null>(null)
 const mapDevOverlayHost = ref<HTMLElement | null>(null)
@@ -1430,9 +1433,78 @@ function handleMapOverlayClick(event: MouseEvent): void {
   if (!element || mapDevFixture !== 'none' || mapDevOverlayEngine.value !== 'webgpu' || mapDevOverlay?.ready !== true) return
   const rect = element.getBoundingClientRect()
   const hit = mapDevGeometry?.hitTestPins(mapDevPins.value, event.clientX - rect.left, event.clientY - rect.top, 7) ?? null
-  if (!hit || hit.startsWith('bus-')) return
+  if (!hit) return
+  // 聚合图钉回落到既有簇卡：与 provider 命中走同一条选择路径，能展开也能「查看这 N 个」。
+  const cluster = mapDevClusters.value.find(item => item.id === hit)
+  if (cluster) {
+    handlePinFeatureSelected({ kind: 'cluster', id: cluster.id, point: cluster.point, count: cluster.count })
+    return
+  }
+  // bus- 命中也是 provider 的业务要素：直接开既有校车卡，不再吞掉点击。
+  if (hit.startsWith('bus-')) {
+    const busId = hit.slice('bus-'.length)
+    const bus = mapDevTransit.value.buses.find(item => item.busId === busId)
+    handlePinFeatureSelected({
+      kind: 'bus',
+      id: busId,
+      point: bus ? { lng: bus.lng, lat: bus.lat, crs: 'WGS84' } : undefined
+    })
+    return
+  }
   const poi = filteredPois.value.find(item => item.id === hit)
   if (poi) selectPoi(poi)
+}
+
+/** overlay 聚类格边长（CSS px）：与 provider 聚合半径观感对齐，接管后聚合要由覆盖层自己表达。 */
+const OVERLAY_CLUSTER_CELL = 44
+
+interface MapDevCluster {
+  id: string
+  count: number
+  point: GeoPoint
+}
+
+/**
+ * 屏幕点按格聚类：单点保留原 id，多点塌成一个簇图钉并记住成员数 / 中心坐标。
+ * provider 的聚合层在覆盖物接管后是关的，聚合只有覆盖层自己画出来，点它才能走既有簇卡。
+ */
+function clusterOverlayPins(
+  candidates: Array<{ id: string, x: number, y: number, point: GeoPoint }>
+): { pins: MapDevPin[], clusters: MapDevCluster[] } {
+  const cells = new Map<string, Array<{ id: string, x: number, y: number, point: GeoPoint }>>()
+  for (const candidate of candidates) {
+    const key = Math.round(candidate.x / OVERLAY_CLUSTER_CELL) + ':' + Math.round(candidate.y / OVERLAY_CLUSTER_CELL)
+    const bucket = cells.get(key)
+    if (bucket) bucket.push(candidate)
+    else cells.set(key, [candidate])
+  }
+  const pins: MapDevPin[] = []
+  const clusters: MapDevCluster[] = []
+  for (const bucket of cells.values()) {
+    if (bucket.length === 1) {
+      const single = bucket[0]!
+      pins.push({ id: single.id, x: round2(single.x), y: round2(single.y) })
+      continue
+    }
+    let sumX = 0
+    let sumY = 0
+    let sumLng = 0
+    let sumLat = 0
+    for (const item of bucket) {
+      sumX += item.x
+      sumY += item.y
+      sumLng += item.point.lng
+      sumLat += item.point.lat
+    }
+    const id = 'cluster-' + clusters.length
+    pins.push({ id, x: round2(sumX / bucket.length), y: round2(sumY / bucket.length) })
+    clusters.push({
+      id,
+      count: bucket.length,
+      point: { lng: sumLng / bucket.length, lat: sumLat / bucket.length, crs: bucket[0]!.point.crs }
+    })
+  }
+  return { pins, clusters }
 }
 
 /** 逐帧重算覆盖物：POI / 校车 / 折线 / 三点锚 / 图层 visibility 一次性写进 window.__mapProbe。 */
@@ -1444,21 +1516,31 @@ function refreshMapDevOverlay(): void {
   const project = (point: GeoPoint): { x: number, y: number } | null => provider.projectToScreen?.(point) ?? null
   const hideProviderLayers = shouldHideProviderLayers(mapDevOverlayEngine.value, mapDevOverlay?.ready === true)
   if (hideProviderLayers) {
-    const visibility = provider.getLayerVisibility?.() ?? {}
-    const leaking = Object.keys(visibility).some(id => visibility[id] && /(poi|bus|transit|cluster)/.test(id))
-    if (leaking || !mapDevLayersHidden) provider.setBusinessLayersVisible?.(false)
+    if (provider.setOverlayCoveredLayers) {
+      // 细粒度：只关覆盖层真正重绘的 POI / 校车 / 聚合；站点、终点、校外公交留给 provider，不会双画。
+      if (!mapDevLayersHidden) provider.setOverlayCoveredLayers(true)
+    } else {
+      const visibility = provider.getLayerVisibility?.() ?? {}
+      const leaking = Object.keys(visibility).some(id => visibility[id] && /(poi|bus|transit|cluster)/.test(id))
+      if (leaking || !mapDevLayersHidden) provider.setBusinessLayersVisible?.(false)
+    }
   } else if (mapDevLayersHidden) {
+    provider.setOverlayCoveredLayers?.(false)
     provider.setBusinessLayersVisible?.(true)
   }
   mapDevLayersHidden = hideProviderLayers
   const pins: MapDevPin[] = []
+  const clusters: MapDevCluster[] = []
   const lines: MapDevPin[][] = []
   if (mapDevFixture !== 'none') {
     for (let index = 0; index < mapDevFixturePins.value.length; index += 1) {
       const screen = project(mapDevFixturePins.value[index]!)
       const id = mapDevFixture === 'cluster' ? 'cluster-' + index : mapDevFixture === 'bus' ? 'bus-' + index : String(index)
       const color = mapDevFixture === 'bus' ? '#1a6cf5' : undefined
-      if (screen) pins.push({ id, x: round2(screen.x), y: round2(screen.y), color })
+      if (screen) {
+        pins.push({ id, x: round2(screen.x), y: round2(screen.y), color })
+        if (mapDevFixture === 'cluster') clusters.push({ id, count: mapDevFixturePins.value.length, point: mapDevFixturePins.value[index]! })
+      }
     }
     const fixtureLine: MapDevPin[] = []
     for (let index = 0; index < mapDevFixtureLine.value.length; index += 1) {
@@ -1467,11 +1549,15 @@ function refreshMapDevOverlay(): void {
     }
     if (fixtureLine.length > 1) lines.push(fixtureLine)
   } else {
+    const poiCandidates: Array<{ id: string, x: number, y: number, point: GeoPoint }> = []
     for (const poi of filteredPois.value) {
       if (!poi.point) continue
       const screen = project(poi.point)
-      if (screen) pins.push({ id: poi.id, x: round2(screen.x), y: round2(screen.y) })
+      if (screen) poiCandidates.push({ id: poi.id, x: screen.x, y: screen.y, point: poi.point })
     }
+    const clustered = clusterOverlayPins(poiCandidates)
+    pins.push(...clustered.pins)
+    clusters.push(...clustered.clusters)
     for (const bus of mapDevTransit.value.buses) {
       const screen = project({ lng: bus.lng, lat: bus.lat, crs: 'WGS84' })
       if (screen) pins.push({ id: 'bus-' + bus.busId, x: round2(screen.x), y: round2(screen.y), color: '#1a6cf5' })
@@ -1486,14 +1572,16 @@ function refreshMapDevOverlay(): void {
       if (routeLine.length > 1) lines.push(routeLine)
     }
   }
-  const colored = pins.reduce((sum, pin) => sum + (pin.color ? 1 : 0), 0)
-  const vertexCount = lines.reduce((sum, line) => sum + line.length, 0)
-  const signature = pins.length + ':' + lines.length + ':' + pins[0]?.x + ',' + pins[0]?.y + ':' + (pins[pins.length - 1]?.x ?? 0) + ',' + (pins[pins.length - 1]?.y ?? 0) + ':' + colored + ':' + vertexCount
+  // 失效键要覆盖每个 pin 的身份与坐标：只比数量与首末点，中间聚合换成员时签名不变，
+  // mapDevPins 会停在旧簇上，点击命中已不存在的 cluster id。场景真没变时字符串相等，快路径仍在。
+  const lineSignature = lines.map(line => line.map(point => point.x + ',' + point.y).join(' ')).join(' ')
+  const signature = pins.map(pin => pin.id + ',' + pin.x + ',' + pin.y + ',' + (pin.color ?? '')).join(';') + '|' + lineSignature
   if (signature !== mapDevSignature) {
     mapDevSignature = signature
     mapDevPins.value = pins
-    mapDevLine.value = lines.map(line => line.map(point => point.x + ',' + point.y).join(' ')).join(' ')
+    mapDevLine.value = lineSignature
   }
+  mapDevClusters.value = clusters
   if (hideProviderLayers) mapDevOverlay?.setScene(pins, lines)
   if (!query?.active) return
   const desiredVisible = provider.getLayerVisibility?.() ?? {}
@@ -1573,6 +1661,8 @@ function clearMapOverlayRetry(): void {
 }
 
 function showProviderLayers(): void {
+  // 覆盖层接管时摘下的是细粒度图层，setBusinessLayersVisible(true) 对已打开的开关是空操作，救不回来。
+  mapProvider.value?.setOverlayCoveredLayers?.(false)
   if (!mapDevLayersHidden) return
   mapDevLayersHidden = false
   mapProvider.value?.setBusinessLayersVisible?.(true)
@@ -1887,6 +1977,8 @@ watch(mapProvider, (provider) => {
     closePinPopover()
     return
   }
+  // 换过 provider 就是一张新地图：让它重新隐藏一次覆盖层接管的要素。
+  mapDevLayersHidden = false
   // 深链进来时 pinSelection 在 setup 阶段就定了，那时候 provider 还没准备好，
   // refreshPinAnchor 只能拿到空锚点。provider 到位后补投影，并给地图首帧留几次重试。
   if (pinSelection.value && !pinAnchor.value) {

@@ -119,6 +119,12 @@ export interface MapProvider {
   getLayerVisibility?(): Record<string, boolean>
   /** 业务图层总开关：overlay=webgpu 时关掉 provider 自画的 POI / 校车 / 公交，避免双画；provider 可不实现。 */
   setBusinessLayersVisible?(visible: boolean): void
+  /**
+   * overlay 接管时的细粒度业务图层开关：只隐藏覆盖层真正重绘得出来的要素（POI、校车、聚合），
+   * 站点 / 终点 / 校外公交继续由 provider 画——覆盖层没有这些要素，既不丢交互也不会双画。
+   * provider 可不实现；未实现时调用方回退 setBusinessLayersVisible 的整组开关。
+   */
+  setOverlayCoveredLayers?(covered: boolean): void
   /** 相机直设，供 ?lat/?lng/?zoom/?bearing 调试参数落位；provider 可不实现。 */
   setCamera?(camera: MapCameraTarget): void
   clearRoute(): void

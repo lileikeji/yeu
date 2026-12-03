@@ -103,6 +103,21 @@ const OBSERVED_LAYER_IDS = [
   TRANSIT_VEHICLES_LAYER_ID
 ]
 
+/**
+ * overlay 已重绘、接管期间需要隐藏的图层：POI 图钉与标签、校车车标与线路、聚合。
+ * 聚合由覆盖层自己按屏幕格聚类表达，provider 的聚合层留着会与覆盖层图钉重叠成双画。
+ */
+export const OVERLAY_COVERED_LAYER_IDS = [
+  CLUSTER_LAYER_ID,
+  CLUSTER_COUNT_LAYER_ID,
+  POI_LAYER_ID,
+  POI_LABEL_LAYER_ID,
+  SELECTED_POI_LABEL_LAYER_ID,
+  BUS_ROUTE_LINES_LAYER_ID,
+  BUSES_LAYER_ID,
+  BUSES_ICON_LAYER_ID
+]
+
 const INTERACTIVE_LAYER_IDS = [
   BUS_STOP_DOTS_LAYER_ID,
   BUS_TERMINALS_LAYER_ID,
@@ -475,6 +490,19 @@ export class MapLibrePreviewProvider implements MapProvider {
       visibility[id] = map.getLayoutProperty(id, 'visibility') !== 'none'
     }
     return visibility
+  }
+
+  /**
+   * overlay 接管时只隐藏它重绘得出来的要素：POI、校车与聚合。
+   * 校车站点、终点、校外公交与校园边界留给 provider——覆盖层没有这些要素，不会双画。
+   */
+  setOverlayCoveredLayers(covered: boolean): void {
+    const map = this.map
+    if (!map) return
+    for (const id of OVERLAY_COVERED_LAYER_IDS) {
+      if (!map.getLayer(id)) continue
+      map.setLayoutProperty(id, 'visibility', covered ? 'none' : 'visible')
+    }
   }
 
   /** 业务图层总开关：overlay=webgpu 时把 provider 自画的 POI / 校车 / 公交图层设为 none，避免双画。 */
