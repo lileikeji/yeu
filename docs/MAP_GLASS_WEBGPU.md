@@ -1,6 +1,6 @@
 # 地图 WebGPU 玻璃：dev 开关与真机签字清单
 
-> 状态：dev 备料（`?glass=new`），默认仍走旧 WebGL2 折射。生产切换由后续轮次决定。
+> 状态：开玻璃后引擎自动择优（WebGPU 优先，失败回落 WebGL2；无 WebGPU 入口走 WebGL2，CSS 仅 dev 强制或关玻璃时出现）。`?glass=old|new|css` 仅 dev 探针。
 > 适用范围：手机地图页玻璃层（dock / 半屏 sheet / 交通面板 / 叮叮车面板 / 图钉 popover / 显示设置）。
 
 ## 1. dev 开关
@@ -9,6 +9,7 @@
 | --- | --- | --- |
 | `?glass=old` | 强制旧 WebGL2 折射基线 | 仅 `import.meta.dev` |
 | `?glass=new` | 尝试 WebGPU 折射；拿不到 device 自动回落旧路径 | 仅 `import.meta.dev` |
+| `?glass=css` | 强制 CSS 兜底（不挂引擎），供面板基线与探针 | 仅 `import.meta.dev` |
 | `?fps=1` | 左上角显示页面 rAF 帧率与当前引擎档位（`webgpu` / `webgl2` / `css`） | 仅 `import.meta.dev` |
 | `?glassPanel=display\|transit\|bus` | 打开对应面板，供面板级 parity 探针定点比较 | 仅 dev 探针 |
 | `?fixture=pins200` | 探针用的 200 图钉压力场景 | 仅 dev 探针 |
@@ -115,10 +116,10 @@ FPS_BASE=http://127.0.0.1:3013 node scripts/probe-fps.mjs
 
 ## 5. 失败与回退
 
-- 无 WebGPU（`navigator.gpu` 缺失、适配器/设备创建失败、`device.lost` 且重试耗尽）：走旧 WebGL2 路径，面板回到 `backdrop-filter` 的 CSS 兜底；`glassEngine` 保持 `webgl2`/`css`，不出现空白玻璃。
+- 无 WebGPU 入口（`navigator.gpu` 缺失）：自动择优判 `webgl2`，走旧 WebGL2 路径。适配器/设备创建失败、`device.lost` 且重试耗尽：挂载阶段回落旧 WebGL2。面板使用 `backdrop-filter` 的 CSS 兜底；只有 dev `?glass=css` 或关闭玻璃时 `glassEngine` 才是 `css`，不出现空白玻璃。
 - 浮层 engine 长期为 `css`：查 WebGPU 支持与 `device.lost`，本轮不签。
 - 任一目标 G1 超阈值：先查 bbox/半纹素/预乘，再调 `strength`/`blur`，不靠调参掩盖。
-- 任一场景 G2 不达标：保留 `?glass=old` 默认，不切生产；把 JSON 与机型写进回执「阻塞」。
+- 任一场景 G2 不达标：用 `?glass=old` 复现/对照，不切生产；必要时把灰度 holdout 调 100 全量回滚旧实现，把 JSON 与机型写进回执「阻塞」。
 
 ## 6. 本轮未迁移的目标
 
@@ -133,7 +134,7 @@ FPS_BASE=http://127.0.0.1:3013 node scripts/probe-fps.mjs
 - **裁决顺序**（`resolveGlassRollout`）：kill switch（`forced: 'webgl2'`）→ 能力探测（无 `navigator.gpu` 恒 `webgl2`）→ 强制 `webgpu`（仍受能力约束）→ 分桶；空 deviceId 按未知设备留在旧实现。
 - **埋点**：复用 `/api/public/track`（`shared/schemas/server.ts` 的 `visitorTrackSchema`），不新建上报栈。
 - **档位来源**：`runtimeConfig.public.glassHoldoutRatio`（默认 5，`NUXT_PUBLIC_GLASS_HOLDOUT_RATIO` 可覆盖）；dev 下 `?glassHoldout=N` 覆盖它，生产忽略该 query。`useGlassRollout()`（`app/composables/useGlassRollout.ts`）把档位、设备 id 与裁决收在一处，SSR 无 window / 无 deviceId 一律 `webgl2`。
-- **地图页接线**：`isWebGpuGlassRequested()` 只在 `variant === 'webgpu' && deviceId` 时为真；dev 的 `?glass=new|old|css` 覆盖优先（`new` 强制 WebGPU，`old` 强制旧管线，`css` 不挂任何引擎）。`variant === 'webgl2'` 时不创建 WebGPU 画布，旧路径行为不变。
+- **地图页接线**：产品路径不再读用户偏好，`resolveGlassIntent()` 在 dev 参数之后按灰度裁决：`glassRollout.variant === 'webgl2'` 时判 `webgl2`（`supportsWebGpu ? 'holdout' : 'unsupported'`），否则 `webgpu`；`isWebGpuGlassRequested()` 只在 `variant === 'webgpu' && deviceId` 时为真。dev 的 `?glass=new|old|css` 覆盖优先（`new` 强制 WebGPU，`old` 强制旧管线，`css` 不挂任何引擎）。挂载 WebGPU 前先 `detachMapGlass()` 移除旧画布，保证同一时刻最多一块玻璃 canvas；`variant === 'webgl2'` 时不创建 WebGPU 画布，旧路径行为不变。
 
 | action | 触发时机 | meta |
 | --- | --- | --- |

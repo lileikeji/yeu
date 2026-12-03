@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import type { MapBaseStyle, MapDisplayOptions, MapLabelSize } from '~~/map/core/provider'
-import type { GlassEnginePreference } from '~/gpu/glass/engine-preference'
 
 type DisplayToggleKey = Exclude<keyof MapDisplayOptions, 'labelSize'>
 
@@ -11,34 +10,10 @@ const props = defineProps<{
   glassRefraction: boolean
   /** 当前玻璃档位：引擎绘制时面板自身不能再叠 backdrop-filter，否则双绘。 */
   glassEngine?: 'css' | 'webgl2' | 'webgpu'
-  /** 用户显式选的引擎；null = 跟随灰度。 */
-  glassEnginePreference?: GlassEnginePreference | null
-  /** 本机是否支持 WebGPU；不支持时该项禁用。 */
-  glassWebGpuSupported?: boolean
 }>()
 
 /** webgl2/webgpu 都由引擎在面板背后绘制玻璃，DOM 层只留 62% 白纱。 */
 const glassRefracting = computed(() => Boolean(props.glassEngine) && props.glassEngine !== 'css')
-
-const glassEngineOptions: Array<{ value: GlassEnginePreference, label: string }> = [
-  { value: 'webgpu', label: 'WebGPU' },
-  { value: 'webgl2', label: 'WebGL2' },
-  { value: 'css', label: '普通' }
-]
-
-const glassEngineLabels: Record<GlassEnginePreference, string> = {
-  webgpu: 'WebGPU',
-  webgl2: 'WebGL2',
-  css: '普通（CSS）'
-}
-
-/** 折射关掉时实际就是 CSS 档；用户没选过则显示当前灰度结果。 */
-const selectedGlassEngine = computed<GlassEnginePreference>(() => {
-  if (!props.glassRefraction) return 'css'
-  return props.glassEnginePreference ?? props.glassEngine ?? 'css'
-})
-
-const currentGlassEngineLabel = computed(() => glassEngineLabels[props.glassEngine ?? 'css'])
 
 const emit = defineEmits<{
   close: []
@@ -46,7 +21,6 @@ const emit = defineEmits<{
   toggleOption: [option: DisplayToggleKey]
   setLabelSize: [size: MapLabelSize]
   setGlassRefraction: [enabled: boolean]
-  setGlassEngine: [engine: GlassEnginePreference]
 }>()
 
 const labelSizeOptions: Array<{ value: MapLabelSize, label: string }> = [
@@ -190,50 +164,5 @@ const displayToggleItems: Array<{ key: DisplayToggleKey, label: string, icon: st
         <span class="mx-0.5 block size-5 rounded-full bg-[var(--surface)] shadow-sm" />
       </button>
     </div>
-
-    <fieldset
-      class="mt-4"
-      aria-describedby="map-glass-engine-status"
-    >
-      <legend class="text-xs font-semibold text-zinc-500 dark:text-zinc-400">
-        玻璃引擎
-      </legend>
-      <div class="mt-2 grid grid-cols-3 overflow-hidden rounded-md border border-zinc-200 dark:border-zinc-800">
-        <label
-          v-for="engine in glassEngineOptions"
-          :key="engine.value"
-          :for="`map-glass-engine-${engine.value}`"
-          class="flex min-h-12 cursor-pointer items-center justify-center px-2 text-xs font-medium transition focus-within:outline-2 focus-within:outline-offset-[-2px] focus-within:outline-green-700"
-          :class="[
-            selectedGlassEngine === engine.value
-              ? 'bg-green-600 text-white'
-              : 'bg-[var(--surface)] text-zinc-700 hover:bg-zinc-50 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800/60',
-            engine.value === 'webgpu' && props.glassWebGpuSupported === false
-              ? 'cursor-not-allowed opacity-50 hover:bg-[var(--surface)] dark:hover:bg-zinc-900'
-              : ''
-          ]"
-        >
-          <input
-            :id="`map-glass-engine-${engine.value}`"
-            class="sr-only"
-            type="radio"
-            name="map-glass-engine"
-            :value="engine.value"
-            :checked="selectedGlassEngine === engine.value"
-            :disabled="engine.value === 'webgpu' && props.glassWebGpuSupported === false"
-            @change="emit('setGlassEngine', engine.value)"
-          >
-          {{ engine.label }}
-        </label>
-      </div>
-      <p
-        id="map-glass-engine-status"
-        class="mt-1.5 text-[11px] leading-4 text-zinc-500 dark:text-zinc-400"
-      >
-        当前：{{ currentGlassEngineLabel }}<template v-if="props.glassWebGpuSupported === false">
-          · 本机不支持 WebGPU
-        </template>
-      </p>
-    </fieldset>
   </section>
 </template>

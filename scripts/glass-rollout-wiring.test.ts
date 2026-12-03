@@ -20,13 +20,12 @@ test('裁决为 webgpu 且拿得到 deviceId 才请求 WebGPU', () => {
   assert.match(page, /glassRollout\.variant === 'webgpu' && Boolean\(glassRollout\.deviceId\)/)
 })
 
-test('dev 的 ?glass=new 覆盖裁决，?glass=old 强制旧管线', () => {
+test('dev 的 ?glass=new 覆盖灰度裁决，?glass=old|css 强制旧管线', () => {
   const fnStart = page.indexOf('function isWebGpuGlassRequested')
   const fnEnd = page.indexOf('function shouldMountWebGpuGlass')
   const body = page.slice(fnStart, fnEnd)
-  assert.match(body, /const forcedNew = import\.meta\.dev && glassDevOverride\.value === 'new'/)
-  const forcedNewAt = body.indexOf('if (forcedNew) return true')
-  const forcedOldAt = body.indexOf('glassDevOverride.value === \'old\'')
+  const forcedNewAt = body.indexOf('if (devGlass === \'new\') return true')
+  const forcedOldAt = body.indexOf('devGlass === \'old\' || devGlass === \'css\'')
   const variantAt = body.indexOf('glassRollout.variant === \'webgpu\'')
   assert.notEqual(forcedNewAt, -1)
   assert.notEqual(forcedOldAt, -1)

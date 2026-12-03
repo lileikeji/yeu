@@ -604,6 +604,7 @@ export function useMapGlassRefraction(options: MapGlassOptions): {
   attach: (container: HTMLElement) => void
   start: () => void
   stop: () => void
+  detach: () => void
   /** 过渡动画期间只冻结底图纹理上传（四边形照常重画）：面板在动，底图没动。 */
   setUploadFrozen: (value: boolean) => void
   readonly ready: Ref<boolean>
@@ -889,5 +890,5 @@ export function useMapGlassRefraction(options: MapGlassOptions): {
     onScopeDispose(detach)
   }
 
-  return { attach, start, stop, setUploadFrozen, ready, fps }
+  return { attach, start, stop, detach, setUploadFrozen, ready, fps }
 }

@@ -19,13 +19,6 @@ import type { WebGpuGlassSurface } from '~/gpu/glass/webgpu'
 import { hasWebGpu } from '~/gpu/device'
 import { useGlassRollout } from '~/composables/useGlassRollout'
 import { setGlassIntendedVariant } from '~/gpu/glass/legacy-instantiated'
-import {
-  clearGlassEnginePreference,
-  readGlassEnginePreference,
-  resolveGlassEngineIntent,
-  writeGlassEnginePreference,
-  type GlassEnginePreference
-} from '~/gpu/glass/engine-preference'
 import type { GlassLegacyReason } from '~/gpu/glass/rollout-telemetry'
 import { nextOverlayRetry, resolveOverlayAvailability, shouldHideProviderLayers } from '~/gpu/overlay/availability'
 import { campusMapReferencePlaces } from '~~/data/seeds/preview-places'
@@ -83,26 +76,20 @@ const glassPanelParam = import.meta.dev && import.meta.client
   : null
 // T-047 W5 灰度：deviceId 稳定分桶决定新/旧玻璃引擎，dev 的 ?glass= 覆盖优先。
 const glassRollout = useGlassRollout()
-/** 显示设置里用户显式选的引擎；null = 跟随灰度。localStorage 只在 onMounted 读，避开 SSR。 */
-const glassEnginePreference = ref<GlassEnginePreference | null>(null)
 /** 只记录 URL 显式出现的 ?glass=...：dev 探针默认值不能压过用户偏好。 */
 const glassDevOverride = ref<'new' | 'old' | 'css' | null>(null)
 
-/** 灰度「意图」：old_glass_instantiated 靠它区分 holdout / unsupported / 真回落。 */
+/** 引擎自动择优：dev 的 ?glass 优先；否则按 T-047 灰度裁决，能走 WebGPU 就请求，adapter 失败在挂载阶段回落 WebGL2。 */
 function resolveGlassIntent(): { variant: 'webgpu' | 'webgl2', reason?: GlassLegacyReason } {
   const devGlass = import.meta.dev ? route.query.glass : undefined
   if (devGlass === 'old') return { variant: 'webgl2', reason: 'forced' }
   if (devGlass === 'new') return { variant: 'webgpu' }
   if (devGlass === 'css') return { variant: 'webgl2', reason: 'forced' }
-  if (glassEnginePreference.value === 'webgl2') return { variant: 'webgl2', reason: 'forced' }
-  if (glassEnginePreference.value === 'css') return { variant: 'webgl2', reason: 'forced' }
-  if (glassEnginePreference.value === 'webgpu') return { variant: 'webgpu' }
   if (glassRollout.variant === 'webgl2') {
     return { variant: 'webgl2', reason: glassRollout.supportsWebGpu ? 'holdout' : 'unsupported' }
   }
   return { variant: 'webgpu' }
 }
-
 function handleGlassWindowError(event: ErrorEvent): void {
   const message = event.message || ''
   if (!/webgpu|glass/i.test(message)) return
@@ -531,6 +518,7 @@ const {
   attach: attachMapGlass,
   start: startMapGlass,
   stop: stopMapGlass,
+  detach: detachMapGlass,
   setUploadFrozen: setMapGlassUploadFrozen,
   ready: mapGlassReady,
   fps: mapGlassFps
@@ -546,19 +534,9 @@ const {
 })
 
 /** 真折射跑起来了才去掉 DOM 上的 blur；否则一律走兜底。 */
-/** dev 的 ?glass 覆盖 > 用户偏好 > 灰度裁决；能力探测留给挂载阶段，失败照旧回落。 */
-function currentGlassEngineIntent(): ReturnType<typeof resolveGlassEngineIntent> {
-  return resolveGlassEngineIntent({
-    devOverride: import.meta.dev ? glassDevOverride.value : null,
-    stored: glassEnginePreference.value,
-    rollout: glassRollout.variant === 'webgpu' && glassRollout.deviceId ? 'webgpu' : 'webgl2'
-  })
-}
-/** dev ?glass=css 与用户选「普通」都走改造前的 CSS 玻璃，不挂任何折射引擎。 */
+/** dev ?glass=css 强制改造前的 CSS 玻璃，用来给探针提供基线。 */
 function isGlassCssForced(): boolean {
-  // dev 探针基线直接短路，省掉偏好与灰度读取；其余情况统一走 currentGlassEngineIntent。
-  if (import.meta.dev && glassDevOverride.value === 'css') return true
-  return currentGlassEngineIntent().engine === 'css'
+  return import.meta.dev && glassDevOverride.value === 'css'
 }
 const mapGlassActive = computed(() => !isGlassCssForced() && glassEnabled.value && glassStrengthScale.value > 0 && (webGpuGlassReady.value || mapGlassReady.value))
 /** 探针据此断言 old/new 确实走了不同引擎，而不是两路都回落。 */
@@ -626,39 +604,17 @@ function persistGlassPreference(): void {
 }
 
 function setGlassRefraction(enabled: boolean): void {
-  // 重新打开折射时若还留着「普通」偏好，会看起来开了却仍不画；清掉让它回到灰度默认档。
-  if (enabled && glassEnginePreference.value === 'css') {
-    glassEnginePreference.value = null
-    clearGlassEnginePreference()
-  }
   glassEnabled.value = enabled
-}
-
-/** 用户在显示设置里切换引擎：写偏好并立即重挂，不需要刷新。 */
-function setGlassEngine(engine: GlassEnginePreference): void {
-  glassEnginePreference.value = engine
-  writeGlassEnginePreference(engine)
-  // 「普通」等于关掉折射引擎；切回引擎档时顺手打开，免得用户还要再拨一次开关。
-  const nextEnabled = engine !== 'css'
-  if (glassEnabled.value !== nextEnabled) {
-    glassEnabled.value = nextEnabled
-    return
-  }
-  void syncMapGlass()
 }
 
 function isWebGpuGlassRequested(): boolean {
   const devGlass = import.meta.dev ? glassDevOverride.value : null
-  if (devGlass === 'css') return false
-  const forcedNew = import.meta.dev && glassDevOverride.value === 'new'
-  if (forcedNew) return true
-  // ?glass=old 明确走旧管线；无参数时交给用户偏好与灰度裁决。
-  if (import.meta.dev && glassDevOverride.value === 'old') return false
-  if (glassEnginePreference.value === 'webgpu') return true
-  if (glassEnginePreference.value === 'webgl2') return false
+  if (devGlass === 'new') return true
+  if (devGlass === 'old' || devGlass === 'css') return false
+  // 产品路径自动择优：有 WebGPU 入口就先试；adapter/device 失败在 mountWebGpuGlass 里回落 WebGL2。
+  if (!hasWebGpu()) return false
   return glassRollout.variant === 'webgpu' && Boolean(glassRollout.deviceId)
 }
-
 /** 挂载与 device.lost 重连共用同一套前置条件，避免等待期关玻璃或转桌面宽后还挂画布。 */
 function shouldMountWebGpuGlass(layer: HTMLElement): boolean {
   return isWebGpuGlassRequested()
@@ -667,15 +623,8 @@ function shouldMountWebGpuGlass(layer: HTMLElement): boolean {
     && glassLayerElement.value === layer
 }
 
-/** 旧 WebGL2 画布留在 DOM 里复用；切到新引擎或关玻璃时只隐藏，避免透明画布叠在新画布上。 */
-function setLegacyGlassCanvasVisible(layer: HTMLElement, visible: boolean): void {
-  const canvas = layer.querySelector<HTMLCanvasElement>('canvas[data-glass-canvas="webgl2"]')
-  if (canvas) canvas.style.display = visible ? 'block' : 'none'
-}
-
 function attachLegacyGlass(layer: HTMLElement): void {
   try {
-    setLegacyGlassCanvasVisible(layer, true)
     attachMapGlass(layer)
     startMapGlass()
   } catch {
@@ -742,6 +691,8 @@ async function mountWebGpuGlass(layer: HTMLElement): Promise<void> {
     if (!shouldMountWebGpuGlass(layer)) return
     const level = await resolveGlassLevel('webgpu')
     if (level !== 'webgpu') {
+      // await 期间可能已关玻璃或跨到桌面宽：此时不再拉起旧路径。
+      if (!shouldMountWebGpuGlass(layer)) return
       // 拿不到 adapter/device：这是真实的初始化失败，必须进回落率分子。
       glassRollout.reportFallback('level-unavailable')
       attachLegacyGlass(layer)
@@ -749,8 +700,7 @@ async function mountWebGpuGlass(layer: HTMLElement): Promise<void> {
     }
     if (!shouldMountWebGpuGlass(layer)) return
     // 确认走 WebGPU 后才停旧路径：提前停会在中途 return 时留下两条路都不画。
-    stopMapGlass()
-    setLegacyGlassCanvasVisible(layer, false)
+    detachMapGlass()
     const canvas = document.createElement('canvas')
     canvas.setAttribute('aria-hidden', 'true')
     canvas.style.position = 'absolute'
@@ -779,6 +729,7 @@ async function mountWebGpuGlass(layer: HTMLElement): Promise<void> {
         }, delay)
         return
       }
+      if (!shouldMountWebGpuGlass(layer)) return
       glassRollout.reportFallback('device-lost')
       setGlassIntendedVariant('webgpu', 'device-lost')
       attachLegacyGlass(layer)
@@ -798,7 +749,7 @@ async function mountWebGpuGlass(layer: HTMLElement): Promise<void> {
     if (!ready) {
       // 管线失败：撤掉空画布；旧 canvas 若还在就恢复显示并续画，否则重新 attach。
       destroyWebGpuGlass()
-      if (isWebGpuGlassRequested() && glassLayerElement.value === layer) {
+      if (shouldMountWebGpuGlass(layer)) {
         glassRollout.reportFallback('create-failed')
         attachLegacyGlass(layer)
       }
@@ -810,7 +761,7 @@ async function mountWebGpuGlass(layer: HTMLElement): Promise<void> {
     }
   } catch {
     destroyWebGpuGlass()
-    if (isWebGpuGlassRequested() && glassLayerElement.value === layer) {
+    if (shouldMountWebGpuGlass(layer)) {
       glassRollout.reportFallback('mount-error')
       attachLegacyGlass(layer)
     }
@@ -827,19 +778,15 @@ onBeforeUnmount(() => {
 
 async function syncMapGlass(): Promise<void> {
   if (!import.meta.client) return
-  if (isGlassCssForced() || !glassEnabled.value || window.innerWidth >= 768) {
-    const legacyLayer = glassLayerElement.value
-    if (legacyLayer) setLegacyGlassCanvasVisible(legacyLayer, false)
-  }
   if (isGlassCssForced()) {
-    stopMapGlass()
+    detachMapGlass()
     destroyWebGpuGlass()
     resetWebGpuGlassRetry()
     sheetCollapsePhase.value = 'off'
     return
   }
   if (!glassEnabled.value || window.innerWidth >= 768) {
-    stopMapGlass()
+    detachMapGlass()
     destroyWebGpuGlass()
     resetWebGpuGlassRetry()
     sheetCollapsePhase.value = 'off'
@@ -858,7 +805,6 @@ async function syncMapGlass(): Promise<void> {
   destroyWebGpuGlass()
   resetWebGpuGlassRetry()
   try {
-    setLegacyGlassCanvasVisible(layer, true)
     attachMapGlass(layer)
     startMapGlass()
   } catch {
@@ -2528,8 +2474,7 @@ onMounted(() => {
   window.addEventListener('popstate', handleSheetPopState)
   window.addEventListener('keydown', handleSheetKeydown)
   // 玻璃开关按上次的选择恢复；移动端才 attach（桌面浮层是 md:hidden，不需要这一层）
-  glassEnginePreference.value = readGlassEnginePreference()
-  glassEnabled.value = readGlassPreference() && glassEnginePreference.value !== 'css'
+  glassEnabled.value = readGlassPreference()
   void syncMapGlass()
   // 面板高度实时回流给浮动件基线（拖动、三态过渡、窗口旋转都走这一条）
   if (typeof ResizeObserver !== 'undefined' && mobileSheetElement.value) {
@@ -3660,7 +3605,11 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
             收起
           </button>
         </div>
-        <div class="flex shrink-0 gap-1.5 overflow-x-auto px-3 pb-2 scrollbar-none" role="group" aria-label="活动时间筛选">
+        <div
+          class="flex shrink-0 gap-1.5 overflow-x-auto px-3 pb-2 scrollbar-none"
+          role="group"
+          aria-label="活动时间筛选"
+        >
           <button
             v-for="chip in activityFilterOptions"
             :key="chip.id"
@@ -3676,11 +3625,20 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
             <span class="tabular-nums text-[11px] opacity-70">{{ chip.count }}</span>
           </button>
         </div>
-        <div class="min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-3 pb-2 scrollbar-none" aria-label="近期活动列表">
-          <div v-if="!filteredActivityHotspots.length" class="grid min-h-24 place-items-center text-[12px] text-zinc-400 dark:text-zinc-500">
+        <div
+          class="min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-3 pb-2 scrollbar-none"
+          aria-label="近期活动列表"
+        >
+          <div
+            v-if="!filteredActivityHotspots.length"
+            class="grid min-h-24 place-items-center text-[12px] text-zinc-400 dark:text-zinc-500"
+          >
             这个时间段没有活动
           </div>
-          <template v-for="group in activityGroups" :key="group.label">
+          <template
+            v-for="group in activityGroups"
+            :key="group.label"
+          >
             <h3 class="flex items-baseline justify-between px-1 pb-0.5 pt-1.5 text-[12px] font-medium text-zinc-500 dark:text-zinc-400">
               <span>{{ group.label }}</span>
               <span class="tabular-nums">{{ group.items.length }} 场</span>
@@ -3702,12 +3660,21 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
               <span class="min-w-0 flex-1">
                 <span class="block truncate text-[13px] font-medium text-zinc-900 dark:text-zinc-100">{{ hotspot.title }}</span>
                 <span class="mt-0.5 flex items-center gap-1 text-[11px] text-zinc-500 dark:text-zinc-400">
-                  <span class="h-[4.5px] w-[4.5px] shrink-0 rounded-full bg-rose-500" aria-hidden="true" />
+                  <span
+                    class="h-[4.5px] w-[4.5px] shrink-0 rounded-full bg-rose-500"
+                    aria-hidden="true"
+                  />
                   <span class="min-w-0 truncate">{{ hotspotPlaceName(hotspot.placeId) }}</span>
-                  <span v-if="(hotspotTotalByPlaceId.get(hotspot.placeId) ?? 0) > 1" class="shrink-0 tabular-nums">· {{ hotspotTotalByPlaceId.get(hotspot.placeId) }} 场活动</span>
+                  <span
+                    v-if="(hotspotTotalByPlaceId.get(hotspot.placeId) ?? 0) > 1"
+                    class="shrink-0 tabular-nums"
+                  >· {{ hotspotTotalByPlaceId.get(hotspot.placeId) }} 场活动</span>
                 </span>
               </span>
-              <UIcon name="i-lucide-chevron-right" class="size-4 shrink-0 text-zinc-400" />
+              <UIcon
+                name="i-lucide-chevron-right"
+                class="size-4 shrink-0 text-zinc-400"
+              />
             </button>
           </template>
           <p
@@ -4196,14 +4163,11 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
           :display-options="mapDisplayOptions"
           :glass-refraction="glassEnabled"
           :glass-engine="glassEngine"
-          :glass-engine-preference="glassEnginePreference"
-          :glass-web-gpu-supported="glassRollout.supportsWebGpu"
           @close="displaySettingsOpen = false"
           @set-base-style="setMapBaseStyle"
           @toggle-option="toggleDisplayOption"
           @set-label-size="setLabelSize"
           @set-glass-refraction="setGlassRefraction"
-          @set-glass-engine="setGlassEngine"
         />
       </Transition>
 
