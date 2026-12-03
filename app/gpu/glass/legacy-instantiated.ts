@@ -14,7 +14,11 @@ import {
 } from './rollout-telemetry'
 
 export interface LegacyInstantiatedNotifier {
-  (): void
+  /**
+   * 传了就用调用方的 deviceId：它与 exposure 事件同源，灰度才能把两条事件 join 到同一台设备。
+   * 不传时回退到独立解析（storage 可用时两者一致）。
+   */
+  (deviceId?: string): void
 }
 
 interface GlassIntent {
@@ -41,11 +45,11 @@ export function createLegacyInstantiatedNotifier(
   resolveDeviceId: () => string = resolveGlassDeviceId
 ): LegacyInstantiatedNotifier {
   let reported = false
-  return () => {
+  return (deviceId?: string) => {
     if (reported) return
     reported = true
     reportGlassOldInstantiated(telemetry, {
-      deviceId: resolveDeviceId(),
+      deviceId: deviceId || resolveDeviceId(),
       intendedVariant: intent.variant,
       reason: resolveIntentReason(intent)
     })

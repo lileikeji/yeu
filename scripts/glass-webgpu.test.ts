@@ -128,6 +128,20 @@ test('地图页玻璃段只认 dev 的显式 ?glass，缺省自动择优', () =>
   assert.ok(page.includes('MAP_DEV_CAMERA_LOCK_MS = 30000'))
 })
 
+test('webgpu.ts 管线与纹理失败只记诊断计数，旧纹理继续可用', () => {
+  const source = read('app/gpu/glass/webgpu.ts')
+  // 问题1：createRenderPipeline 可能返回无效句柄，改异步创建并由 validation scope 判定成败。
+  assert.match(source, /await device\.createRenderPipelineAsync\(/)
+  assert.doesNotMatch(source, /device\.createRenderPipeline\(/)
+  assert.match(source, /device\.pushErrorScope\('validation'\)/)
+  assert.match(source, /const validationError = await device\.popErrorScope\(\)/)
+  // 问题2：新纹理先挂 pending，validation 通过才安装，旧纹理销毁在安装之后。
+  assert.match(source, /this\.sourceTexture = pending\.texture[\s\S]{0,400}pending\.previous\?\.destroy\(\)/)
+  assert.match(source, /this\.failures\.sourceTexture \+= 1/)
+  assert.match(source, /this\.failures\.softTexture \+= 1/)
+  assert.match(source, /readFailureCounts\(\): Readonly<\{ pipeline: number, sourceTexture: number, softTexture: number \}>/)
+})
+
 test('玻璃目标带稳定 id，交通/叮叮车按视图替换 sheet', () => {
   const page = read('app/pages/map/index.vue')
   const surface = read('app/composables/useMapGlassRefraction.ts')
@@ -364,7 +378,12 @@ const fpsRun = {
   dragMovement: { half: { moved: true }, expanded: { moved: true } },
   errors: []
 }
-const fpsBaseline = { info: { engine: 'webgl2' }, scenarios: fpsScenarios }
+const fpsBaseline = {
+  info: { engine: 'webgl2' },
+  scenarios: fpsScenarios,
+  dragModes: { half: 'pointer', expanded: 'pointer' },
+  dragMovement: { half: { moved: true }, expanded: { moved: true } }
+}
 const fpsSaturation = {
   info: { engine: 'webgpu' },
   aborted: false,
@@ -377,7 +396,7 @@ test('fps 判据能识别软件适配器、未位移拖拽、长帧与 old 基�
   const { buildG2, collectFpsProblems, computeScenarioRatios } = await import('../scripts/probe-fps.mjs')
   assert.deepEqual(collectFpsProblems(fpsRun, fpsBaseline, fpsSaturation), [])
   assert.match(collectFpsProblems({ ...fpsRun, info: { engine: 'webgpu', adapter: { software: true } } }, fpsBaseline, fpsSaturation).join(' '), /软件适配器/)
-  assert.match(collectFpsProblems({ ...fpsRun, dragMovement: { half: { moved: false }, expanded: { moved: true } } }, fpsBaseline, fpsSaturation).join(' '), /half 拖拽没有产生地图位移/)
+  assert.match(collectFpsProblems({ ...fpsRun, dragMovement: { half: { moved: false }, expanded: { moved: true } } }, fpsBaseline, fpsSaturation).join(' '), /half 拖拽位移不足/)
   assert.match(collectFpsProblems({ ...fpsRun, scenarios: { ...fpsRun.scenarios, 'half-static': { frames: 0, fps: 0 } } }, fpsBaseline, fpsSaturation).join(' '), /half-static 没有采到帧/)
   assert.match(collectFpsProblems({ ...fpsRun, scenarios: { ...fpsRun.scenarios, 'half-drag': { frames: 10, fps: 240, frameCost: { maxGapMs: 400 } } } }, fpsBaseline, fpsSaturation).join(' '), /长帧/)
   assert.match(collectFpsProblems({ ...fpsRun, errors: [{ kind: 'console', level: 'error', text: 'boom' }] }, fpsBaseline, fpsSaturation).join(' '), /页面错误/)
@@ -394,7 +413,7 @@ test('fps 判据能识别软件适配器、未位移拖拽、长帧与 old 基�
   assert.match(collectFpsProblems({ ...fpsRun, errors: [{ kind: 'requestfailed', url: 'https://example.test/tiles/3/1/2.png', text: 'net::ERR_FAILED' }] }, fpsBaseline, fpsSaturation).join(' '), /页面错误/)
   assert.deepEqual(collectFpsProblems({ ...fpsRun, errors: [{ kind: 'requestfailed', url: 'https://tile.openstreetmap.org/16/1/2.png', text: 'net::ERR_ABORTED' }] }, fpsBaseline, fpsSaturation), [])
   assert.match(collectFpsProblems(fpsRun, fpsBaseline, { ...fpsSaturation, dragModes: { expanded: 'dom' } }).join(' '), /饱和场景拖拽没有命中真实地图画布/)
-  assert.match(collectFpsProblems(fpsRun, fpsBaseline, { ...fpsSaturation, dragMovement: { expanded: { moved: false } } }).join(' '), /饱和场景展开拖拽没有产生地图位移/)
+  assert.match(collectFpsProblems(fpsRun, fpsBaseline, { ...fpsSaturation, dragMovement: { expanded: { moved: false } } }).join(' '), /饱和场景展开拖拽位移不足/)
   assert.match(collectFpsProblems(fpsRun, fpsBaseline, null).join(' '), /缺少饱和场景/)
   assert.deepEqual(computeScenarioRatios(fpsRun.scenarios, { ...fpsScenarios, 'half-static': { ...fpsScenarios['half-static'], fps: 120 } }), { 'half-static': 2, 'half-drag': 1, 'expanded-static': 1, 'expanded-drag': 1 })
   const capped = buildG2({ 'half-static': 1.2, 'half-drag': 0.9496 }, { capped: true })

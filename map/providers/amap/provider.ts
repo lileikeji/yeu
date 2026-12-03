@@ -568,6 +568,24 @@ export class AMapProvider implements MapProvider {
     else map.remove(overlays)
   }
 
+  /**
+   * overlay 接管时只摘下它重绘得出来的要素：POI 标记、聚合与校车车标 / 线路。
+   * 校车站点、终点与校外公交继续挂在图上——覆盖层没有这些要素，不会双画。
+   */
+  setOverlayCoveredLayers(covered: boolean): void {
+    this.markerCluster?.setMap(covered ? null : this.map)
+    const map = this.map
+    if (!map) return
+    const coveredOverlays: Array<AMapMarker | AMapPolyline> = [
+      ...this.plainMarkers.map(record => record.marker),
+      ...this.busMarkers.values().map(record => record.marker),
+      ...this.busRoutePolylines
+    ]
+    if (!coveredOverlays.length) return
+    if (covered) map.remove(coveredOverlays)
+    else map.add(coveredOverlays)
+  }
+
   setCamera(target: MapCameraTarget): void {
     const map = this.map
     if (!map) return

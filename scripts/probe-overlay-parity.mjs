@@ -346,13 +346,15 @@ export function lineElements(probe, rect, samples = null) {
   const origin = rect ?? { left: 0, top: 0, width: VIEWPORT.width, height: VIEWPORT.height }
   return (probe?.lineExpected ?? []).map((point, index) => {
     const sample = samples?.[index]
+    const sampled = Boolean(sample) && sample.x !== null && sample.y !== null
     return {
       kind: 'line',
       id: String(point.id),
       screenX: round(origin.left + Number(sample?.x ?? point.x)),
       screenY: round(origin.top + Number(sample?.y ?? point.y)),
-      visible: sample?.visible ?? point.visible !== false,
-      ...(sample && (sample.x === null || sample.y === null) ? { sampleMissing: true } : {}),
+      // 没有采样点就没有证据证明这条线画在画布上，不能拿投影坐标默认它可见。
+      visible: sampled ? Boolean(sample.visible) : false,
+      ...(sampled ? {} : { sampleMissing: true }),
       size: Number(point.size ?? 2)
     }
   }).filter(point => point.id && inViewport(point.screenX, point.screenY, origin, VIEWPORT_EPSILON))
@@ -684,6 +686,7 @@ async function runOnce(browser, headless, scenario = null) {
         ...readbackElements(readback.bus, 'auto', readback.overlayRect ?? newProbe.overlayRect, readback.samples?.bus),
         ...lineElements(newProbe, readback.overlayRect ?? newProbe.overlayRect, readback.samples?.line)
       ]
+      problems.push(...visibleProblems({ poi: readback.poi, bus: readback.bus, visible: readback.visible }))
     }
 
     const providerLeaks = newProbe.engine === 'webgpu' ? visibleBusinessLayers(newProbe.providerLayers) : []
@@ -722,6 +725,16 @@ async function runOnce(browser, headless, scenario = null) {
       problems.push(`新档点击位置没有 GPU 图钉像素：${clickPoint.kind}:${clickPoint.expectedId} 距离=${clickPixel?.distance ?? 'null'}`)
     }
 
+    const lineEvidence = {
+      expected: newProbe.lineExpected?.length ?? 0,
+      sampled: newList.filter(element => element.kind === 'line' && !element.sampleMissing).length,
+      missing: newList.filter(element => element.kind === 'line' && element.sampleMissing).map(element => element.id),
+      strict: STRICT_PARITY
+    }
+    if (STRICT_PARITY && lineEvidence.missing.length) {
+      problems.push(`line 采样缺失 ${lineEvidence.missing.length} 个（${lineEvidence.missing.slice(0, 5).join(',')}），严格模式下按缺证判失败`)
+    }
+
     const cameraIssues = cameraProblems(oldProbe.camera, newProbe.camera)
     problems.push(...cameraIssues)
     const comparison = compareElements(oldList, newList, {
@@ -754,6 +767,7 @@ async function runOnce(browser, headless, scenario = null) {
       new: { href: newProbe.href, pinCount: newProbe.pinCount, camera: newProbe.camera, mapRect: newProbe.mapRect, overlayRect: newProbe.overlayRect, firstPins: newProbe.pinExpected.slice(0, 3), providerLayers: newProbe.providerLayers, elements: newList, readback: readback.error ? { error: readback.error } : { poiExpected: readback.poi?.expected?.length ?? 0, poiActual: readback.poi?.actual?.filter(Boolean).length ?? 0, busExpected: readback.bus?.expected?.length ?? 0, busActual: readback.bus?.actual?.filter(Boolean).length ?? 0, visible: readback.visible ? { poiVisible: readback.visible.poi?.actual?.filter(Boolean).length ?? 0, busVisible: readback.visible.bus?.actual?.filter(Boolean).length ?? 0, width: readback.visible.poi?.width ?? 0, height: readback.visible.poi?.height ?? 0 } : null, samples: { poi: summarizeSamples(readback.samples?.poi), bus: summarizeSamples(readback.samples?.bus), line: summarizeSamples(readback.samples?.line) }, matched: readback.matched ?? [], canvasInfo: readback.canvasInfo ?? null, sampleDebug: readback.sampleDebug ?? [], pixelDebug: readback.pixelDebug ?? null, busPixel: readback.busPixel ?? null, stats: readback.stats ?? null, rendererStats: readback.rendererStats ?? null } },
       comparison,
       parity,
+      lineEvidence,
       click,
       problems,
       pageErrors,
@@ -871,10 +885,17 @@ export function aggregateResults(results) {
   }
 }
 
-async function runScenarios(browser, headless) {
-  const selected = process.env.OVERLAY_SCENARIOS
-    ? SCENARIOS.filter(scenario => process.env.OVERLAY_SCENARIOS.split(',').includes(scenario.label))
-    : SCENARIOS
+export function selectScenarios(raw = process.env.OVERLAY_SCENARIOS) {
+  if (raw === undefined || raw === null) return SCENARIOS
+  const labels = String(raw).split(',').map(label => label.trim()).filter(Boolean)
+  const known = SCENARIOS.map(scenario => scenario.label).join(',')
+  if (!labels.length) throw new Error(`OVERLAY_SCENARIOS 为空；可用标签：${known}`)
+  const unknown = labels.filter(label => !SCENARIOS.some(scenario => scenario.label === label))
+  if (unknown.length) throw new Error(`OVERLAY_SCENARIOS 含未知标签 ${unknown.join(',')}；可用标签：${known}`)
+  return SCENARIOS.filter(scenario => labels.includes(scenario.label))
+}
+
+async function runScenarios(browser, headless, selected) {
   const runs = []
   for (const scenario of selected) {
     runs.push(await runOnce(browser, headless, scenario).catch(error => emptyResult(headless, error, scenario)))
@@ -886,7 +907,9 @@ async function main() {
   let child = null
   let result
   let server = null
+  let selected
   try {
+    selected = selectScenarios()
     const reused = await reachable(BASE)
     if (reused && !EXTERNAL) {
       throw new Error(`端口 ${PORT} 已有服务；设置 OVERLAY_BASE=${BASE} 显式复用，避免对着旧代码跑 parity`)
@@ -910,9 +933,9 @@ async function main() {
           headless,
           channel: process.env.OVERLAY_CHANNEL || 'chrome'
         })
-        runs = await runScenarios(browser, headless)
+        runs = await runScenarios(browser, headless, selected)
       } catch (error) {
-        runs = SCENARIOS.map(scenario => emptyResult(headless, error, scenario))
+        runs = selected.map(scenario => emptyResult(headless, error, scenario))
       } finally {
         if (browser) await browser.close()
       }
@@ -924,7 +947,9 @@ async function main() {
     }
     result = aggregateResults(runs)
   } catch (error) {
-    result = aggregateResults(SCENARIOS.map(scenario => emptyResult(null, error, scenario)))
+    // 标签校验失败时 selected 仍是 undefined：用一个无场景的失败样本收口，不要退回全量 SCENARIOS，否则同一条配置错误会被复制成 8 条。
+    const failing = selected ?? [null]
+    result = aggregateResults(failing.map(scenario => emptyResult(null, error, scenario)))
   } finally {
     stopDev(child)
   }

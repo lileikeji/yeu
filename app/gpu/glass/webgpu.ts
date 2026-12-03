@@ -224,6 +224,18 @@ fn fs_main(in: VertexOut) -> @location(0) vec4f {
 }
 `
 
+/** 一次待确认的纹理分配：validation scope 返回前旧纹理继续采样。 */
+interface PendingTextureUpload {
+  texture: GPUTexture
+  width: number
+  height: number
+  captureWidth: number
+  captureHeight: number
+  previous: GPUTexture | null
+  settled: boolean
+  error: GPUError | null
+}
+
 export class WebGpuGlassSurface implements GlassSurface {
   private canvas: HTMLCanvasElement | null = null
   private device: GPUDevice | null = null
@@ -253,10 +265,21 @@ export class WebGpuGlassSurface implements GlassSurface {
   private textureHeight = 1
   private captureWidth = 1
   private captureHeight = 1
+  /** 失败计数：只增不减，供探针与回归确认失败被记录而不是被静默吞掉。 */
+  private readonly failures = { pipeline: 0, sourceTexture: 0, softTexture: 0 }
+  /** 分配后等 validation scope 返回，通过才安装；未通过时旧纹理继续采样。 */
+  private pendingSource: PendingTextureUpload | null = null
+  private pendingSoft: PendingTextureUpload | null = null
   /** setup 结果：false 表示 device/context/管线任一环节失败，调用方应回落旧路径。 */
   ready: Promise<boolean> = Promise.resolve(false)
   /** device 丢失时通知页面回落；调用后 surface 已自行 destroy。 */
   onLost: (() => void) | null = null
+
+  /** 供探针读取的失败计数快照：只反映本实例，不参与渲染决策。 */
+  readFailureCounts(): Readonly<{ pipeline: number, sourceTexture: number, softTexture: number }> {
+    return this.failures
+  }
+
   private errorHandler: ((event: GPUUncapturedErrorEvent) => void) | null = null
   private previousErrorHandler: ((event: GPUUncapturedErrorEvent) => void) | null = null
 
@@ -320,6 +343,10 @@ export class WebGpuGlassSurface implements GlassSurface {
     this.uniformBuffer = null
     this.targetBuffer?.destroy()
     this.targetBuffer = null
+    this.pendingSource?.texture.destroy()
+    this.pendingSource = null
+    this.pendingSoft?.texture.destroy()
+    this.pendingSoft = null
     this.bindGroup = null
     this.pipeline = null
     // device 是共享实例：只解绑自己的 handler，不能清掉其他模块挂的。
@@ -363,11 +390,25 @@ export class WebGpuGlassSurface implements GlassSurface {
     const gpu = navigator.gpu as unknown as { getPreferredCanvasFormat?: () => GPUTextureFormat }
     this.format = gpu.getPreferredCanvasFormat?.() ?? 'bgra8unorm'
     context.configure({ device, format: this.format, alphaMode: 'premultiplied' })
-    this.createPlaceholderTexture(device)
-    this.createUniformBuffer(device)
-    this.createTargetBuffer(device)
-    this.createPipeline(device)
-    this.ensureBindGroup(device)
+    // createRenderPipeline 可能返回无效句柄而不抛错，只有 validation scope 干净才算 ready；
+    // 否则走既有 fallback 让页面回落到 CSS / WebGL2，而不是挂着一张空画布。
+    device.pushErrorScope('validation')
+    let pipelineReady: boolean
+    try {
+      this.createPlaceholderTexture(device)
+      this.createUniformBuffer(device)
+      this.createTargetBuffer(device)
+      pipelineReady = await this.createPipeline(device)
+      if (pipelineReady) pipelineReady = this.ensureBindGroup(device)
+    } finally {
+      const validationError = await device.popErrorScope()
+      if (validationError) {
+        pipelineReady = false
+        this.failures.pipeline += 1
+        this.canvas?.setAttribute('data-glass-error', 'pipeline: ' + validationError.message)
+      }
+    }
+    if (!pipelineReady) return false
     this.capture = new GlassSourceCapture()
     this.resize(canvas.clientWidth || 1, canvas.clientHeight || 1, window.devicePixelRatio || 1)
     return true
@@ -417,34 +458,49 @@ export class WebGpuGlassSurface implements GlassSurface {
     this.targetBuffer = device.createBuffer({ size: TARGET_BUFFER_SIZE, usage: BUFFER_USAGE_STORAGE })
   }
 
-  private createPipeline(device: GPUDevice): void {
-    if (this.pipeline) return
+  /** 异步建管线：编译失败会 reject，不再拿一个无效句柄当成功。 */
+  private async createPipeline(device: GPUDevice): Promise<boolean> {
+    if (this.pipeline) return true
     const module = device.createShaderModule({ code: GLASS_WGSL })
-    this.pipeline = device.createRenderPipeline({
-      layout: 'auto',
-      vertex: { module, entryPoint: 'vs_main' },
-      fragment: {
-        module,
-        entryPoint: 'fs_main',
-        targets: [{ format: this.format }]
-      },
-      primitive: { topology: 'triangle-strip' }
-    })
+    try {
+      this.pipeline = await device.createRenderPipelineAsync({
+        layout: 'auto',
+        vertex: { module, entryPoint: 'vs_main' },
+        fragment: {
+          module,
+          entryPoint: 'fs_main',
+          targets: [{ format: this.format }]
+        },
+        primitive: { topology: 'triangle-strip' }
+      })
+      return true
+    } catch (error) {
+      this.pipeline = null
+      this.canvas?.setAttribute('data-glass-error', 'pipeline: ' + String(error))
+      return false
+    }
   }
 
-  private ensureBindGroup(device: GPUDevice): void {
-    if (this.bindGroup) return
-    if (!this.pipeline || !this.sourceTexture || !this.softTexture || !this.sampler || !this.uniformBuffer || !this.targetBuffer) return
-    this.bindGroup = device.createBindGroup({
-      layout: this.pipeline.getBindGroupLayout(0),
-      entries: [
-        { binding: 0, resource: this.sourceTexture.createView() },
-        { binding: 1, resource: this.sampler },
-        { binding: 2, resource: { buffer: this.uniformBuffer } },
-        { binding: 3, resource: { buffer: this.targetBuffer } },
-        { binding: 4, resource: this.softTexture.createView() }
-      ]
-    })
+  private ensureBindGroup(device: GPUDevice): boolean {
+    if (this.bindGroup) return true
+    if (!this.pipeline || !this.sourceTexture || !this.softTexture || !this.sampler || !this.uniformBuffer || !this.targetBuffer) return false
+    try {
+      this.bindGroup = device.createBindGroup({
+        layout: this.pipeline.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: this.sourceTexture.createView() },
+          { binding: 1, resource: this.sampler },
+          { binding: 2, resource: { buffer: this.uniformBuffer } },
+          { binding: 3, resource: { buffer: this.targetBuffer } },
+          { binding: 4, resource: this.softTexture.createView() }
+        ]
+      })
+      return true
+    } catch (error) {
+      this.bindGroup = null
+      this.canvas?.setAttribute('data-glass-error', 'bind-group: ' + String(error))
+      return false
+    }
   }
 
   private writeGlobals(): void {
@@ -513,7 +569,30 @@ export class WebGpuGlassSurface implements GlassSurface {
   private upload(capture: GlassCapture): boolean {
     const device = this.device
     if (!device) return false
-    let texture = this.sourceTexture
+    const pending = this.pendingSource
+    if (pending) {
+      // 上一轮分配还在等 validation 结果：继续用旧纹理，校验通过才安装。
+      if (!pending.settled) return false
+      this.pendingSource = null
+      if (pending.error) {
+        pending.texture.destroy()
+        this.failures.sourceTexture += 1
+        this.canvas?.setAttribute('data-glass-error', 'source-upload: ' + pending.error.message)
+        return false
+      }
+      this.sourceTexture = pending.texture
+      this.textureWidth = pending.width
+      this.textureHeight = pending.height
+      this.captureWidth = pending.captureWidth
+      this.captureHeight = pending.captureHeight
+      this.bindGroup = null
+      this.textureUploaded = true
+      this.lastUploadAt = performance.now()
+      pending.previous?.destroy()
+      this.uploadSoft(capture)
+      return true
+    }
+    const texture = this.sourceTexture
     // 只有放不下或明显过大时才换纹理；小幅抖动留在桶内，采样时按 capture/纹理比例缩回去。
     const tooSmall = this.textureWidth < capture.width || this.textureHeight < capture.height
     const oversized = this.textureWidth > Math.max(TEXTURE_BUCKET, capture.width * 2)
@@ -530,29 +609,65 @@ export class WebGpuGlassSurface implements GlassSurface {
         })
       } catch (error) {
         // 创建失败时保留旧纹理并停止采样，避免后续帧继续引用已销毁对象。
-        this.canvas?.setAttribute('data-glass-error', `source-texture: ${String(error)}`)
+        this.failures.sourceTexture += 1
+        this.canvas?.setAttribute('data-glass-error', 'source-texture: ' + String(error))
         this.textureUploaded = false
         return false
       }
       const previous = texture
-      texture = created
-      this.sourceTexture = texture
-      this.textureWidth = width
-      this.textureHeight = height
-      this.bindGroup = null
-      // 新桶还没写入，copy 失败时不能拿空纹理按旧 capture 比例采样。
-      this.textureUploaded = false
-      previous?.destroy()
+      const pendingUpload: PendingTextureUpload = {
+        texture: created,
+        width,
+        height,
+        captureWidth: capture.width,
+        captureHeight: capture.height,
+        previous,
+        settled: false,
+        error: null
+      }
+      this.pendingSource = pendingUpload
+      device.pushErrorScope('validation')
+      try {
+        device.queue.copyExternalImageToTexture(
+          { source: capture.canvas },
+          { texture: created },
+          [capture.width, capture.height]
+        )
+      } catch (error) {
+        void device.popErrorScope().catch(() => {})
+        this.pendingSource = null
+        created.destroy()
+        this.failures.sourceTexture += 1
+        this.canvas?.setAttribute('data-glass-error', 'source-upload: ' + String(error))
+        return false
+      }
+      void device.popErrorScope().then((error) => {
+        pendingUpload.error = error
+        pendingUpload.settled = true
+      }).catch(() => {
+        pendingUpload.settled = true
+      })
+      return false
     }
+    device.pushErrorScope('validation')
     try {
       device.queue.copyExternalImageToTexture(
         { source: capture.canvas },
         { texture },
         [capture.width, capture.height]
       )
-    } catch {
+    } catch (error) {
+      void device.popErrorScope().catch(() => {})
+      this.failures.sourceTexture += 1
+      this.canvas?.setAttribute('data-glass-error', 'source-upload: ' + String(error))
       return false
     }
+    void device.popErrorScope().then((error) => {
+      if (error) {
+        this.failures.sourceTexture += 1
+        this.canvas?.setAttribute('data-glass-error', 'source-upload: ' + error.message)
+      }
+    }).catch(() => {})
     this.captureWidth = capture.width
     this.captureHeight = capture.height
     this.textureUploaded = true
@@ -568,27 +683,74 @@ export class WebGpuGlassSurface implements GlassSurface {
     const soft = capture.soft
     const width = soft.width
     const height = soft.height
-    let texture = this.softTexture
+    const pending = this.pendingSoft
+    if (pending) {
+      if (!pending.settled) return
+      this.pendingSoft = null
+      if (pending.error) {
+        pending.texture.destroy()
+        this.failures.softTexture += 1
+        this.canvas?.setAttribute('data-glass-error', 'soft-upload: ' + pending.error.message)
+        return
+      }
+      this.softTexture = pending.texture
+      this.softTextureWidth = pending.width
+      this.softTextureHeight = pending.height
+      this.bindGroup = null
+      pending.previous?.destroy()
+      return
+    }
+    const texture = this.softTexture
     if (!texture || this.softTextureWidth !== width || this.softTextureHeight !== height) {
+      let created: GPUTexture
       try {
-        texture = device.createTexture({
+        created = device.createTexture({
           size: [width, height, 1],
           format: 'rgba8unorm',
           usage: TEXTURE_USAGE_SAMPLED
         })
       } catch (error) {
         // 建纹理失败时保留上一张可用软纹理，避免采样指向已销毁对象。
-        this.canvas?.setAttribute('data-glass-error', `soft-texture: ${String(error)}`)
+        this.failures.softTexture += 1
+        this.canvas?.setAttribute('data-glass-error', 'soft-texture: ' + String(error))
         return
       }
       const previous = this.softTexture
-      this.softTexture = texture
-      this.softTextureWidth = width
-      this.softTextureHeight = height
-      this.bindGroup = null
-      previous?.destroy()
+      const pendingUpload: PendingTextureUpload = {
+        texture: created,
+        width,
+        height,
+        captureWidth: width,
+        captureHeight: height,
+        previous,
+        settled: false,
+        error: null
+      }
+      this.pendingSoft = pendingUpload
+      device.pushErrorScope('validation')
+      try {
+        device.queue.copyExternalImageToTexture(
+          { source: soft.canvas },
+          { texture: created },
+          [width, height]
+        )
+      } catch (error) {
+        void device.popErrorScope().catch(() => {})
+        this.pendingSoft = null
+        created.destroy()
+        this.failures.softTexture += 1
+        this.canvas?.setAttribute('data-glass-error', 'soft-upload: ' + String(error))
+        return
+      }
+      void device.popErrorScope().then((error) => {
+        pendingUpload.error = error
+        pendingUpload.settled = true
+      }).catch(() => {
+        pendingUpload.settled = true
+      })
+      return
     }
-    if (!texture) return
+    device.pushErrorScope('validation')
     try {
       device.queue.copyExternalImageToTexture(
         { source: soft.canvas },
@@ -596,9 +758,17 @@ export class WebGpuGlassSurface implements GlassSurface {
         [width, height]
       )
     } catch (error) {
-      // 尺寸变更时旧软纹理已释放，这里保留新尺寸的空纹理；下一帧同尺寸重试写入。
-      this.canvas?.setAttribute('data-glass-error', `soft-upload: ${String(error)}`)
+      void device.popErrorScope().catch(() => {})
+      this.failures.softTexture += 1
+      this.canvas?.setAttribute('data-glass-error', 'soft-upload: ' + String(error))
+      return
     }
+    void device.popErrorScope().then((error) => {
+      if (error) {
+        this.failures.softTexture += 1
+        this.canvas?.setAttribute('data-glass-error', 'soft-upload: ' + error.message)
+      }
+    }).catch(() => {})
   }
 
   private clear(): void {
