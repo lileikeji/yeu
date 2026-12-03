@@ -129,4 +129,3 @@ FPS_BASE=http://127.0.0.1:3013 node scripts/probe-fps.mjs
 - **E6 口径**（spec §8）：7 天窗口；回落率 = 窗口内出现过 `old_glass_instantiated` 的非 holdout 设备数 ÷ 非 holdout 设备数，**< 1%**；pageerror 率 = 出现 `glass_pageerror` 的新实现设备数 ÷ 新实现设备数（非 holdout 且未回落），**≤ 0.1%**；分母都按 `device_id_hash` 去重，每设备一次。
 - **回滚**：① 单机/单渠道 kill switch，`forced: 'webgl2'` 即刻生效，不必发版；② 全量回滚把 holdout ratio 改 100 发版，或回退到删旧实现前打的 tag `pre-webgpu-glass-removal`；③ 灰度调档只能降 ratio，每次调整记进 `tasks/T-047-glass-rollout/report-domain-e.md`。
 - **现状**：R1 落的是分桶 / 埋点 / 守门骨架（`scripts/glass-rollout.test.ts`），地图页接线属 W5 集成，仍由地图侧改 `app/pages/map/index.vue`；dev 开关 `?glass=old` 行为不变。
-

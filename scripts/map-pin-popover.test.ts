@@ -154,7 +154,7 @@ test('pin card joins the glass refraction layer instead of a css blur', () => {
   assert.match(popoverSource, /--pin-glass-tint: var\(--color-zinc-900, #1c1c1f\);/)
   assert.match(pageSource, /ref="pinPopoverElement"/)
   assert.match(pageSource, /:glass="mapGlassActive"/)
-  const register = pageSource.match(/push\(pinPopoverElement\.value\?\.rootElement \?\? null, [^)]+\)/)
+  const register = pageSource.match(/push\('pin', pinPopoverElement\.value\?\.rootElement \?\? null, [^)]+\)/)
   assert.ok(register, 'pin popover is registered as a glass target')
   assert.match(register[0], /0\.055/)
   assert.match(register[0], /'all'/)
@@ -278,7 +278,7 @@ test('T-035：浮窗拖动不重播入场、玻璃圆角按真实像素同心', 
   assert.match(refractingRule, /border-color: transparent;/, '折射态卡片没有隐藏 DOM 边框')
   // rim 只画在内侧：圆角外侧的残余白线就是白月牙（CR-6 起色值与 alpha 共用这份掩码）。
   // 2026-11-26 深色主题：白色 specular 统一乘 hiGain（dark 下压到 28%），否则深色页面上是一条灯带。
-  assert.match(glassSource, /col \+= vec3\(1\.0\) \* rimMasked \* 0\.35 \* hiGain;/)
+  assert.match(glassSource, /col \+= vec3\(1\.0\) \* rimMasked \* 0\.35 \* hiGain \* \(1\.0 - frost\);/)
   // 关闭按钮与 14px 圆角共心：6px 内缩、24px 命中区。
   assert.match(popoverSource, /\.pin-popover__close \{[^}]*inset-block-start: 6px;/)
   assert.match(popoverSource, /\.pin-popover__close \{[^}]*inset-inline-end: 6px;/)

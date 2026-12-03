@@ -108,13 +108,13 @@ fn sampleSoft(uvFull: vec2f) -> vec3f {
 }
 
 fn blur9(uv: vec2f, stepPx: f32) -> vec3f {
-  let e = stepPx / globals.full.xy;
+  let e = stepPx / 3.0 / globals.full.xy;
   var c = vec3f(0.0);
   var wsum = 0.0;
-  for (var iy: i32 = -2; iy <= 2; iy = iy + 1) {
-    for (var ix: i32 = -2; ix <= 2; ix = ix + 1) {
+  for (var iy: i32 = -6; iy <= 6; iy = iy + 1) {
+    for (var ix: i32 = -6; ix <= 6; ix = ix + 1) {
       let d2 = f32(ix * ix + iy * iy);
-      let w = exp(-d2 * 0.45);
+      let w = exp(-d2 / 18.0);
       c = c + sampleSrc(uv + vec2f(f32(ix), f32(iy)) * e) * w;
       wsum = wsum + w;
     }
@@ -157,7 +157,9 @@ fn fs_main(in: VertexOut) -> @location(0) vec4f {
   let frost = clamp(in.shape.z, 0.0, 1.0);
   let strength = globals.env.z * in.shape.y;
   let off = -dir * k * strength / fullPx;
-  let lens = mix(1.0, 0.85, 1.0 - band);
+  // 高 frost 面板要对上纯 CSS 模糊：整片 15% 透镜放大会抬对比度并让内容随位置漂移，
+  // 只在低 frost 的胶囊上保留折射放大。
+  let lens = mix(mix(1.0, 0.85, 1.0 - band), 1.0, smoothstep(0.6, 0.85, frost));
   let uvLens = center + (uv - center) * lens;
 
   var sharp = vec3f(0.0);
@@ -165,25 +167,38 @@ fn fs_main(in: VertexOut) -> @location(0) vec4f {
   sharp.y = sampleSrc(uvLens + off * 1.000).y;
   sharp.z = sampleSrc(uvLens + off * 0.982).z;
 
-  let blurStep = mix(0.6, 6.0, frost * frost) * globals.full.z;
+  let blurStep = mix(0.6, 17.0, frost * frost) * globals.full.z;
   // 纯 5×5 稀疏采样在 12 设备像素步长下会把底图高频细节混叠成方块；
   // 与旧 WebGL2 一致，frost 越大越依赖 1/20 缩略图的双线性上采样来真正平均细节。
-  let blurred = mix(blur9(uvLens, blurStep), sampleSoft(uvLens), frost * 0.9);
+  // 高 frost 的整帧软纹理只在接近不透明白纱时接管；中等 frost（如显示设置）
+  // 必须和 CSS 兜底那层 12px 模糊用同一量级，否则 38% 的地图结构会被抹平。
+  let blurred = mix(blur9(uvLens, blurStep), sampleSoft(uvLens), smoothstep(0.9, 0.99, frost));
   var col = mix(blurred, sharp, 0.5 * smoothstep(0.0, 0.55, band) * (1.0 - frost));
 
   let dark = globals.env.x;
-  let frostTint = mix(vec3f(0.97, 0.98, 1.0), vec3f(0.086, 0.094, 0.110), dark);
-  col = mix(col, frostTint, frost * mix(0.58, 0.78, dark) * (1.0 - band * 0.25));
+  var frostTint = mix(vec3f(0.97, 0.98, 1.0), vec3f(0.086, 0.094, 0.110), dark);
+  // 高 frost 的 target 要对上 CSS 兜底的 --surface（浅色 #fff / 深色 #171717）；
+  // 低 frost 的胶囊仍用原来的冷白，避免整页失去玻璃色偏。
+  let surfaceTint = mix(vec3f(1.0), vec3f(0.0902), dark);
+  frostTint = mix(frostTint, surfaceTint, smoothstep(0.6, 0.85, frost));
+  // R2：面板要同时对得上 CSS 兜底的白纱（sheet 96%、显示设置 62%）。低 frost 保持原曲线，
+  // 接近 1 时补一段高雾化：frost=1 → 0.96，frost=0.85 → 0.62。
+  // 实测 CSS 兜底在 62% 名义白纱下仍比引擎平得多（Chrome backdrop blur 的有效对比度更低）；
+  // 面板用更高的白纱比例对齐，frost=1 仍保持 0.96。
+  let tintAmount = frost * mix(0.73, 0.80, dark) + smoothstep(0.92, 1.0, frost) * mix(0.23, 0.16, dark);
+  col = mix(col, frostTint, tintAmount * (1.0 - band * 0.25 * (1.0 - frost)));
   let hiGain = mix(1.0, 0.28, dark);
-  col = mix(vec3f(luma(col)), col, mix(0.85, 0.40, dark));
+  // CSS 兜底是 saturate(1.15)，不是去色；luma 混合太重会把 38% 的底图压成灰白。
+  col = mix(vec3f(luma(col)), col, mix(1.15, 0.55, dark));
 
   var topLit = smoothstep(bpx.y * 0.45, bpx.y, px.y);
   topLit = topLit * (1.0 - smoothstep(0.0, 3.0 * globals.full.z, -d));
-  col = col + vec3f(1.0) * topLit * 0.18 * hiGain * clamp(in.shape.w, 0.0, 1.0);
+  // CSS 兜底的面板是平的：高 frost 不再叠顶部高光，否则上半片会比下半片亮 30+ 级。
+  col = col + vec3f(1.0) * topLit * 0.18 * hiGain * clamp(in.shape.w, 0.0, 1.0) * (1.0 - frost);
 
   let rim = (1.0 - smoothstep(0.0, 2.0 * globals.full.z, -d)) * clamp(in.shape.w, 0.0, 2.0);
   let rimMasked = rim * inside;
-  col = col + vec3f(1.0) * rimMasked * 0.35 * hiGain;
+  col = col + vec3f(1.0) * rimMasked * 0.35 * hiGain * (1.0 - frost);
 
   let gloss = smoothstep(12.0 * globals.full.z, 16.0 * globals.full.z, -d)
     * (1.0 - smoothstep(34.0 * globals.full.z, 40.0 * globals.full.z, -d));
@@ -194,7 +209,9 @@ fn fs_main(in: VertexOut) -> @location(0) vec4f {
   let thick = bottom * (1.0 - smoothstep(0.0, 10.0 * globals.full.z, -d));
   col = col * (1.0 - thick * 0.16 * (1.0 - frost));
 
-  var alpha = inside * mix(0.32, 1.0, frost);
+  // 面板的 CSS 兜底是不透明白纱（62%~96% 纯色 + 模糊背景）；引擎若留 10% 透明，
+  // 底下那张锐利地图会直接透出来，字和路名依然清晰。高 frost 必须整片不透明。
+  var alpha = inside * mix(0.32, 1.0, smoothstep(0.5, 0.75, frost));
   alpha = alpha + rimMasked * 0.25 * hiGain
     + topLit * clamp(in.shape.w, 0.0, 1.0) * 0.12 * hiGain
     + glossMasked * 0.06 * hiGain * (1.0 - frost);
@@ -622,6 +639,7 @@ export class WebGpuGlassSurface implements GlassSurface {
     const quads = collectGlassQuads(scene.targets(), viewport)
     const quadIds = quads.map(quad => quad.id ?? '').filter(Boolean).join(',')
     if (this.canvas && this.canvas.getAttribute('data-glass-quads') !== quadIds) this.canvas.setAttribute('data-glass-quads', quadIds)
+    if (this.canvas) this.canvas.setAttribute('data-glass-quad-params', quads.map(quad => `${quad.id}:${quad.frost.toFixed(2)}/${quad.strengthMul.toFixed(2)}/${quad.band.toFixed(1)}`).join(','))
     if (!quads.length) {
       this.clear()
       return

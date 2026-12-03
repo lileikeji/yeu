@@ -27,7 +27,12 @@ const props = defineProps<{
   variant?: 'overlay' | 'sheet'
   /** sheet 变体：时刻表抽屉是否展开（由页面持有，返回栈要用）。 */
   drawerOpen?: boolean
+  /** 当前玻璃档位：引擎绘制时内部抽屉不能再叠 backdrop-filter。 */
+  glassEngine?: 'css' | 'webgl2' | 'webgpu'
 }>()
+
+/** webgl2/webgpu 由页面玻璃引擎绘制整块 sheet，内部层只保留背景纱。 */
+const glassRefracting = computed(() => Boolean(props.glassEngine) && props.glassEngine !== 'css')
 
 const emit = defineEmits<{
   'update:open': [value: boolean]
@@ -821,11 +826,14 @@ const snapshotText = computed(() => {
 
     <div
       :inert="!drawerOpen"
-      class="scrollbar-none min-h-0 overflow-y-auto overscroll-contain border-t border-zinc-100 bg-[color-mix(in_srgb,var(--surface)_90%,transparent)] px-3 pb-2 backdrop-blur-[3px] transition-[opacity] duration-200 ease-out dark:border-zinc-800 dark:bg-zinc-950/90"
-      :class="drawerOpen ? 'flex-1 opacity-100' : 'pointer-events-none max-h-0 flex-none border-t-0 !p-0 opacity-0'"
+      class="scrollbar-none min-h-0 overflow-y-auto overscroll-contain border-t border-zinc-100 bg-[color-mix(in_srgb,var(--surface)_90%,transparent)] px-3 pb-2 transition-[opacity] duration-200 ease-out dark:border-zinc-800 dark:bg-zinc-950/90"
+      :class="[drawerOpen ? 'flex-1 opacity-100' : 'pointer-events-none max-h-0 flex-none border-t-0 !p-0 opacity-0', glassRefracting ? '' : 'backdrop-blur-[3px]']"
       aria-label="今日时刻表"
     >
-      <div class="sticky top-0 z-10 -mx-3 flex items-baseline gap-1.5 border-b border-zinc-100/70 bg-[color-mix(in_srgb,var(--surface)_95%,transparent)] px-3 pt-2 pb-1 backdrop-blur-[3px] dark:border-zinc-800/70 dark:bg-zinc-950/95">
+      <div
+        class="sticky top-0 z-10 -mx-3 flex items-baseline gap-1.5 border-b border-zinc-100/70 bg-[color-mix(in_srgb,var(--surface)_95%,transparent)] px-3 pt-2 pb-1 dark:border-zinc-800/70 dark:bg-zinc-950/95"
+        :class="glassRefracting ? '' : 'backdrop-blur-[3px]'"
+      >
         <span class="text-[12px] font-semibold text-zinc-900 dark:text-zinc-100">今日时刻</span>
         <span
           class="text-[12px] font-semibold"

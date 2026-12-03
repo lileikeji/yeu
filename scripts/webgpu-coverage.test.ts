@@ -15,14 +15,11 @@ const CODE_EXT = /\.(ts|vue|js|mjs|css|scss|sass|less)$/
 
 const GLASS_ALLOWLIST = [
   'app/components/IntroOverlay.vue',
-  'app/components/MapBusRoutePanel.vue',
-  'app/components/MapTransitPanel.vue',
   'app/components/PublicPageViewStats.vue',
   'app/components/PwaUpdatePrompt.vue',
   'app/components/ShellDock.vue',
   'app/components/admin/AdminCommandPalette.vue',
   'app/components/admin/AdminOrganizationVisualEditor.vue',
-  'app/components/map/DisplaySettingsPanel.vue',
   'app/components/map/MapPinPopover.vue',
   'app/components/map/OfficialCampusPlan.vue',
   'app/components/mobile/GalleryTile.vue',
@@ -42,6 +39,16 @@ const GLASS_ALLOWLIST = [
   'app/pages/nearby.vue',
   'app/pages/panorama.vue'
 ] as const
+
+// 地图三面板的 backdrop 是引擎不可用时的 CSS 回落，只能服务 data-glass-target；
+// 单独成表，避免它们混在通用 DOM 玻璃白名单里被顺手扩大。
+const MAP_GLASS_FALLBACK_ALLOWLIST = [
+  'app/components/MapBusRoutePanel.vue',
+  'app/components/MapTransitPanel.vue',
+  'app/components/map/DisplaySettingsPanel.vue'
+] as const
+
+const ALL_GLASS_ALLOWLIST = [...GLASS_ALLOWLIST, ...MAP_GLASS_FALLBACK_ALLOWLIST] as const
 
 function walk(dir: string): string[] {
   const out: string[] = []
@@ -160,7 +167,7 @@ test('WebGL2 字符串比较只允许出现在画布补丁插件里', () => {
   const sources = new Map<string, string>()
   for (const file of sourceRoots()) sources.set(rel(file), readFileSync(file, 'utf8'))
   const hits = scanWebgl2Comparisons(sources)
-  assert.deepEqual([...new Set(hits.map((hit) => hit.file))], ['app/plugins/map-glass-canvas.client.ts'])
+  assert.deepEqual([...new Set(hits.map((hit) => hit.file))], ['app/gpu/glass/rollout.ts', 'app/plugins/map-glass-canvas.client.ts'])
 })
 
 test('WebGL2 扫描能解析字面量、模板、元素访问与同文件常量', () => {
@@ -196,10 +203,15 @@ test('DOM 玻璃文件集合不越出白名单', () => {
   }
   assert.equal(actual.size, 27, 'backdrop 文件数量变化，需要先更新覆盖清单')
   for (const file of actual) {
-    assert.ok((GLASS_ALLOWLIST as readonly string[]).includes(file), `新增 DOM 玻璃文件未登记：${file}`)
+    assert.ok((ALL_GLASS_ALLOWLIST as readonly string[]).includes(file), `新增 DOM 玻璃文件未登记：${file}`)
   }
-  for (const file of GLASS_ALLOWLIST) {
+  for (const file of ALL_GLASS_ALLOWLIST) {
     assert.ok(actual.has(file), `白名单文件已不含 backdrop：${file}`)
+  }
+  // 地图面板只能待在专用回落表里，且必须真的是玻璃 target。
+  for (const file of MAP_GLASS_FALLBACK_ALLOWLIST) {
+    assert.ok(!(GLASS_ALLOWLIST as readonly string[]).includes(file), `地图面板不应混入通用 DOM 玻璃白名单：${file}`)
+    assert.ok(readFileSync(resolve(file), 'utf8').includes('data-glass-target'), `地图面板缺少 data-glass-target：${file}`)
   }
 })
 

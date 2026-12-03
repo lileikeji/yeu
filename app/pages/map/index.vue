@@ -511,7 +511,11 @@ const {
 })
 
 /** 真折射跑起来了才去掉 DOM 上的 blur；否则一律走兜底。 */
-const mapGlassActive = computed(() => glassEnabled.value && glassStrengthScale.value > 0 && (webGpuGlassReady.value || mapGlassReady.value))
+/** R2 探针：?glass=css 强制走改造前的 CSS 玻璃，不挂任何折射引擎；仅 dev 生效。 */
+function isGlassCssForced(): boolean {
+  return import.meta.dev && mapDevQuery.value?.glass === 'css'
+}
+const mapGlassActive = computed(() => !isGlassCssForced() && glassEnabled.value && glassStrengthScale.value > 0 && (webGpuGlassReady.value || mapGlassReady.value))
 /** 探针据此断言 old/new 确实走了不同引擎，而不是两路都回落。 */
 const glassEngine = computed<'css' | 'webgl2' | 'webgpu'>(() => {
   if (!mapGlassActive.value) return 'css'
@@ -733,6 +737,13 @@ onBeforeUnmount(() => {
 
 async function syncMapGlass(): Promise<void> {
   if (!import.meta.client) return
+  if (isGlassCssForced()) {
+    stopMapGlass()
+    destroyWebGpuGlass()
+    resetWebGpuGlassRetry()
+    sheetCollapsePhase.value = 'off'
+    return
+  }
   if (!glassEnabled.value || window.innerWidth >= 768) {
     stopMapGlass()
     destroyWebGpuGlass()
@@ -1255,9 +1266,9 @@ if (import.meta.dev && typeof window !== 'undefined') {
     const glass = params.get('glass')
     params.delete('glass')
     const query = module.parseMapDevQuery(`?${params.toString()}`)
-    mapDevQuery.value = glass === 'old' || glass === 'new' ? { ...query, glass } : query
+    mapDevQuery.value = glass === 'old' || glass === 'new' || glass === 'css' ? { ...query, glass } : query
     // 查询参数是异步解析的：只有 ?glass=new 需要在解析完成后补挂一次 WebGPU 骨架。
-    if (glass === 'new') void syncMapGlass()
+    if (glass === 'new' || glass === 'css') void syncMapGlass()
   })
 }
 type MapDevFixture = 'none' | 'pins200' | 'cluster' | 'bus' | 'line'
@@ -3611,6 +3622,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
       >
         <LazyMapTransitPanel
           variant="sheet"
+          :glass-engine="glassEngine"
           :open="false"
           :directions="transitDirections"
           :fetched-at="transitFetchedAt"
@@ -4075,6 +4087,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
           :base-style="mapBaseStyle"
           :display-options="mapDisplayOptions"
           :glass-refraction="glassEnabled"
+          :glass-engine="glassEngine"
           @close="displaySettingsOpen = false"
           @set-base-style="setMapBaseStyle"
           @toggle-option="toggleDisplayOption"
@@ -4356,6 +4369,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
       :fetched-at="busFetchedAt"
       :left-offset="sidebarCollapsed ? '1rem' : '19rem'"
       :user-location="userLocation"
+      :glass-engine="glassEngine"
       @select-route="busSelectedRouteId = $event"
     />
 
@@ -4372,6 +4386,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
       :selected-direction="transitSelectedDirection"
       :location="transitMyLocation"
       :left-offset="sidebarCollapsed ? '1rem' : '19rem'"
+      :glass-engine="glassEngine"
       @focus-stop="focusTransitStop"
       @focus-vehicle="focusTransitVehicleFromPanel"
       @select-direction="changeTransitDirection"

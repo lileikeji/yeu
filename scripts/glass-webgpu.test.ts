@@ -136,6 +136,16 @@ test('玻璃目标带稳定 id，交通/叮叮车按视图替换 sheet', () => {
   assert.match(page, /const signature = targets\.map\(target => target\.id\)\.join\(','\)/)
   assert.match(page, /workspace\.setAttribute\('data-glass-targets', signature\)/)
   assert.match(page, /else workspace\.removeAttribute\('data-glass-targets'\)/)
+  // css 档只在 dev 强制，用来给面板提供「改造前 CSS」基线。
+  assert.match(page, /function isGlassCssForced\(\): boolean/)
+  assert.match(page, /mapDevQuery\.value\?\.glass === 'css'/)
+  assert.match(page, /glass === 'new' \|\| glass === 'css'/)
+  assert.match(page, /:glass-engine="glassEngine"/)
+  // 引擎档必须摘掉 DOM backdrop，否则玻璃 quad 与 CSS 双绘。
+  assert.match(read('app/components/map/DisplaySettingsPanel.vue'), /glassRefracting\s*\?\s*'bg-transparent backdrop-blur-none'/)
+  assert.match(read('app/components/map/DisplaySettingsPanel.vue'), /'bg-\[color-mix\(in_srgb,var\(--surface\)_62%,transparent\)\] backdrop-blur-\[12px\] backdrop-saturate-115'/)
+  assert.match(read('app/components/MapTransitPanel.vue'), /glassRefracting \? '' : 'backdrop-blur-\[3px\]'/)
+  assert.doesNotMatch(read('app/components/MapBusRoutePanel.vue'), /glassEngine/)
 })
 
 function roundBBox(box: { left: number, top: number, width: number, height: number } | null): { left: number, top: number, width: number, height: number } | null {
@@ -227,22 +237,31 @@ test('软纹理尺寸按 1/20 取整且不小于 4px', () => {
   assert.deepEqual(softSizeFor(100, 59), { width: 5, height: 4 })
 })
 
+test('面板比较取 12 帧中位，避免单帧抖动拖走结论', async () => {
+  const { medianOf } = await import('../scripts/probe-glass-parity.mjs')
+  assert.equal(medianOf([]), 0)
+  assert.equal(medianOf([4, 1, 3]), 3)
+  assert.equal(medianOf([1, 2, 3, 10]), 2.5)
+})
+
 const panelFixture = (id: string) => ({
   id,
   label: id,
   query: `glassPanel=${id}`,
-  oldEngine: 'webgl2',
+  cssEngine: 'css',
   newEngine: 'webgpu',
-  oldRect: { left: 10, top: 100, width: 300, height: 400 },
+  cssRect: { left: 10, top: 100, width: 300, height: 400 },
   newRect: { left: 10, top: 100, width: 300, height: 400 },
+  cssBackdropFilter: 'blur(12px) saturate(1.15)',
+  newBackdropFilter: 'none',
   newTargets: `dock,${id}`,
   newQuads: `dock,${id}`,
   dockRect: id === 'display-settings' ? { left: 0, top: 52, width: 390, height: 42 } : null,
   rect: { left: 10, top: 100, width: 300, height: 400 },
   comparison: { mean: 0.5, diffPercent: 0.6 },
-  oldFrames: 12,
+  cssFrames: 12,
   newFrames: 12,
-  oldErrors: [],
+  cssErrors: [],
   newErrors: []
 })
 
@@ -269,7 +288,10 @@ test('parity 判据能识别档位、兜底适配器、负控与空画布', asyn
   assert.match(checkParity({ ...parityRun, panels: parityRun.panels.map(panel => (panel.id === 'transit-panel' ? { ...panel, newQuads: 'dock,pin' } : panel)) }).join(' '), /未进入新引擎实际 quad 列表/)
   assert.match(checkParity({ ...parityRun, panels: parityRun.panels.map(panel => (panel.id === 'display-settings' ? { ...panel, dockRect: { left: 0, top: 0, width: 0, height: 0 } } : panel)) }).join(' '), /缺少可见 dock 矩形/)
   assert.match(checkParity({ ...parityRun, panels: parityRun.panels.map(panel => (panel.id === 'transit-panel' ? { ...panel, newTargets: 'dock,pin' } : panel)) }).join(' '), /未进入新引擎 target 列表/)
-  assert.match(checkParity({ ...parityRun, panels: parityRun.panels.map(panel => (panel.id === 'transit-panel' ? { ...panel, oldFrames: 3 } : panel)) }).join(' '), /帧数不足/)
+  assert.match(checkParity({ ...parityRun, panels: parityRun.panels.map(panel => (panel.id === 'transit-panel' ? { ...panel, cssFrames: 3 } : panel)) }).join(' '), /帧数不足/)
+  assert.match(checkParity({ ...parityRun, panels: parityRun.panels.map(panel => (panel.id === 'transit-panel' ? { ...panel, cssEngine: 'webgl2' } : panel)) }).join(' '), /transit-panel CSS 基线应为 css/)
+  assert.match(checkParity({ ...parityRun, panels: parityRun.panels.map(panel => (panel.id === 'transit-panel' ? { ...panel, newBackdropFilter: 'blur(12px)' } : panel)) }).join(' '), /双绘/)
+  assert.match(checkParity({ ...parityRun, panels: parityRun.panels.map(panel => (panel.id === 'transit-panel' ? { ...panel, cssBackdropFilter: 'none' } : panel)) }).join(' '), /CSS 档缺少 backdrop-filter/)
   assert.match(checkParity({ ...parityRun, oldInfo: { engine: 'webgl2' }, newInfo: { engine: 'webgl2' } }).join(' '), /new 档位应为 webgpu/)
   assert.match(checkParity({ ...parityRun, newInfo: { engine: 'webgpu', scale: '100 m', glassRect: { left: 0, top: 44, width: 390, height: 800 }, adapter: { fallback: true } } }).join(' '), /CPU 兜底/)
   assert.match(checkParity({ ...parityRun, newInfo: { ...parityRun.newInfo, adapter: { fallback: false, software: true } } }).join(' '), /CPU 兜底或软件渲染/)
@@ -292,7 +314,7 @@ test('parity 判据能识别档位、兜底适配器、负控与空画布', asyn
   assert.match(checkParity({ ...parityRun, panels: [] }).join(' '), /面板场景数量应为 3/)
   assert.match(checkParity({ ...parityRun, panels: parityRun.panels.map((panel, index) => index === 0 ? { ...panel, newEngine: 'webgl2' } : panel) }).join(' '), /display-settings 新档位应为 webgpu/)
   assert.match(checkParity({ ...parityRun, panels: parityRun.panels.map((panel, index) => index === 1 ? { ...panel, comparison: { mean: 4, diffPercent: 2 } } : panel) }).join(' '), /transit-panel 面板差异超预算/)
-  assert.match(checkParity({ ...parityRun, panels: parityRun.panels.map((panel, index) => index === 2 ? { ...panel, newRect: { left: 20, top: 100, width: 300, height: 400 } } : panel) }).join(' '), /bus-panel old\/new 面板矩形不一致/)
+  assert.match(checkParity({ ...parityRun, panels: parityRun.panels.map((panel, index) => index === 2 ? { ...panel, newRect: { left: 20, top: 100, width: 300, height: 400 } } : panel) }).join(' '), /bus-panel css\/webgpu 面板矩形不一致/)
   // 良性 console warning 不参与判据。
   assert.deepEqual(checkParity({ ...parityRun, newErrors: [{ kind: 'console', text: '[Vue warn] hydration' }] }), [])
   // 接线烟测：探针必须读 DOM 档位并保留负控 URL。
@@ -309,7 +331,13 @@ test('parity 判据能识别档位、兜底适配器、负控与空画布', asyn
   assert.ok(source.includes('panels: (run?.panels ?? [])'))
   assert.match(source, /newQuads: panel\.newQuads/)
   assert.match(source, /dockRect: panel\.dockRect/)
-  assert.ok(source.includes('panel.oldFrames !== FRAMES'))
+  assert.ok(source.includes('panel.cssFrames !== FRAMES'))
+  assert.ok(source.includes('export function medianOf'))
+  assert.ok(source.includes(`metric: 'median'`))
+  assert.ok(source.includes('glass=css'))
+  assert.ok(source.includes('panelBackdropFilter'))
+  assert.ok(source.includes(`panel.cssEngine !== 'css'`))
+  assert.ok(source.includes('panel.newBackdropFilter'))
   const { PANEL_SCENARIOS } = await import('../scripts/probe-glass-parity.mjs')
   assert.deepEqual(PANEL_SCENARIOS.map((panel: { id: string }) => panel.id), ['display-settings', 'transit-panel', 'bus-panel'])
 })

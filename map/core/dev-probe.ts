@@ -15,7 +15,7 @@ export interface MapDevQuery {
   lng: number
   zoom: number
   bearing: number
-  glass: 'old' | 'new'
+  glass: 'old' | 'new' | 'css'
   overlay: 'provider' | 'webgpu'
   fixture: 'none' | 'pins200'
   measure: 'off' | 'dom'
@@ -70,7 +70,7 @@ export function parseMapDevQuery(search: string): MapDevQuery {
     // zoom 落到 16 时才允许整数级 bearing，其余沿用缺省 0，避免「带个 zoom 就顺手转图」。
     zoom,
     bearing: readNumber(params, 'bearing', 0, 0, DEV_MAX_BEARING),
-    glass: readEnum(params, 'glass', ['old', 'new'] as const, 'old'),
+    glass: readEnum(params, 'glass', ['old', 'new', 'css'] as const, 'old'),
     overlay: readEnum(params, 'overlay', ['provider', 'webgpu'] as const, 'provider'),
     fixture: readEnum(params, 'fixture', ['none', 'pins200'] as const, 'none'),
     measure: readEnum(params, 'measure', ['off', 'dom'] as const, 'off')
