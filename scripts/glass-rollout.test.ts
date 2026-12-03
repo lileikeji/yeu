@@ -7,16 +7,19 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
+  GLASS_DEVICE_STORAGE_KEY,
   GLASS_HOLDOUT_RATIO_INITIAL,
   glassRolloutBucket,
   hashGlassDeviceId,
   isGlassHoldout,
   normalizeGlassHoldoutRatio,
+  resolveGlassDeviceId,
   resolveGlassRollout
 } from '../app/gpu/glass/rollout'
 import {
   createGlassTelemetry,
   reportGlassFallback,
+  reportGlassOldInstantiated,
   reportGlassPageerror,
   reportGlassRolloutExposed,
   type GlassTelemetryEvent
@@ -133,19 +136,29 @@ test('ratio 越界与非有限值收敛到 safeguards', () => {
   assert.equal(resolve('device-1', Number.NaN), 'webgl2')
 })
 
-test('空 deviceId 按未知设备留在 webgl2', () => {
+test('空 deviceId 按未知设备留在 webgl2，强制项也不放行', () => {
   assert.equal(resolve('', 0), 'webgl2')
-  assert.equal(resolve('', 0, 'webgpu'), 'webgpu')
+  assert.equal(resolve('', 0, 'webgpu'), 'webgl2')
+})
+
+test('分桶值钉死，改语义必须同步改这个断言', () => {
+  assert.equal(glassRolloutBucket('device-0'), 46)
+  assert.equal(glassRolloutBucket('device-1'), 65)
+  assert.equal(glassRolloutBucket('device-2'), 8)
+  assert.equal(resolve('device-0', 50), 'webgl2')
+  assert.equal(resolve('device-1', 50), 'webgpu')
 })
 
 test('埋点动作名满足 visitorTrackSchema 的 action 约束', () => {
   const { events, telemetry } = capture()
-  reportGlassRolloutExposed(telemetry, { deviceId: 'device-1', path: '/map', variant: 'webgpu', bucket: 42, ratio: 5 })
+  reportGlassRolloutExposed(telemetry, { deviceId: 'device-1', path: '/map', variant: 'webgpu', ratio: 5 })
   reportGlassFallback(telemetry, { deviceId: 'device-1', path: '/map', reason: 'device-lost' })
-  reportGlassPageerror(telemetry, { deviceId: 'device-1', path: '/map', message: 'boom' })
+  reportGlassOldInstantiated(telemetry, { deviceId: 'device-1', path: '/map' })
+  reportGlassPageerror(telemetry, { deviceId: 'device-1', path: '/map', variant: 'webgpu', message: 'boom' })
   assert.deepEqual(events.map(event => event.action), [
     'glass_rollout_exposed',
     'glass_fallback',
+    'old_glass_instantiated',
     'glass_pageerror'
   ])
   for (const event of events) assert.match(event.action, /^[a-z0-9_:-]{1,64}$/)
@@ -153,20 +166,47 @@ test('埋点动作名满足 visitorTrackSchema 的 action 约束', () => {
 
 test('埋点只发哈希，带出分桶与变体', () => {
   const { events, telemetry } = capture()
-  reportGlassRolloutExposed(telemetry, { deviceId: 'device-42', path: '/map', variant: 'webgl2', bucket: 7, ratio: 5 })
+  reportGlassRolloutExposed(telemetry, { deviceId: 'device-42', path: '/map', variant: 'webgl2', ratio: 5 })
   const [event] = events
   assert.equal(event.meta.device_id_hash, hashGlassDeviceId('device-42').toString(16))
   assert.notEqual(event.meta.device_id_hash, 'device-42')
   assert.equal(event.meta.glass_variant, 'webgl2')
-  assert.equal(event.meta.bucket, 7)
+  assert.equal(event.meta.bucket, glassRolloutBucket('device-42'))
   assert.equal(event.meta.holdout_ratio, 5)
   assert.equal(event.path, '/map')
 })
 
 test('pageerror 文本截断到 200 字符', () => {
   const { events, telemetry } = capture()
-  reportGlassPageerror(telemetry, { deviceId: 'device-1', message: 'x'.repeat(500) })
+  reportGlassPageerror(telemetry, { deviceId: 'device-1', variant: 'webgpu', message: 'x'.repeat(500) })
   assert.equal(String(events[0].meta.message).length, 200)
+  assert.equal(events[0].meta.glass_variant, 'webgpu')
+})
+
+test('旧实现实例化事件带 webgl2 与哈希', () => {
+  const { events, telemetry } = capture()
+  reportGlassOldInstantiated(telemetry, { deviceId: 'device-42', path: '/map' })
+  assert.equal(events[0].action, 'old_glass_instantiated')
+  assert.equal(events[0].meta.glass_variant, 'webgl2')
+  assert.equal(events[0].meta.device_id_hash, hashGlassDeviceId('device-42').toString(16))
+})
+
+test('设备 id 复用 storage，缺失时生成并回写', () => {
+  const store = new Map<string, string>()
+  const storage = {
+    getItem: (key: string) => store.get(key) ?? null,
+    setItem: (key: string, value: string) => { store.set(key, value) }
+  }
+  const first = resolveGlassDeviceId(storage)
+  assert.ok(first.length > 0)
+  assert.equal(resolveGlassDeviceId(storage), first)
+  assert.equal(store.get(GLASS_DEVICE_STORAGE_KEY), first)
+  assert.ok(resolveGlassDeviceId(null).length > 0)
+  const denied = {
+    getItem: () => { throw new Error('denied') },
+    setItem: () => { throw new Error('denied') }
+  }
+  assert.ok(resolveGlassDeviceId(denied).length > 0)
 })
 
 test('传输同步抛错或异步拒绝都不冒泡到调用方', async () => {

@@ -55,12 +55,56 @@ export function isGlassHoldout(deviceId: string, ratio: number): boolean {
  */
 export function resolveGlassRollout(input: GlassRolloutInput): GlassVariant {
   if (input.forced === 'webgl2') return 'webgl2'
+  if (!input.deviceId) return 'webgl2'
   if (!supportsWebGpu(input.supportsWebGpu)) return 'webgl2'
   if (input.forced === 'webgpu') return 'webgpu'
-  if (!input.deviceId) return 'webgl2'
   return isGlassHoldout(input.deviceId, input.ratio) ? 'webgl2' : 'webgpu'
 }
 
 function supportsWebGpu(probe: boolean | undefined): boolean {
   return probe ?? hasWebGpu()
+}
+
+/** 匿名 device id 的存储键；只存随机 uuid，不采设备指纹字段。 */
+export const GLASS_DEVICE_STORAGE_KEY = 'yeu:glass-device:v1'
+
+export interface GlassDeviceStorage {
+  getItem: (key: string) => string | null
+  setItem: (key: string, value: string) => void
+}
+
+/**
+ * 读取或生成稳定匿名 device id。存储不可用（隐私模式、SSR）时返回本次随机 id，
+ * 调用方照样能跑分桶，只是下次进页可能换桶。
+ */
+export function resolveGlassDeviceId(storage: GlassDeviceStorage | null = defaultGlassStorage()): string {
+  if (!storage) return createGlassDeviceId()
+  try {
+    const stored = storage.getItem(GLASS_DEVICE_STORAGE_KEY)
+    if (stored) return stored
+  } catch {
+    return createGlassDeviceId()
+  }
+  const deviceId = createGlassDeviceId()
+  try {
+    storage.setItem(GLASS_DEVICE_STORAGE_KEY, deviceId)
+  } catch {
+    // 隐私模式禁止写入：本次会话内仍可用
+  }
+  return deviceId
+}
+
+function createGlassDeviceId(): string {
+  const cryptoApi = globalThis.crypto
+  if (cryptoApi && typeof cryptoApi.randomUUID === 'function') return cryptoApi.randomUUID()
+  return `glass-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+}
+
+function defaultGlassStorage(): GlassDeviceStorage | null {
+  if (typeof window === 'undefined') return null
+  try {
+    return window.localStorage
+  } catch {
+    return null
+  }
 }

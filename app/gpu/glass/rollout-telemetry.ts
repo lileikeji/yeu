@@ -4,9 +4,9 @@
  * 只上报 device id 的 FNV-1a 哈希，原始 id 不出端。
  */
 import { plainFetch } from '../../utils/plain-fetch'
-import { hashGlassDeviceId, type GlassVariant } from './rollout'
+import { glassRolloutBucket, hashGlassDeviceId, type GlassVariant } from './rollout'
 
-export type GlassTelemetryAction = 'glass_rollout_exposed' | 'glass_fallback' | 'glass_pageerror'
+export type GlassTelemetryAction = 'glass_rollout_exposed' | 'glass_fallback' | 'glass_pageerror' | 'old_glass_instantiated'
 
 export interface GlassTelemetryEvent {
   action: GlassTelemetryAction
@@ -46,7 +46,7 @@ export function createGlassTelemetry(transport: GlassTelemetryTransport = visito
 
 export function reportGlassRolloutExposed(
   telemetry: GlassTelemetry,
-  input: GlassReportInput & { variant: GlassVariant, bucket: number, ratio: number }
+  input: GlassReportInput & { variant: GlassVariant, ratio: number }
 ): void {
   telemetry.report({
     action: 'glass_rollout_exposed',
@@ -54,7 +54,7 @@ export function reportGlassRolloutExposed(
     meta: {
       device_id_hash: hashDevice(input.deviceId),
       glass_variant: input.variant,
-      bucket: input.bucket,
+      bucket: glassRolloutBucket(input.deviceId),
       holdout_ratio: input.ratio
     }
   })
@@ -77,14 +77,30 @@ export function reportGlassFallback(
 
 export function reportGlassPageerror(
   telemetry: GlassTelemetry,
-  input: GlassReportInput & { message: string }
+  input: GlassReportInput & { variant: GlassVariant, message: string }
 ): void {
   telemetry.report({
     action: 'glass_pageerror',
     path: resolveReportPath(input.path),
     meta: {
       device_id_hash: hashDevice(input.deviceId),
+      glass_variant: input.variant,
       message: input.message.slice(0, 200)
+    }
+  })
+}
+
+/** 旧实现被实例化：E6 回落率的分子。只在旧管线 start() / getContext('webgl2') 成功后调用。 */
+export function reportGlassOldInstantiated(
+  telemetry: GlassTelemetry,
+  input: GlassReportInput
+): void {
+  telemetry.report({
+    action: 'old_glass_instantiated',
+    path: resolveReportPath(input.path),
+    meta: {
+      device_id_hash: hashDevice(input.deviceId),
+      glass_variant: 'webgl2'
     }
   })
 }
