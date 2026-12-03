@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { resolveGlassIntent, shouldRequestWebGpuGlass } from '../app/gpu/glass/intent'
+import { normalizeGlassDevOverride, resolveGlassIntent, shouldRequestWebGpuGlass } from '../app/gpu/glass/intent'
 
 // 页面接线只能读源码：DOM 生命周期、事件监听与调用顺序无法从纯函数断言。
 const page = readFileSync(new URL('../app/pages/map/index.vue', import.meta.url), 'utf8')
@@ -40,9 +40,22 @@ test('只有 dev new 绕过能力检查，产品路径需 WebGPU 与 deviceId �
   assert.equal(shouldRequestWebGpuGlass({ devGlass: null, hasGpu: true, rolloutVariant: 'webgpu', deviceId: 'd1' }), true)
 })
 
+test('dev ?glass 在 setup 期同步归一，不依赖异步探针', () => {
+  assert.equal(normalizeGlassDevOverride('new'), 'new')
+  assert.equal(normalizeGlassDevOverride('old'), 'old')
+  assert.equal(normalizeGlassDevOverride('css'), 'css')
+  assert.equal(normalizeGlassDevOverride(['webgpu', 'new']), null)
+  assert.equal(normalizeGlassDevOverride(undefined), null)
+  assert.match(page, /const glassDevOverride = computed<GlassDevOverride>\(\(\) =>/)
+  assert.match(page, /import\.meta\.dev \? normalizeGlassDevOverride\(route\.query\.glass\) : null/)
+  assert.match(page, /devGlass: import\.meta\.dev \? glassDevOverride\.value : null/)
+  assert.doesNotMatch(page, /glassDevOverride\.value = explicitGlass/)
+})
+
 test('页面把状态注入纯决策，不在模板里重复判断', () => {
   assert.match(page, /resolveGlassIntentDecision\(\{/)
   assert.match(page, /shouldRequestWebGpuGlass\(\{/)
+  assert.match(page, /normalizeGlassDevOverride\(route\.query\.glass\)/)
 })
 
 test('暴露事件区分「拿到裁决」与「真正尝试 WebGPU」，后者才进 E6 分母', () => {

@@ -7,6 +7,12 @@ import type { GlassVariant } from './rollout'
 
 export type GlassDevOverride = 'new' | 'old' | 'css' | null
 
+/** URL 里的 ?glass 可重复且任意，这里同步归一成白名单值，挂载期不依赖异步探针。 */
+export function normalizeGlassDevOverride(value: unknown): GlassDevOverride {
+  const first = Array.isArray(value) ? value[0] : value
+  return first === 'new' || first === 'old' || first === 'css' ? first : null
+}
+
 export interface GlassIntentInput {
   devGlass: GlassDevOverride
   rolloutVariant: GlassVariant

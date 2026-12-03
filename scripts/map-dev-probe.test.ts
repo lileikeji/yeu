@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import test from 'node:test'
 
 import {
@@ -16,7 +17,8 @@ import {
   buildFixturePolyline,
   buildPinFixture,
   measureDevAnchors,
-  parseMapDevQuery
+  parseMapDevQuery,
+  resolveFixturePinIndices
 } from '../map/core/dev-probe'
 
 /** zoom 16 下 Web Mercator 每度对应多少屏幕像素（maplibre 512px 世界，bearing 0、无 pitch）。 */
@@ -105,19 +107,22 @@ test('?fixture=pins200：20×10 等距网格，相邻中心 ≥18px', () => {
   assert.ok(Math.abs(midLat - DEV_DEFAULT_CENTER.lat) < 1e-9)
 })
 
-test('?fixture=cluster/bus 取两簇相邻网格，覆盖真实重叠 regime', () => {
+test('?fixture=cluster/bus 由 dev-probe 解析两簇相邻网格，页面不自抄索引', () => {
+  const page = readFileSync(new URL('../app/pages/map/index.vue', import.meta.url), 'utf8')
+  assert.match(page, /probe\.resolveFixturePinIndices\(mapDevFixture\)/)
+  assert.doesNotMatch(page, /\[0, 1, 2, 3\], \[100, 101, 102, 103\]/)
   const pins = buildPinFixture()
-  const groups = [
-    { name: 'cluster', indices: [[0, 1, 2, 3], [100, 101, 102, 103]] },
-    { name: 'bus', indices: [[45, 46, 47], [54, 55, 56]] }
-  ]
-  for (const group of groups) {
-    assert.equal(group.indices.length, 2, group.name + ' 应有两簇')
+  const expectedTotals = { cluster: 8, bus: 6 } as const
+  for (const name of ['cluster', 'bus'] as const) {
+    const groups = resolveFixturePinIndices(name)
+    assert.equal(groups.length, 2, name + ' 应有两簇')
+    assert.equal(new Set(groups.flat()).size, groups.flat().length, name + ' 索引不得重复')
+    assert.ok(groups.flat().length >= expectedTotals[name], name + ' 总计数不得退化')
     const centers: Array<{ lng: number, lat: number }> = []
-    for (const indices of group.indices) {
-      assert.ok(indices.length >= 3, group.name + ' 每簇至少 3 个元素')
+    for (const indices of groups) {
+      assert.ok(indices.length >= 3, name + ' 每簇至少 3 个元素')
       const cluster = indices.map(index => pins[index]!)
-      assert.ok(cluster.every(Boolean), group.name + ' 索引必须落在 fixture 内')
+      assert.ok(cluster.every(Boolean), name + ' 索引必须落在 fixture 内')
       const lngs = cluster.map(pin => pin.lng)
       const lats = cluster.map(pin => pin.lat)
       assert.ok(Math.max(...lngs) - Math.min(...lngs) <= DEV_FIXTURE_PIN_LNG_STEP * 4)
@@ -125,7 +130,7 @@ test('?fixture=cluster/bus 取两簇相邻网格，覆盖真实重叠 regime', (
       centers.push({ lng: lngs.reduce((a, b) => a + b, 0) / lngs.length, lat: lats.reduce((a, b) => a + b, 0) / lats.length })
     }
     assert.ok(Math.abs(centers[0]!.lng - centers[1]!.lng) > DEV_FIXTURE_PIN_LNG_STEP * 5
-      || Math.abs(centers[0]!.lat - centers[1]!.lat) > DEV_FIXTURE_PIN_LAT_STEP * 2, group.name + ' 两簇必须分离')
+      || Math.abs(centers[0]!.lat - centers[1]!.lat) > DEV_FIXTURE_PIN_LAT_STEP * 2, name + ' 两簇必须分离')
   }
 })
 

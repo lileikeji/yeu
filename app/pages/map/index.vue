@@ -19,7 +19,7 @@ import type { WebGpuGlassSurface } from '~/gpu/glass/webgpu'
 import { hasWebGpu } from '~/gpu/device'
 import { useGlassRollout } from '~/composables/useGlassRollout'
 import { setGlassIntendedVariant } from '~/gpu/glass/legacy-instantiated'
-import { resolveGlassIntent as resolveGlassIntentDecision, shouldRequestWebGpuGlass, type GlassDevOverride } from '~/gpu/glass/intent'
+import { normalizeGlassDevOverride, resolveGlassIntent as resolveGlassIntentDecision, shouldRequestWebGpuGlass, type GlassDevOverride } from '~/gpu/glass/intent'
 import { isStaleOverlayAttempt, nextOverlayRetry, overlayFallbackNotice, resolveOverlayAvailability, shouldHideProviderLayers } from '~/gpu/overlay/availability'
 import { campusMapReferencePlaces } from '~~/data/seeds/preview-places'
 import { amapImportedPlaces } from '~~/data/seeds/amap-imported-places'
@@ -77,7 +77,9 @@ const glassPanelParam = import.meta.dev && import.meta.client
 // T-047 W5 灰度：deviceId 稳定分桶决定新/旧玻璃引擎，dev 的 ?glass= 覆盖优先。
 const glassRollout = useGlassRollout()
 /** 只记录 URL 显式出现的 ?glass=...：dev 探针默认值不能压过用户偏好。 */
-const glassDevOverride = ref<GlassDevOverride>(null)
+const glassDevOverride = computed<GlassDevOverride>(() =>
+  import.meta.dev ? normalizeGlassDevOverride(route.query.glass) : null
+)
 
 /** 引擎自动择优：dev 的 ?glass 优先；否则按 T-047 灰度裁决，能走 WebGPU 就请求，adapter 失败在挂载阶段回落 WebGL2。 */
 function resolveGlassIntent() {
@@ -1315,7 +1317,6 @@ if (import.meta.dev && typeof window !== 'undefined') {
     params.delete('glass')
     const query = module.parseMapDevQuery(`?${params.toString()}`)
     const explicitGlass = glass === 'old' || glass === 'new' || glass === 'css' ? glass : null
-    glassDevOverride.value = explicitGlass
     mapDevQuery.value = explicitGlass ? { ...query, glass: explicitGlass } : query
     // 查询参数是异步解析的：只有 ?glass=new 需要在解析完成后补挂一次 WebGPU 骨架。
     if (glass === 'new' || glass === 'css') void syncMapGlass()
@@ -1382,8 +1383,9 @@ const mapDevFixturePins = computed(() => {
     : []
   if (mapDevFixture === 'pins200') return points
   // 两簇各 4 点 / 3 点：同簇取网格相邻位，才能覆盖真实聚集而非稀疏抽样。
-  if (mapDevFixture === 'cluster') return [[0, 1, 2, 3], [100, 101, 102, 103]].flat().map(index => points[index]!).filter(Boolean)
-  if (mapDevFixture === 'bus') return [[45, 46, 47], [54, 55, 56]].flat().map(index => points[index]!).filter(Boolean)
+  if (mapDevFixture === 'cluster' || mapDevFixture === 'bus') {
+    return probe.resolveFixturePinIndices(mapDevFixture).flat().map(index => points[index]!).filter(Boolean)
+  }
   return []
 })
 const mapDevFixtureLine = computed(() => {

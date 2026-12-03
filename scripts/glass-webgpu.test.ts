@@ -73,7 +73,7 @@ test('webgpu.ts 走共享 device 与全屏 quad 骨架', () => {
 
 test('地图页玻璃段只认 dev 的显式 ?glass，缺省自动择优', () => {
   const page = read('app/pages/map/index.vue')
-  assert.match(page, /const glassDevOverride = ref<GlassDevOverride>\(null\)/)
+  assert.match(page, /const glassDevOverride = computed<GlassDevOverride>\(\(\) =>/)
   assert.match(page, /resolveGlassIntentDecision\(\{[\s\S]*?rolloutVariant: glassRollout\.variant,[\s\S]*?supportsWebGpu: glassRollout\.supportsWebGpu/)
   assert.match(page, /import\('~\/gpu\/glass\/webgpu'\)/)
   // R2：挂载前注入底图源与目标提供者。
@@ -152,6 +152,7 @@ test('玻璃目标带稳定 id，交通/叮叮车按视图替换 sheet', () => {
   assert.match(page, /function isGlassCssForced\(\): boolean/)
   assert.match(page, /return import\.meta\.dev && glassDevOverride\.value === 'css'/)
   assert.match(page, /shouldRequestWebGpuGlass\(\{/)
+  assert.doesNotMatch(page, /glass-engine-preference=|glass-web-gpu-supported=/)
   assert.match(page, /:glass-engine="glassEngine"/)
   // 引擎档必须摘掉 DOM backdrop，否则玻璃 quad 与 CSS 双绘。
   assert.match(read('app/components/map/DisplaySettingsPanel.vue'), /glassRefracting\s*\?\s*'bg-transparent backdrop-blur-none'/)

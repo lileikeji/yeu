@@ -89,6 +89,14 @@ export const DEV_FIXTURE_PIN_LNG_STEP = 0.0002
 export const DEV_FIXTURE_PIN_LAT_STEP = 0.00017
 export const DEV_FIXTURE_LINE_POINTS = 30
 
+export type MapDevPinFixture = 'cluster' | 'bus'
+
+/** 两簇相邻网格索引：cluster 4+4、bus 3+3，覆盖真实重叠而不是稀疏抽样。 */
+export function resolveFixturePinIndices(fixture: MapDevPinFixture): number[][] {
+  if (fixture === 'cluster') return [[0, 1, 2, 3], [100, 101, 102, 103]]
+  return [[45, 46, 47], [54, 55, 56]]
+}
+
 /** 20×10 等距网格，以中心对称铺开；相邻中心距离在 zoom 16 下 ≥18px。 */
 export function buildPinFixture(center: GeoPoint = DEV_DEFAULT_CENTER): GeoPoint[] {
   const points: GeoPoint[] = []
