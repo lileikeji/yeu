@@ -107,7 +107,7 @@ const OBSERVED_LAYER_IDS = [
  * overlay 已重绘、接管期间需要隐藏的图层：POI 图钉与标签、校车车标与线路、聚合。
  * 聚合由覆盖层自己按屏幕格聚类表达，provider 的聚合层留着会与覆盖层图钉重叠成双画。
  */
-const OVERLAY_COVERED_LAYER_IDS = [
+export const OVERLAY_COVERED_LAYER_IDS = [
   CLUSTER_LAYER_ID,
   CLUSTER_COUNT_LAYER_ID,
   POI_LAYER_ID,

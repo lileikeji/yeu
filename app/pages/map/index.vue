@@ -1572,13 +1572,14 @@ function refreshMapDevOverlay(): void {
       if (routeLine.length > 1) lines.push(routeLine)
     }
   }
-  const colored = pins.reduce((sum, pin) => sum + (pin.color ? 1 : 0), 0)
-  const vertexCount = lines.reduce((sum, line) => sum + line.length, 0)
-  const signature = pins.length + ':' + lines.length + ':' + pins[0]?.x + ',' + pins[0]?.y + ':' + (pins[pins.length - 1]?.x ?? 0) + ',' + (pins[pins.length - 1]?.y ?? 0) + ':' + colored + ':' + vertexCount
+  // 失效键要覆盖每个 pin 的身份与坐标：只比数量与首末点，中间聚合换成员时签名不变，
+  // mapDevPins 会停在旧簇上，点击命中已不存在的 cluster id。场景真没变时字符串相等，快路径仍在。
+  const lineSignature = lines.map(line => line.map(point => point.x + ',' + point.y).join(' ')).join(' ')
+  const signature = pins.map(pin => pin.id + ',' + pin.x + ',' + pin.y + ',' + (pin.color ?? '')).join(';') + '|' + lineSignature
   if (signature !== mapDevSignature) {
     mapDevSignature = signature
     mapDevPins.value = pins
-    mapDevLine.value = lines.map(line => line.map(point => point.x + ',' + point.y).join(' ')).join(' ')
+    mapDevLine.value = lineSignature
   }
   mapDevClusters.value = clusters
   if (hideProviderLayers) mapDevOverlay?.setScene(pins, lines)
@@ -1660,6 +1661,8 @@ function clearMapOverlayRetry(): void {
 }
 
 function showProviderLayers(): void {
+  // 覆盖层接管时摘下的是细粒度图层，setBusinessLayersVisible(true) 对已打开的开关是空操作，救不回来。
+  mapProvider.value?.setOverlayCoveredLayers?.(false)
   if (!mapDevLayersHidden) return
   mapDevLayersHidden = false
   mapProvider.value?.setBusinessLayersVisible?.(true)

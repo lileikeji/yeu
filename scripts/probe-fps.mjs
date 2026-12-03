@@ -605,14 +605,17 @@ async function runSaturation(browser, headless) {
   }
 }
 
-function flagEngineWindow(problems, label, scenario) {
+function flagEngineWindow(problems, label, scenario, requiredEngine) {
   const window = scenario?.engine
   if (!window) return
   const changes = Array.isArray(window.changes) ? window.changes : []
-  if (!changes.length && window.start === window.end) return
+  const start = window.start ?? 'none'
+  const end = window.end ?? 'none'
+  // 稳定但引擎不对（例如 new 场景整段跑在 webgl2）同样作废：样本必须是要求的引擎。
+  if (!changes.length && start === requiredEngine && end === requiredEngine) return
   const path = changes.length
     ? changes.map(change => `${change.from ?? 'none'}→${change.to ?? 'none'}`).join(' → ')
-    : `${window.start ?? 'none'} → ${window.end ?? 'none'}`
+    : `${start} → ${end}`
   scenario.invalid = 'engine-changed'
   problems.push(`${label} 测窗内引擎变化 ${path}，样本作废`)
 }
@@ -634,7 +637,7 @@ export function collectFpsProblems(run, baseline = null, saturation = null) {
     if (scenario?.frameCost && scenario.frameCost.maxGapMs > 250) {
       problems.push(`场景 ${name} 出现 ${scenario.frameCost.maxGapMs}ms 长帧`)
     }
-    flagEngineWindow(problems, `场景 ${name}`, scenario)
+    flagEngineWindow(problems, `场景 ${name}`, scenario, 'webgpu')
   }
 
   if (run.dragModes?.half !== 'pointer') problems.push('半屏拖拽没有命中真实地图画布')
@@ -659,7 +662,7 @@ export function collectFpsProblems(run, baseline = null, saturation = null) {
     }
     for (const name of SCENARIO_NAMES) {
       if (!baseline.scenarios?.[name]) problems.push(`old 基线缺少场景 ${name}`)
-      flagEngineWindow(problems, `old 基线场景 ${name}`, baseline.scenarios?.[name])
+      flagEngineWindow(problems, `old 基线场景 ${name}`, baseline.scenarios?.[name], 'webgl2')
       const next = run.scenarios?.[name]?.fps
       const base = baseline.scenarios?.[name]?.fps
       const ratio = typeof next === 'number' && typeof base === 'number' && base > 0 ? next / base : null
@@ -676,7 +679,7 @@ export function collectFpsProblems(run, baseline = null, saturation = null) {
     for (const name of ['expanded-static', 'expanded-drag']) {
       const scenario = saturation.scenarios?.[name]
       if (!scenario || !(scenario.frames > 0) || !(scenario.fps > 0)) problems.push(`饱和场景缺少 ${name} 帧`)
-      flagEngineWindow(problems, `饱和场景 ${name}`, scenario)
+      flagEngineWindow(problems, `饱和场景 ${name}`, scenario, 'webgpu')
     }
     if (saturation.dragModes?.expanded !== 'pointer') problems.push('饱和场景拖拽没有命中真实地图画布')
     const movement = saturation.dragMovement?.expanded

@@ -450,6 +450,10 @@ test('overlay production: 页面接线与单一路径绘制', () => {
   assert.match(page, /fallbackOverlayToProvider\('lost', generation\)/)
   assert.match(page, /fallbackOverlayToProvider\('init', generation\)/)
   assert.match(page, /setBusinessLayersVisible\?\.\(true\)/)
+  // 恢复提供方图层前先解除细粒度覆盖，否则 POI / 聚合 / 校车一直缺在图上。
+  assert.match(page, /function showProviderLayers\(\): void \{\r?\n {2}\/\/[^\n]*\r?\n {2}mapProvider\.value\?\.setOverlayCoveredLayers\?\.\(false\)/)
+  // 覆盖层失效键必须带每个 pin 的 id 与坐标；只比数量与首末点会命中已不存在的 cluster id。
+  assert.match(page, /const signature = pins\.map\(pin => pin\.id \+ ',' \+ pin\.x \+ ',' \+ pin\.y/)
   assert.match(page, /mapOverlayMountGeneration \+= 1/)
   assert.match(page, /const stale = \(\): boolean => generation !== mapOverlayMountGeneration/)
   assert.match(page, /if \(!mapDevLayersHidden\) return/)
@@ -479,7 +483,37 @@ test('overlay production: 覆盖物接管后只隐藏它重绘的图层', () => 
   assert.match(coreProvider, /setOverlayCoveredLayers\?\(covered: boolean\): void/)
   assert.match(maplibreProvider, /const OVERLAY_COVERED_LAYER_IDS = \[/)
   assert.match(maplibreProvider, /setOverlayCoveredLayers\(covered: boolean\): void \{/)
+  // 高德侧要留覆盖状态：重建聚合 / 标点时按它决定是否上屏，否则覆盖期间又被挂回来。
+  const amapProvider = readFileSync(resolve('map/providers/amap/provider.ts'), 'utf8')
+  assert.match(amapProvider, /private overlayCovered = false/)
+  assert.match(amapProvider, /if \(this\.overlayCovered === covered\) return/)
+  assert.match(amapProvider, /if \(!this\.businessLayersVisible \|\| this\.overlayCovered\) cluster\.setMap\(null\)/)
+  assert.match(amapProvider, /if \(this\.businessLayersVisible && !this\.overlayCovered\) this\.map\.add\(marker\)/)
   assert.match(page, /provider\.setOverlayCoveredLayers\?\.\(false\)/)
+})
+
+test('overlay production: 双绘判定与 provider 的 OVERLAY_COVERED_LAYER_IDS 同源', () => {
+  const maplibreProvider = readFileSync(resolve('map/providers/maplibre/provider.ts'), 'utf8')
+  const layerIds = new Map(
+    [...maplibreProvider.matchAll(/const ([A-Z_]+_LAYER_ID) = '([^']+)'/g)].map(match => [match[1]!, match[2]!])
+  )
+  const declaration = /export const OVERLAY_COVERED_LAYER_IDS = \[([\s\S]*?)\]/.exec(maplibreProvider)
+  assert.ok(declaration, 'provider 必须导出 OVERLAY_COVERED_LAYER_IDS')
+  const providerIds = declaration![1]!
+    .split(',')
+    .map(item => item.trim())
+    .filter(Boolean)
+    .map(name => layerIds.get(name))
+  assert.deepEqual(providerIds, probe.OVERLAY_COVERED_LAYER_IDS)
+  // transit 路线 / 站点 / 车辆是本 PR 有意留给 provider 的，不能算双绘。
+  assert.deepEqual(probe.visibleBusinessLayers({
+    'yeu-preview-poi-pins': true,
+    'yeu-bus-vehicles': true,
+    'yeu-transit-route-lines': true,
+    'yeu-transit-terminals': true,
+    'yeu-transit-vehicle-dots': true,
+    'yeu-bus-stop-dots': true
+  }), ['yeu-preview-poi-pins', 'yeu-bus-vehicles'])
 })
 
 test('overlay production: 探针旧档显式 old、新档走默认开关', () => {

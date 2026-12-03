@@ -181,11 +181,24 @@ async function readLastHit(page) {
   }))
 }
 
-/** WebGPU ready 后 provider 业务图层必须全部隐藏；任何仍可见的层都算双绘。 */
+/**
+ * 与 map/providers/maplibre/provider.ts 的 OVERLAY_COVERED_LAYER_IDS 保持一致：
+ * 只有覆盖层真正重绘的图层算双绘。校车站点、终点与校外公交是本 PR 有意留给 provider 的。
+ */
+export const OVERLAY_COVERED_LAYER_IDS = [
+  'yeu-preview-clusters',
+  'yeu-preview-cluster-count',
+  'yeu-preview-poi-pins',
+  'yeu-preview-poi-labels',
+  'yeu-preview-selected-poi-label',
+  'yeu-bus-route-lines',
+  'yeu-bus-vehicles',
+  'yeu-bus-vehicle-icons'
+]
+
+/** WebGPU ready 后覆盖层已重绘的图层必须隐藏；transit 路线 / 站点 / 车辆不在其中。 */
 export function visibleBusinessLayers(layers = {}) {
-  return Object.entries(layers)
-    .filter(([id, visible]) => visible && /(poi|cluster|bus|transit)/.test(id))
-    .map(([id]) => id)
+  return OVERLAY_COVERED_LAYER_IDS.filter(id => Boolean(layers[id]))
 }
 
 function layerVisible(layers, id) {

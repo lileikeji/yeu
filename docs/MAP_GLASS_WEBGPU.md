@@ -19,7 +19,7 @@
 
 ## 2. 局域网真机调试（可信 HTTPS）
 
-`window.isSecureContext` 只对可信来源为真。局域网 `http://<电脑局域网 IP>:3013` 不是安全上下文，`navigator.gpu` 会缺失，页面只会落到 `css` 回落——拿这种环境签 G1/G2 等于签了一份没跑过 WebGPU 的数据。真机签字必须走被手机信任的 HTTPS。
+`window.isSecureContext` 只对可信来源为真。局域网 `http://<电脑局域网 IP>:3013` 不是安全上下文，`navigator.gpu` 会缺失，页面回落到 WebGL2 旧折射（旧渲染器可用时；只有关掉玻璃或旧渲染器不可用才落 `css`）——拿这种环境签 G1/G2 等于签了一份没跑过 WebGPU 的数据。真机签字必须走被手机信任的 HTTPS。
 
 1. 电脑与手机接同一 Wi-Fi；电脑防火墙放行 3013 端口。
 2. 本机装一次 [mkcert](https://github.com/FiloSottile/mkcert) 并信任本地 CA：`mkcert -install`。
@@ -29,7 +29,7 @@
 6. 手机访问 `https://<电脑局域网 IP>:3013/map?glass=new&fps=1`。地址栏必须是 `https`；被降级回 `http` 时后续数字一律无效。
 7. **签字前先验安全上下文**：手机浏览器控制台执行 `window.isSecureContext`，必须为 `true`；再执行 `Boolean(navigator.gpu)`，必须为 `true`。任一为假就停在这里先修证书信任，不要记 G1/G2。
 8. 左上看浮层：`<fps> fps · <engine>`。engine 不是 `webgpu` 时先查 `chrome://gpu` / Safari 功能开关，不要直接记 G1/G2。
-9. iOS 18+ 在「设置 → App → Safari → 高级 → 功能标志」；iOS 17 及更早在「设置 → Safari → 高级 → 功能标志」。确认 WebGPU 可用；不可用时本轮只记 `css` 回落，不签 G1/G2。
+9. iOS 18+ 在「设置 → App → Safari → 高级 → 功能标志」；iOS 17 及更早在「设置 → Safari → 高级 → 功能标志」。确认 WebGPU 可用；不可用时本轮回落 WebGL2 旧折射（旧渲染器不可用才记 `css`），不签 G1/G2。
 
 ## 3. G1 视觉一致性（每个目标各一遍）
 

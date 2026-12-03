@@ -231,6 +231,8 @@ interface PendingTextureUpload {
   height: number
   captureWidth: number
   captureHeight: number
+  /** 分配帧的 bbox：安装时据此对齐纹理内容，避免等待 validation 期间面板移动导致错位。 */
+  bbox?: GlassBBox
   previous: GPUTexture | null
   settled: boolean
   error: GPUError | null
@@ -566,7 +568,7 @@ export class WebGpuGlassSurface implements GlassSurface {
     })
   }
 
-  private upload(capture: GlassCapture): boolean {
+  private upload(capture: GlassCapture, bbox: GlassBBox): boolean {
     const device = this.device
     if (!device) return false
     const pending = this.pendingSource
@@ -585,6 +587,7 @@ export class WebGpuGlassSurface implements GlassSurface {
       this.textureHeight = pending.height
       this.captureWidth = pending.captureWidth
       this.captureHeight = pending.captureHeight
+      if (pending.bbox) this.uploadedBBox = pending.bbox
       this.bindGroup = null
       this.textureUploaded = true
       this.lastUploadAt = performance.now()
@@ -621,6 +624,7 @@ export class WebGpuGlassSurface implements GlassSurface {
         height,
         captureWidth: capture.width,
         captureHeight: capture.height,
+        bbox,
         previous,
         settled: false,
         error: null
@@ -670,6 +674,7 @@ export class WebGpuGlassSurface implements GlassSurface {
     }).catch(() => {})
     this.captureWidth = capture.width
     this.captureHeight = capture.height
+    this.uploadedBBox = bbox
     this.textureUploaded = true
     this.lastUploadAt = performance.now()
     this.uploadSoft(capture)
@@ -824,7 +829,7 @@ export class WebGpuGlassSurface implements GlassSurface {
     if (due) {
       const source = scene.source()
       const capture = source ? this.capture?.capture(source, bbox, viewport) : null
-      if (capture && this.upload(capture)) this.uploadedBBox = bbox
+      if (capture) this.upload(capture, bbox)
     }
     if (!this.textureUploaded || !this.uploadedBBox) {
       this.clear()

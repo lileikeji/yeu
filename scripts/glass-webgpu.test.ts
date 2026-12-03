@@ -71,6 +71,16 @@ test('webgpu.ts 走共享 device 与全屏 quad 骨架', () => {
   assert.match(source, /clamp\(col, vec3f\(0\.0\), vec3f\(1\.0\)\) \* alpha, alpha/)
 })
 
+test('pending 纹理安装时提交分配帧 bbox，不再用安装帧覆盖', () => {
+  const source = read('app/gpu/glass/webgpu.ts')
+  assert.match(source, /bbox\?: GlassBBox/)
+  assert.match(source, /if \(pending\.bbox\) this\.uploadedBBox = pending\.bbox/)
+  assert.match(source, /private upload\(capture: GlassCapture, bbox: GlassBBox\): boolean/)
+  assert.match(source, /if \(capture\) this\.upload\(capture, bbox\)/)
+  // soft 是整帧缩略图，上传不带 bbox，安装时也不能顺手改 uploadedBBox。
+  assert.match(source, /this\.uploadSoft\(capture\)/)
+})
+
 test('地图页玻璃段只认 dev 的显式 ?glass，缺省自动择优', () => {
   const page = read('app/pages/map/index.vue')
   assert.match(page, /const glassDevOverride = computed<GlassDevOverride>\(\(\) =>/)

@@ -93,6 +93,31 @@ test('测窗内只换值不换终点（changes 有记录、start===end）也必�
   assert.match(problems[0], /expanded-static 测窗内引擎变化 webgpu→webgl2/)
 })
 
+test('测窗内引擎稳定但不对（整段跑在 webgl2）也必须作废', () => {
+  const run = buildRun({
+    scenarios: scenariosOf({
+      'half-static': { engine: { start: 'webgl2', end: 'webgl2', changes: [] } }
+    })
+  })
+  const problems = collectFpsProblems(run, buildBaseline(), buildSaturation())
+  assert.equal(problems.length, 1)
+  assert.match(problems[0], /场景 half-static 测窗内引擎变化 webgl2 → webgl2，样本作废/)
+  assert.equal((run.scenarios['half-static'] as { invalid?: string }).invalid, 'engine-changed')
+})
+
+test('old 基线窗要求整段 webgl2：稳定窗通过，回落窗作废', () => {
+  const stable = buildBaseline({
+    scenarios: { ...baselineScenarios(), 'half-static': { fps: 60, engine: { start: 'webgl2', end: 'webgl2', changes: [] } } }
+  })
+  assert.deepEqual(collectFpsProblems(buildRun(), stable, buildSaturation()), [])
+  const dropped = buildBaseline({
+    scenarios: { ...baselineScenarios(), 'expanded-drag': { fps: 60, engine: { start: 'webgpu', end: 'webgl2', changes: [{ from: 'webgpu', to: 'webgl2' }] } } }
+  })
+  const problems = collectFpsProblems(buildRun(), dropped, buildSaturation())
+  assert.equal(problems.length, 1)
+  assert.match(problems[0], /old 基线场景 expanded-drag 测窗内引擎变化 webgpu→webgl2/)
+})
+
 test('拖拽没真的移动地图：run 按像素位移阈值判失败', () => {
   const run = buildRun({ dragMovement: { half: movement(false, 0.001), expanded: movement(true, 0.08) } })
   const problems = collectFpsProblems(run, buildBaseline(), buildSaturation())
