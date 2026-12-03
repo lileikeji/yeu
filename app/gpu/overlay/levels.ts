@@ -26,3 +26,8 @@ export interface PinInstance extends ScreenPoint {
   /** 可选填充色；缺省用 PIN_COLOR（POI 红），校车车标用 BUS_COLOR。 */
   color?: string
 }
+
+/** 按填充色取期望图钉；缺色按 PIN_COLOR 处理，返回副本避免调用方改写场景。 */
+export function pinsForColor(pins: readonly PinInstance[], color: string = PIN_COLOR): PinInstance[] {
+  return pins.filter(pin => (pin.color ?? PIN_COLOR) === color).map(pin => ({ ...pin }))
+}

@@ -15,6 +15,12 @@ import { safeExternalHref } from '~/utils/safe-external-href'
 import { markPanelOriginFromPoint, readTriggerPoint } from '~/utils/panel-origin'
 import { parsePublicPhoneContacts } from '~/utils/public-phone-contact'
 import type { GlassTarget } from '~/composables/useMapGlassRefraction'
+import type { WebGpuGlassSurface } from '~/gpu/glass/webgpu'
+import { hasWebGpu } from '~/gpu/device'
+import { useGlassRollout } from '~/composables/useGlassRollout'
+import { setGlassIntendedVariant } from '~/gpu/glass/legacy-instantiated'
+import { normalizeGlassDevOverride, resolveGlassIntent as resolveGlassIntentDecision, shouldRequestWebGpuGlass, type GlassDevOverride } from '~/gpu/glass/intent'
+import { isStaleOverlayAttempt, nextOverlayRetry, overlayFallbackNotice, resolveOverlayAvailability, shouldHideProviderLayers } from '~/gpu/overlay/availability'
 import { campusMapReferencePlaces } from '~~/data/seeds/preview-places'
 import { amapImportedPlaces } from '~~/data/seeds/amap-imported-places'
 import { amapImportedAreas } from '~~/data/seeds/amap-imported-areas'
@@ -64,6 +70,30 @@ useSeoMeta({
 })
 
 const route = useRoute()
+// R1 探针入口：只改 dev 下打开哪个玻璃面板，不参与生产状态机。
+const glassPanelParam = import.meta.dev && import.meta.client
+  ? new URLSearchParams(window.location.search).get('glassPanel')
+  : null
+// T-047 W5 灰度：deviceId 稳定分桶决定新/旧玻璃引擎，dev 的 ?glass= 覆盖优先。
+const glassRollout = useGlassRollout()
+/** 只记录 URL 显式出现的 ?glass=...：dev 探针默认值不能压过用户偏好。 */
+const glassDevOverride = computed<GlassDevOverride>(() =>
+  import.meta.dev ? normalizeGlassDevOverride(route.query.glass) : null
+)
+
+/** 引擎自动择优：dev 的 ?glass 优先；否则按 T-047 灰度裁决，能走 WebGPU 就请求，adapter 失败在挂载阶段回落 WebGL2。 */
+function resolveGlassIntent() {
+  return resolveGlassIntentDecision({
+    devGlass: import.meta.dev ? glassDevOverride.value : null,
+    rolloutVariant: glassRollout.variant,
+    supportsWebGpu: glassRollout.supportsWebGpu
+  })
+}
+function handleGlassWindowError(event: ErrorEvent): void {
+  const message = event.message || ''
+  if (!/webgpu|glass/i.test(message)) return
+  glassRollout.reportPageerror(message)
+}
 // Temporarily keep the official floor-plan data available without exposing a
 // public entry point. Re-enable this switch when the plan is ready to return.
 const OFFICIAL_PLAN_ENTRY_VISIBLE = false
@@ -382,34 +412,104 @@ const glassChipsElement = ref<HTMLElement | null>(null)
 const pinPopoverElement = ref<{ rootElement?: HTMLElement | null } | null>(null)
 const glassSourceElement = ref<HTMLElement | null>(null)
 const glassEnabled = ref(true)
+/**
+ * R3 负控：dev 下允许 ?glassStrength=0..4 压低目标强度，探针用它证明自己看得见差异。
+ * 生产恒为 1，查询参数不参与。
+ */
+function readGlassDevStrengthScale(): number {
+  if (!import.meta.dev || typeof window === 'undefined') return 1
+  const raw = new URLSearchParams(window.location.search).get('glassStrength')
+  if (raw === null) return 1
+  const value = Number(raw)
+  return Number.isFinite(value) && value >= 0 && value <= 4 ? value : 1
+}
 /** 低帧降级档：1 → 0.4 → 0（0 = 停渲染，回退 CSS blur）。 */
-const glassStrengthScale = ref(1)
+const glassStrengthScale = ref(readGlassDevStrengthScale())
 let glassLowFpsSamples = 0
+/** dev ?glass=new 时接管 glassLayerElement 的 WebGPU 引擎；生产恒为 null。 */
+let webGpuGlass: WebGpuGlassSurface | null = null
+let webGpuGlassCanvas: HTMLCanvasElement | null = null
+let webGpuGlassMounting = false
+const WEBGPU_GLASS_MAX_RETRIES = 3
+const WEBGPU_GLASS_RETRY_DELAY_MS = 350
+let webGpuGlassRetries = 0
+let webGpuGlassRetryTimer: ReturnType<typeof setTimeout> | null = null
+/** WebGPU 管线真的建起来后才去掉 DOM 上的 backdrop-filter。 */
+const webGpuGlassReady = ref(false)
+
+/** dev-only `?fps=1` 浮层：只读页面 rAF 计数，不参与玻璃或地图逻辑。 */
+const glassFpsOverlayVisible = ref(false)
+const glassFpsDisplay = ref(0)
+let glassFpsOverlayRaf = 0
+function startGlassFpsOverlay(): void {
+  if (!import.meta.dev || !import.meta.client || glassFpsOverlayVisible.value) return
+  if (new URLSearchParams(window.location.search).get('fps') !== '1') return
+  glassFpsOverlayVisible.value = true
+  let frames = 0
+  let started = performance.now()
+  const tick = (now: number): void => {
+    frames += 1
+    if (now - started >= 500) {
+      glassFpsDisplay.value = Math.round((frames * 1000 / (now - started)) * 10) / 10
+      frames = 0
+      started = now
+    }
+    glassFpsOverlayRaf = requestAnimationFrame(tick)
+  }
+  glassFpsOverlayRaf = requestAnimationFrame(tick)
+}
+function stopGlassFpsOverlay(): void {
+  if (glassFpsOverlayRaf) cancelAnimationFrame(glassFpsOverlayRaf)
+  glassFpsOverlayRaf = 0
+}
 
 /**
- * 4 个玻璃目标。参数按 T-018 spec 起步值，用 390×844 截图校对后定稿（见回执）。
+ * 最多 6 个玻璃目标。参数按 T-018 spec 起步值，用 390×844 截图校对后定稿（见回执）。
  * T-020 起底部面板不再是 target：折射画布在地图 z-18、面板 z-30，面板里 header 与提示行
  * 会被折射出来的楼栋标注顶穿（半屏态实测可读性不达标），面板改用 66% 白纱 + blur(2px)（T-033 R7 已与折射态统一）。
  * 返回空数组等于不渲染，所以关开关 / 降级到 0 都不需要另写停机分支。
  */
+let glassTargetsSignature = ''
 function resolveGlassTargets(): GlassTarget[] {
   if (!glassEnabled.value || glassStrengthScale.value <= 0) return []
   const targets: GlassTarget[] = []
-  const push = (element: HTMLElement | null, radius: number, strengthMul: number, frost: number, rim = 1, bandEdges: 'all' | 'top' = 'all', radiusPx?: number, band = 0): void => {
-    if (element) targets.push({ element, radius, radiusPx, strengthMul: strengthMul * glassStrengthScale.value, frost, rim, bandEdges, band })
+  const push = (id: string, element: HTMLElement | null, radius: number, strengthMul: number, frost: number, rim = 1, bandEdges: 'all' | 'top' = 'all', radiusPx?: number, band = 0): void => {
+    if (element) targets.push({ id, element, radius, radiusPx, strengthMul: strengthMul * glassStrengthScale.value, frost, rim, bandEdges, band })
   }
-  push(glassChipsElement.value, 0.5, 2, 0.25)
+  push('dock', glassChipsElement.value, 0.5, 2, 0.25)
   // T-030：面板左右那两条乳白竖带来自边缘 band（0.043 原先是圆角半径，被 band 一起吃了）。
   // radius 收到 0.008，band 交给 bandEdges='top' 只由上边驱动：左右是屏幕边，没有水切面语义。
   // 圆角的裁切在外壳 CSS，rim 仍为 0；顶边高光与折射保留。
   // 2026-11-23 用户「左上角右上角还有白色的亮条」：quad 只按 0.008 比例算圆角（≈2.6px），
   // 比 CSS 的 26px 圆角小一圈，方角就从面板圆弧外露出来变成白色小亮条。按 CSS 圆角实传 26px。
   // frost 归 0：96% 白纱下这层雾化本来也看不见，但它会在面板圆角外缘叠出一圈白亮边。
-  push(mobileSheetElement.value, 0.008, 3, 1, 0, 'top', 26, 16)
+  // 交通/叮叮车视图改用独立 target id 指向 sheet 外壳：子面板根是透明内容层，
+  // 若再叠一个 sheet quad 会让同一块玻璃雾化翻倍，探针也无法分面板点名。
+  const panelElement = (id: string): HTMLElement | null =>
+    typeof document === 'undefined'
+      ? null
+      : document.querySelector<HTMLElement>(`[data-glass-target="${id}"]`)
+  // 交通/叮叮车的玻璃面就是 sheet 外壳本身（面板根是透明内容层）：用同一个 element 和同一组
+  // 圆弧/顶边参数，旧 WebGL2 与新 WebGPU 才在画同一块表面，探针裁剪面板子矩形做定点比较。
+  if (mapSheetView.value === 'transit') push('transit-panel', mobileSheetElement.value, 0.008, 3, 1, 0, 'top', 26, 16)
+  else if (mapSheetView.value === 'bus') push('bus-panel', mobileSheetElement.value, 0.008, 3, 1, 0, 'top', 26, 16)
+  else push('sheet', mobileSheetElement.value, 0.008, 3, 1, 0, 'top', 26, 16)
   // 点位浮窗：圆角 14 CSS px 按短边换算（T-035）。比例 0.055 是按 262 宽度猜的，卡片变高后
   // 折算出的圆角只有 8px，与 CSS 的 14px 不同心，四角露出白月牙。四边都有水切面 → bandEdges='all' + rim 1。
-  push(pinPopoverElement.value?.rootElement ?? null, 0.055, 2.2, 0.16, 1, 'all', 14)
+  push('pin', pinPopoverElement.value?.rootElement ?? null, 0.055, 2.2, 0.16, 1, 'all', 14)
+  // 显示设置是独立浮层：8px 圆角按 CSS px 实传，1px 描边交给 rim。
+  push('display-settings', panelElement('display-settings'), 0.1, 1.4, 0.85, 1, 'all', 8)
   // T-033：搜索胶囊已并入底部合成块，这里不再单独注册 target。
+  // 探针据此证明面板确实进了引擎的 target 列表，而不是只在 DOM 里有一块静态面板。
+  if (import.meta.dev && import.meta.client) {
+    const workspace = document.querySelector('.map-workspace')
+    const signature = targets.map(target => target.id).join(',')
+    if (workspace && signature !== glassTargetsSignature) {
+      glassTargetsSignature = signature
+      if (signature) workspace.setAttribute('data-glass-targets', signature)
+      else workspace.removeAttribute('data-glass-targets')
+    }
+  }
   return targets
 }
 
@@ -417,6 +517,7 @@ const {
   attach: attachMapGlass,
   start: startMapGlass,
   stop: stopMapGlass,
+  detach: detachMapGlass,
   setUploadFrozen: setMapGlassUploadFrozen,
   ready: mapGlassReady,
   fps: mapGlassFps
@@ -432,7 +533,17 @@ const {
 })
 
 /** 真折射跑起来了才去掉 DOM 上的 blur；否则一律走兜底。 */
-const mapGlassActive = computed(() => glassEnabled.value && mapGlassReady.value && glassStrengthScale.value > 0)
+/** dev ?glass=css 强制改造前的 CSS 玻璃，用来给探针提供基线。 */
+function isGlassCssForced(): boolean {
+  return import.meta.dev && glassDevOverride.value === 'css'
+}
+const mapGlassActive = computed(() => !isGlassCssForced() && glassEnabled.value && glassStrengthScale.value > 0 && (webGpuGlassReady.value || mapGlassReady.value))
+/** 探针据此断言 old/new 确实走了不同引擎，而不是两路都回落。 */
+const glassEngine = computed<'css' | 'webgl2' | 'webgpu'>(() => {
+  if (!mapGlassActive.value) return 'css'
+  if (webGpuGlassReady.value) return 'webgpu'
+  return mapGlassReady.value ? 'webgl2' : 'css'
+})
 
 /**
  * 展开/收起这 320ms 里玻璃层一直在画：面板在动，底图没动，所以只冻结底图纹理上传，
@@ -450,11 +561,13 @@ function clearGlassTransitionTimer(): void {
 function endGlassTransition(): void {
   clearGlassTransitionTimer()
   setMapGlassUploadFrozen(false)
+  webGpuGlass?.setFrozen(false)
   sheetTransitioning.value = false
 }
 
 function beginGlassTransition(): void {
   setMapGlassUploadFrozen(true)
+  webGpuGlass?.setFrozen(true)
   sheetTransitioning.value = true
   // transitionend 可能被吞掉（快速连点、中途反向拖拽、tab 切走）：
   // 用略长于动画的兜底定时器保证一定能恢复，不让折射卡在暂停态。
@@ -493,16 +606,203 @@ function setGlassRefraction(enabled: boolean): void {
   glassEnabled.value = enabled
 }
 
+function isWebGpuGlassRequested(): boolean {
+  return shouldRequestWebGpuGlass({
+    devGlass: import.meta.dev ? glassDevOverride.value : null,
+    hasGpu: hasWebGpu(),
+    rolloutVariant: glassRollout.variant,
+    deviceId: glassRollout.deviceId
+  })
+}
+/** 挂载与 device.lost 重连共用同一套前置条件，避免等待期关玻璃或转桌面宽后还挂画布。 */
+function shouldMountWebGpuGlass(layer: HTMLElement): boolean {
+  return isWebGpuGlassRequested()
+    && glassEnabled.value
+    && window.innerWidth < 768
+    && glassLayerElement.value === layer
+}
+
+function attachLegacyGlass(layer: HTMLElement): void {
+  try {
+    attachMapGlass(layer)
+    startMapGlass()
+  } catch {
+    layer.replaceChildren()
+    stopMapGlass()
+  }
+}
+
+/** WebGPU 初始化没有超时保护时，requestAdapter 挂住会让旧路径一直停着。 */
+function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
+  return new Promise<T>((resolve) => {
+    const timer = setTimeout(() => resolve(fallback), ms)
+    void promise.then(
+      (value) => {
+        clearTimeout(timer)
+        resolve(value)
+      },
+      () => {
+        clearTimeout(timer)
+        resolve(fallback)
+      }
+    )
+  })
+}
+
+function clearWebGpuGlassRetry(): void {
+  if (webGpuGlassRetryTimer === null) return
+  clearTimeout(webGpuGlassRetryTimer)
+  webGpuGlassRetryTimer = null
+}
+
+function resetWebGpuGlassRetry(): void {
+  clearWebGpuGlassRetry()
+  webGpuGlassRetries = 0
+}
+
+function destroyWebGpuGlass(): void {
+  clearWebGpuGlassRetry()
+  webGpuGlass?.destroy()
+  webGpuGlass = null
+  webGpuGlassReady.value = false
+  webGpuGlassCanvas?.remove()
+  webGpuGlassCanvas = null
+}
+
+/**
+ * dev ?glass=new：在玻璃层里挂 WebGPU 骨架。
+ * 拿不到 device 或管线建不起来就回落旧 WebGL2 折射，页面不留黑屏。
+ */
+async function mountWebGpuGlass(layer: HTMLElement): Promise<void> {
+  if (webGpuGlass) {
+    webGpuGlass.resize(layer.clientWidth || 1, layer.clientHeight || 1, window.devicePixelRatio || 1)
+    return
+  }
+  if (webGpuGlassMounting) return
+  webGpuGlassMounting = true
+  try {
+    // 新引擎按灰度裁决进入：动态 import，未命中的设备不背这段 chunk。
+    const [{ WebGpuGlassSurface }, { resolveGlassLevel }] = await Promise.all([
+      import('~/gpu/glass/webgpu'),
+      import('~/gpu/glass/surface')
+    ])
+    // await 期间可能已关玻璃、跨过 768 或换了层：直接放弃，不把旧路径重新拉起。
+    if (!shouldMountWebGpuGlass(layer)) return
+    const level = await resolveGlassLevel('webgpu')
+    if (level !== 'webgpu') {
+      // await 期间可能已关玻璃或跨到桌面宽：此时不再拉起旧路径。
+      if (!shouldMountWebGpuGlass(layer)) return
+      // 拿不到 adapter/device：这是真实的初始化失败，必须进回落率分子。
+      glassRollout.reportFallback('level-unavailable')
+      attachLegacyGlass(layer)
+      return
+    }
+    if (!shouldMountWebGpuGlass(layer)) return
+    // 确认走 WebGPU 后才停旧路径：提前停会在中途 return 时留下两条路都不画。
+    detachMapGlass()
+    const canvas = document.createElement('canvas')
+    canvas.setAttribute('aria-hidden', 'true')
+    canvas.style.position = 'absolute'
+    canvas.style.inset = '0'
+    canvas.style.width = '100%'
+    canvas.style.height = '100%'
+    canvas.style.display = 'block'
+    canvas.style.pointerEvents = 'none'
+    canvas.dataset.glassCanvas = 'webgpu'
+    // 底图 canvas 在 0 层，新画布固定在 1 层，合成顺序不靠 DOM 顺序碰运气。
+    canvas.style.zIndex = '1'
+    layer.append(canvas)
+    const surface = new WebGpuGlassSurface()
+    // device 丢失时 surface 已 self-destroy；这里负责把页面切回旧路径或重新 attach。
+    surface.onLost = () => {
+      if (webGpuGlass !== surface) return
+      destroyWebGpuGlass()
+      if (!shouldMountWebGpuGlass(layer)) return
+      // device.lost 后重建最多 3 次；仍失败再回旧路径，避免无限重连。
+      if (webGpuGlassRetries < WEBGPU_GLASS_MAX_RETRIES) {
+        webGpuGlassRetries += 1
+        const delay = WEBGPU_GLASS_RETRY_DELAY_MS * webGpuGlassRetries
+        webGpuGlassRetryTimer = setTimeout(() => {
+          webGpuGlassRetryTimer = null
+          void syncMapGlass()
+        }, delay)
+        return
+      }
+      if (!shouldMountWebGpuGlass(layer)) return
+      glassRollout.reportFallback('device-lost')
+      setGlassIntendedVariant('webgpu', 'device-lost')
+      attachLegacyGlass(layer)
+    }
+    // 每帧现取：底图 canvas 可能被 provider 重建，目标元素也会随面板状态变化。
+    surface.setScene({
+      source: () => {
+        const mapCanvas = mapElement.value?.querySelector('canvas')
+        return mapCanvas instanceof HTMLCanvasElement ? mapCanvas : null
+      },
+      targets: resolveGlassTargets
+    })
+    webGpuGlass = surface
+    webGpuGlassCanvas = canvas
+    surface.mount(canvas)
+    const ready = await withTimeout(surface.ready, 3000, false)
+    if (!ready) {
+      // 管线失败：撤掉空画布；旧 canvas 若还在就恢复显示并续画，否则重新 attach。
+      destroyWebGpuGlass()
+      if (shouldMountWebGpuGlass(layer)) {
+        glassRollout.reportFallback('create-failed')
+        attachLegacyGlass(layer)
+      }
+      return
+    }
+    if (webGpuGlass === surface) {
+      webGpuGlassReady.value = true
+      surface.resize(layer.clientWidth || 1, layer.clientHeight || 1, window.devicePixelRatio || 1)
+    }
+  } catch {
+    destroyWebGpuGlass()
+    if (shouldMountWebGpuGlass(layer)) {
+      glassRollout.reportFallback('mount-error')
+      attachLegacyGlass(layer)
+    }
+  } finally {
+    webGpuGlassMounting = false
+  }
+}
+
+onBeforeUnmount(() => {
+  destroyWebGpuGlass()
+  resetWebGpuGlassRetry()
+  stopMapGlass()
+})
+
 async function syncMapGlass(): Promise<void> {
   if (!import.meta.client) return
+  if (isGlassCssForced()) {
+    detachMapGlass()
+    destroyWebGpuGlass()
+    resetWebGpuGlassRetry()
+    sheetCollapsePhase.value = 'off'
+    return
+  }
   if (!glassEnabled.value || window.innerWidth >= 768) {
-    stopMapGlass()
+    detachMapGlass()
+    destroyWebGpuGlass()
+    resetWebGpuGlassRetry()
     sheetCollapsePhase.value = 'off'
     return
   }
   await nextTick()
   const layer = glassLayerElement.value
   if (!layer) return
+  if (isWebGpuGlassRequested()) {
+    // 只有真正尝试新引擎的设备才进 E6 分母（桌面 / 关玻璃 / 从未挂载的不进）。
+    glassRollout.reportExposed(true)
+    await mountWebGpuGlass(layer)
+    return
+  }
+  // 从 WebGPU 切回 WebGL2 时先撤掉新引擎，否则 ready 仍为 true，glassEngine 会继续报 webgpu。
+  destroyWebGpuGlass()
+  resetWebGpuGlassRetry()
   try {
     attachMapGlass(layer)
     startMapGlass()
@@ -707,10 +1007,17 @@ onMounted(() => {
   panelMediaQuery?.addEventListener('change', syncPanelVariant)
   // 面板动效原点要真实坐标：capture 阶段被动记录，不拦事件。
   window.addEventListener('pointerdown', rememberSheetMotionAnchor, { capture: true, passive: true })
+  const glassIntent = resolveGlassIntent()
+  setGlassIntendedVariant(glassIntent.variant, glassIntent.reason)
+  startGlassFpsOverlay()
+  glassRollout.reportExposed()
+  window.addEventListener('error', handleGlassWindowError)
 })
 onBeforeUnmount(() => {
   panelMediaQuery?.removeEventListener('change', syncPanelVariant)
   window.removeEventListener('pointerdown', rememberSheetMotionAnchor, { capture: true })
+  window.removeEventListener('error', handleGlassWindowError)
+  stopGlassFpsOverlay()
 })
 
 function toggleDisplayOption(option: MapDisplayToggleKey): void {
@@ -1003,13 +1310,45 @@ if (import.meta.dev && typeof window !== 'undefined') {
   // 探针实现只在 dev 里按需拉取：静态 import 会把它整段打进生产首页 chunk。
   void import('~~/map/core/dev-probe').then((module) => {
     mapDevProbe.value = module
-    mapDevQuery.value = module.parseMapDevQuery(window.location.search)
+    // ?glass 只切玻璃引擎，不参与 dev 相机覆盖：否则带 ?glass 的探针页会被锁在 zoom 16，
+    // 与自动取景打架，old/new 落在不同比例尺上，像素对比不可比。
+    const params = new URLSearchParams(window.location.search)
+    const glass = params.get('glass')
+    params.delete('glass')
+    const query = module.parseMapDevQuery(`?${params.toString()}`)
+    const explicitGlass = glass === 'old' || glass === 'new' || glass === 'css' ? glass : null
+    mapDevQuery.value = explicitGlass ? { ...query, glass: explicitGlass } : query
+    // 查询参数是异步解析的：只有 ?glass=new 需要在解析完成后补挂一次 WebGPU 骨架。
+    if (glass === 'new' || glass === 'css') void syncMapGlass()
   })
 }
+type MapDevFixture = 'none' | 'pins200' | 'cluster' | 'bus' | 'line'
+const mapDevFixture: MapDevFixture = (() => {
+  if (!import.meta.dev || typeof window === 'undefined') return 'none'
+  const value = new URLSearchParams(window.location.search).get('fixture')
+  return value === 'pins200' || value === 'cluster' || value === 'bus' || value === 'line' ? value : 'none'
+})()
+let mapDevLastHit: string | null = null
+let mapDevLastHitSource: 'dom' | 'canvas' | null = null
 interface MapDevPin { id: string, x: number, y: number, color?: string }
 const mapDevPins = shallowRef<MapDevPin[]>([])
 const mapDevLine = shallowRef('')
 const mapDevOverlayCanvas = ref<HTMLCanvasElement | null>(null)
+const mapDevOverlayHost = ref<HTMLElement | null>(null)
+const mapDevOverlayEngine = ref<'provider' | 'webgpu'>('provider')
+const mapOverlayAvailability = resolveOverlayAvailability({
+  dev: import.meta.dev,
+  search: import.meta.client ? window.location.search : '',
+  hasGpu: hasWebGpu()
+})
+const mapOverlayRequested = mapOverlayAvailability.enabled
+const mapOverlayEnabled = computed(() => mapOverlayRequested || Boolean(mapDevQuery.value?.active))
+const mapOverlayMountNonce = ref(0)
+const mapOverlayClientReady = ref(false)
+let mapOverlayRetries = 0
+let mapOverlayRetryTimer: ReturnType<typeof setTimeout> | null = null
+let mapOverlayMountGeneration = 0
+const mapOverlayFallbackNotice = ref('')
 let mapDevOverlay: import('~/gpu/overlay/renderer').OverlayRenderer | null = null
 let mapDevGeometry: typeof import('~/gpu/overlay/geometry') | null = null
 const mapDevMarks = computed(() => (mapDevProbe.value?.DEV_ANCHORS ?? []).map(anchor => ({
@@ -1019,6 +1358,14 @@ const mapDevMarks = computed(() => (mapDevProbe.value?.DEV_ANCHORS ?? []).map(an
 })))
 let mapDevFrame = 0
 let mapDevRefreshQueued = 0
+/** dev 探针相机锁只覆盖采样窗口，避免自动取景把比例尺拉走；超时后交还用户操作。 */
+const MAP_DEV_CAMERA_LOCK_MS = 30000
+/** 只有 parity/fps/pins 这类探针查询才持续锁相机；普通 dev 打开 lat/lng 只设一次，不覆盖用户操作。 */
+const mapDevCameraProbe = import.meta.dev && import.meta.client
+  && (() => {
+    const params = new URLSearchParams(window.location.search)
+    return params.has('glass') || params.get('fps') === '1' || params.has('fixture')
+  })()
 let mapDevViewportChanges = 0
 let mapDevSignature = ''
 let mapDevLayersHidden = false
@@ -1029,16 +1376,24 @@ const mapDevTransit = shallowRef<{ routes: MapDevRouteLike[], buses: MapDevBusLi
 const mapDevFixturePins = computed(() => {
   const query = mapDevQuery.value
   const probe = mapDevProbe.value
-  return query?.fixture === 'pins200' && probe
-    ? probe.buildPinFixture({ lng: query.lng, lat: query.lat, crs: 'WGS84' })
+  if (!query || !probe) return []
+  const center = { lng: query.lng, lat: query.lat, crs: 'WGS84' as const }
+  const points = mapDevFixture === 'pins200' || mapDevFixture === 'cluster' || mapDevFixture === 'bus'
+    ? probe.buildPinFixture(center)
     : []
+  if (mapDevFixture === 'pins200') return points
+  // 两簇各 4 点 / 3 点：同簇取网格相邻位，才能覆盖真实聚集而非稀疏抽样。
+  if (mapDevFixture === 'cluster' || mapDevFixture === 'bus') {
+    return probe.resolveFixturePinIndices(mapDevFixture).flat().map(index => points[index]!).filter(Boolean)
+  }
+  return []
 })
 const mapDevFixtureLine = computed(() => {
   const query = mapDevQuery.value
   const probe = mapDevProbe.value
-  return query?.fixture === 'pins200' && probe
-    ? probe.buildFixturePolyline({ lng: query.lng, lat: query.lat, crs: 'WGS84' })
-    : []
+  if (!query || !probe) return []
+  if (mapDevFixture !== 'pins200' && mapDevFixture !== 'line') return []
+  return probe.buildFixturePolyline({ lng: query.lng, lat: query.lat, crs: 'WGS84' })
 })
 
 /** 同一份数据挂到 window：探针只读它，不反过来调页面函数。 */
@@ -1050,14 +1405,44 @@ function publishMapDevProbe(payload: MapDevProbeSnapshot): void {
 
 const round2 = (value: number): number => Math.round(value * 100) / 100
 
+function recordMapDevHit(id: string | null, source: 'dom' | 'canvas'): void {
+  mapDevLastHit = id
+  mapDevLastHitSource = source
+  const probe = (window as unknown as Record<string, { lastHit?: string | null, lastHitSource?: string | null }>).__mapProbe
+  if (probe) {
+    probe.lastHit = id
+    probe.lastHitSource = source
+  }
+}
+
+function handleMapDevMapClick(event: MouseEvent): void {
+  const query = mapDevQuery.value
+  const element = mapElement.value
+  if (!element || !query?.active || !mapOverlayRequested || mapDevFixture === 'none') return
+  const rect = element.getBoundingClientRect()
+  const hit = mapDevGeometry?.hitTestPins(mapDevPins.value, event.clientX - rect.left, event.clientY - rect.top, 7) ?? null
+  recordMapDevHit(hit, 'canvas')
+}
+
+/** 覆盖物自己接管命中：provider 业务层隐藏后，按 GPU 图钉位置回选真实 POI。 */
+function handleMapOverlayClick(event: MouseEvent): void {
+  const element = mapElement.value
+  if (!element || mapDevFixture !== 'none' || mapDevOverlayEngine.value !== 'webgpu' || mapDevOverlay?.ready !== true) return
+  const rect = element.getBoundingClientRect()
+  const hit = mapDevGeometry?.hitTestPins(mapDevPins.value, event.clientX - rect.left, event.clientY - rect.top, 7) ?? null
+  if (!hit || hit.startsWith('bus-')) return
+  const poi = filteredPois.value.find(item => item.id === hit)
+  if (poi) selectPoi(poi)
+}
+
 /** 逐帧重算覆盖物：POI / 校车 / 折线 / 三点锚 / 图层 visibility 一次性写进 window.__mapProbe。 */
 function refreshMapDevOverlay(): void {
   const query = mapDevQuery.value
   const provider = mapProvider.value
   const element = mapElement.value
-  if (!query || !provider || !element) return
+  if ((!query?.active && !mapOverlayRequested) || !provider || !element) return
   const project = (point: GeoPoint): { x: number, y: number } | null => provider.projectToScreen?.(point) ?? null
-  const hideProviderLayers = query.overlay === 'webgpu' && mapDevOverlay?.ready === true
+  const hideProviderLayers = shouldHideProviderLayers(mapDevOverlayEngine.value, mapDevOverlay?.ready === true)
   if (hideProviderLayers) {
     const visibility = provider.getLayerVisibility?.() ?? {}
     const leaking = Object.keys(visibility).some(id => visibility[id] && /(poi|bus|transit|cluster)/.test(id))
@@ -1068,10 +1453,12 @@ function refreshMapDevOverlay(): void {
   mapDevLayersHidden = hideProviderLayers
   const pins: MapDevPin[] = []
   const lines: MapDevPin[][] = []
-  if (query.fixture === 'pins200') {
+  if (mapDevFixture !== 'none') {
     for (let index = 0; index < mapDevFixturePins.value.length; index += 1) {
       const screen = project(mapDevFixturePins.value[index]!)
-      if (screen) pins.push({ id: String(index), x: round2(screen.x), y: round2(screen.y) })
+      const id = mapDevFixture === 'cluster' ? 'cluster-' + index : mapDevFixture === 'bus' ? 'bus-' + index : String(index)
+      const color = mapDevFixture === 'bus' ? '#1a6cf5' : undefined
+      if (screen) pins.push({ id, x: round2(screen.x), y: round2(screen.y), color })
     }
     const fixtureLine: MapDevPin[] = []
     for (let index = 0; index < mapDevFixtureLine.value.length; index += 1) {
@@ -1108,26 +1495,35 @@ function refreshMapDevOverlay(): void {
     mapDevLine.value = lines.map(line => line.map(point => point.x + ',' + point.y).join(' ')).join(' ')
   }
   if (hideProviderLayers) mapDevOverlay?.setScene(pins, lines)
+  if (!query?.active) return
   const desiredVisible = provider.getLayerVisibility?.() ?? {}
-  publishMapDevProbe({
+  const lineExpected = mapDevFixture === 'line'
+    ? lines.flatMap(line => line.map(point => ({ id: point.id, x: point.x, y: point.y, kind: 'line' as const, visible: true, size: 2 })))
+    : []
+  const snapshot = {
     provider: provider.id,
     camera: provider.getCamera?.() ?? { zoom: 0, bearing: 0, pitch: 0 },
     providerLayers: desiredVisible,
     glass: query.glass,
     overlay: query.overlay,
-    fixture: query.fixture,
+    fixture: mapDevFixture,
     measure: query.measure,
     pinCount: pins.length,
     pinExpected: pins.map(pin => ({ id: pin.id, x: pin.x, y: pin.y })),
     anchors: mapDevProbe.value?.measureDevAnchors(project) ?? [],
     viewportChanges: mapDevViewportChanges,
-    viewport: { width: element.clientWidth, height: element.clientHeight }
-  })
+    viewport: { width: element.clientWidth, height: element.clientHeight },
+    fixtureName: mapDevFixture,
+    lineExpected,
+    lastHit: mapDevLastHit,
+    lastHitSource: mapDevLastHitSource
+  } as Parameters<typeof publishMapDevProbe>[0] & { fixture: MapDevFixture, fixtureName: MapDevFixture, lineExpected: typeof lineExpected, lastHit: string | null }
+  publishMapDevProbe(snapshot)
 }
 
 /** 单发刷新：tick 与视口回调都只排一次，避免每帧重入。 */
 function scheduleMapDevRefresh(): void {
-  if (!mapDevQuery.value?.active || mapDevRefreshQueued) return
+  if ((!mapDevQuery.value?.active && !mapOverlayRequested) || mapDevRefreshQueued) return
   mapDevRefreshQueued = requestAnimationFrame(() => {
     mapDevRefreshQueued = 0
     refreshMapDevOverlay()
@@ -1161,19 +1557,103 @@ function stopMapDevDpr(): void {
   mapDevDprListener = null
 }
 
-watch(mapDevQuery, (state, _outerPrevious, cleanup) => {
-  if (!state?.active) return
+watch(mapElement, (element, _previous, cleanup) => {
+  if (!element) return
+  element.addEventListener('click', handleMapOverlayClick)
+  cleanup(() => element.removeEventListener('click', handleMapOverlayClick))
+  if (!import.meta.dev) return
+  element.addEventListener('click', handleMapDevMapClick)
+  cleanup(() => element.removeEventListener('click', handleMapDevMapClick))
+}, { immediate: true })
+
+function clearMapOverlayRetry(): void {
+  if (mapOverlayRetryTimer === null) return
+  clearTimeout(mapOverlayRetryTimer)
+  mapOverlayRetryTimer = null
+}
+
+function showProviderLayers(): void {
+  if (!mapDevLayersHidden) return
+  mapDevLayersHidden = false
+  mapProvider.value?.setBusinessLayersVisible?.(true)
+}
+
+function scheduleMapOverlayRetry(): void {
+  const decision = nextOverlayRetry(mapOverlayRetries, mapOverlayAvailability.retryLimit)
+  if (!decision.retry) return
+  mapOverlayRetries = decision.retries
+  mapOverlayRetryTimer = setTimeout(() => {
+    mapOverlayRetryTimer = null
+    mapOverlayMountNonce.value += 1
+  }, decision.delayMs)
+}
+
+/** device.lost / 初始化失败 / 重试耗尽：先恢复 provider 图层，再退避重建，页面始终有图。 */
+function fallbackOverlayToProvider(reason: string, generation?: number): void {
+  if (isStaleOverlayAttempt(generation, mapOverlayMountGeneration)) return
+  mapDevOverlay?.destroy()
+  mapDevOverlay = null
+  mapDevOverlayEngine.value = 'provider'
+  showProviderLayers()
+  if (mapDevOverlayHost.value) mapDevOverlayHost.value.dataset.overlayFallback = reason
+  mapOverlayFallbackNotice.value = overlayFallbackNotice(reason)
+  if (mapOverlayRequested) scheduleMapOverlayRetry()
+}
+
+watch([mapDevQuery, mapOverlayEnabled], ([state, enabled], _outerPrevious, cleanup) => {
+  if (!enabled) return
+  if (state?.active && !mapDevGeometry) {
+    void import('~/gpu/overlay/geometry')
+      .then((module) => { mapDevGeometry = module })
+      .catch((error) => {
+        if (mapDevOverlayHost.value) {
+          mapDevOverlayHost.value.dataset.geometryError = error instanceof Error ? error.message : String(error)
+        }
+      })
+  }
   const stopCanvas = watch(mapDevOverlayCanvas, async (canvas, _previous, cleanup) => {
-    if (!canvas || mapDevQuery.value?.overlay !== 'webgpu') return
+    const generation = ++mapOverlayMountGeneration
+    const stale = (): boolean => generation !== mapOverlayMountGeneration || !canvas?.isConnected
+    if (!canvas || !mapOverlayRequested) return
     const [rendererModule, geometryModule] = await Promise.all([
       import('~/gpu/overlay/renderer'),
       import('~/gpu/overlay/geometry')
     ])
     mapDevGeometry = geometryModule
-    if (!canvas.isConnected) return
+    if (stale()) return
     const renderer = new rendererModule.OverlayRenderer()
     mapDevOverlay = renderer
-    await renderer.mount(canvas)
+    renderer.onLost = () => {
+      if (mapDevOverlay === renderer && generation === mapOverlayMountGeneration) fallbackOverlayToProvider('lost', generation)
+    }
+    try {
+      await renderer.mount(canvas)
+    } catch (error) {
+      if (mapDevOverlayHost.value) {
+        mapDevOverlayHost.value.dataset.overlayError = error instanceof Error ? error.message : String(error)
+      }
+      if (mapDevOverlay === renderer) {
+        mapDevOverlay = null
+        renderer.destroy()
+        fallbackOverlayToProvider('init', generation)
+      } else {
+        renderer.destroy()
+      }
+      return
+    }
+    if (stale()) {
+      renderer.destroy()
+      return
+    }
+    if (!renderer.ready) {
+      if (mapDevOverlay === renderer && generation === mapOverlayMountGeneration) fallbackOverlayToProvider('init', generation)
+      else renderer.destroy()
+      return
+    }
+    mapDevOverlayEngine.value = 'webgpu'
+    mapOverlayFallbackNotice.value = ''
+    if (mapDevOverlayHost.value) delete mapDevOverlayHost.value.dataset.overlayError
+    clearMapOverlayRetry()
     renderer.resize(canvas.clientWidth, canvas.clientHeight, window.devicePixelRatio || 1)
     refreshMapDevOverlay()
     const observer = new ResizeObserver(() => {
@@ -1183,28 +1663,39 @@ watch(mapDevQuery, (state, _outerPrevious, cleanup) => {
     observer.observe(canvas)
     watchMapDevDpr(canvas)
     cleanup(() => {
+      clearMapOverlayRetry()
       stopMapDevDpr()
       observer.disconnect()
       renderer.destroy()
-      if (mapDevOverlay === renderer) mapDevOverlay = null
+      if (mapDevOverlay === renderer) {
+        mapDevOverlay = null
+        showProviderLayers()
+        mapDevOverlayEngine.value = 'provider'
+      }
     })
   }, { immediate: true })
-  ;(window as unknown as Record<string, unknown>).__mapOverlayProbe = {
-    readPins: () => mapDevOverlay?.readPins() ?? null,
-    readVisible: () => mapDevOverlay?.readVisible() ?? null,
+  if (import.meta.dev) (window as unknown as Record<string, unknown>).__mapOverlayProbe = {
+    readPins: (color?: string) => mapDevOverlay?.readPins(color) ?? null,
+    readVisible: (color?: string) => mapDevOverlay?.readVisible(color) ?? null,
+    samplePins: (color?: string) => mapDevOverlay?.samplePins(color) ?? [],
+    samplePoints: (points: Array<{ id: string, x: number, y: number }>, color?: string) => mapDevOverlay?.samplePoints(points, color) ?? [],
+    pixelAt: (x: number, y: number, color?: string) => mapDevOverlay?.pixelAt(x, y, color) ?? null,
+    canvasStats: () => mapDevOverlay?.canvasStats() ?? null,
+    debugStats: () => mapDevOverlay?.debugStats ?? null,
+    captureFrame: () => mapDevOverlay?.captureFrame() ?? Promise.resolve(false),
+    clearFrame: () => { mapDevOverlay?.clearFrame() },
     redraw: () => { mapDevOverlay?.invalidate() },
     hitTest: (x: number, y: number) => mapDevGeometry?.hitTestPins(mapDevPins.value, x, y, 7) ?? null,
     get pinCount() { return mapDevPins.value.length }
   }
   const stopProvider = watch([mapDevQuery, mapProvider], ([query, provider], _previous, cleanup) => {
     if (!provider || !query?.active) return
-    mapDevLayersHidden = false
     const desired = {
       center: { lng: query.lng, lat: query.lat, crs: 'WGS84' as const },
       zoom: query.zoom,
       bearing: query.bearing
     }
-    let settleFrames = 0
+    const cameraLockUntil = performance.now() + (mapDevCameraProbe ? MAP_DEV_CAMERA_LOCK_MS : 0)
     const tick = (): void => {
       mapDevFrame = 0
       const current = mapProvider.value
@@ -1214,8 +1705,7 @@ watch(mapDevQuery, (state, _outerPrevious, cleanup) => {
         current.setCamera?.(desired)
       }
       scheduleMapDevRefresh()
-      settleFrames += 1
-      if (settleFrames < 240) mapDevFrame = requestAnimationFrame(tick)
+      if (performance.now() < cameraLockUntil) mapDevFrame = requestAnimationFrame(tick)
     }
     const stop = provider.onViewportChange?.(() => {
       mapDevViewportChanges += 1
@@ -1231,10 +1721,26 @@ watch(mapDevQuery, (state, _outerPrevious, cleanup) => {
     })
   }, { immediate: true })
   cleanup(() => {
+    mapOverlayMountGeneration += 1
+    clearMapOverlayRetry()
     stopCanvas()
     stopProvider()
   })
+}, { immediate: true })
+
+watch([mapProvider, mapOverlayEnabled], ([provider, enabled], _previous, cleanup) => {
+  if (!provider || !enabled) return
+  const stopViewport = provider.onViewportChange?.(() => scheduleMapDevRefresh())
+  scheduleMapDevRefresh()
+  cleanup(() => stopViewport?.())
+}, { immediate: true })
+
+watch([filteredPois, mapDevTransit], () => scheduleMapDevRefresh())
+onMounted(() => {
+  mapOverlayClientReady.value = true
 })
+onBeforeUnmount(() => clearMapOverlayRetry())
+
 /** 锚点是合成的（地点没有坐标 / 地图未就绪）：不画箭头。 */
 const pinDetached = shallowRef(false)
 let pinAnchorRaf = 0
@@ -1880,7 +2386,7 @@ const {
 
 // N2：真实校车线路 / 车标投影要等 useMapTransit 初始化后才能读到，dev 层用这个 ref 后置接线。
 watch([mapDevQuery, busRoutes, busVehicles], ([query, routes, buses]) => {
-  if (!query?.active) return
+  if (!query?.active && !mapOverlayRequested) return
   mapDevTransit.value = { routes, buses }
   scheduleMapDevRefresh()
 }, { immediate: true })
@@ -2010,6 +2516,15 @@ onBeforeUnmount(() => {
 // ── P-002/impl/04：抽屉首屏 = 收藏 / 最近去过 / 分类；98 个地点列表降级为「全部地点」二级视图 ──
 type MapSheetView = 'sections' | 'all' | 'activity' | 'bus' | 'transit'
 const mapSheetView = ref<MapSheetView>('sections')
+// 探针面板必须等水合完成再打开：SSR 时 glassPanelParam 恒为 null，若在模块初始化就改状态，
+// 客户端首帧与 SSR 不一致会报 hydration mismatch；而且手机端 onMounted 的默认收理会把 transit 重置回 sections。
+onMounted(() => {
+  if (glassPanelParam === 'display') displaySettingsOpen.value = true
+  if (glassPanelParam === 'transit' || glassPanelParam === 'bus') {
+    mapSheetView.value = glassPanelParam
+    mobileSheetState.value = 'half'
+  }
+})
 // 校外公交面板一收成折叠就退回地点视图：它在折叠态高度为 0，第 8 格入口也跟着消失，
 // 视图若留在 transit，用户只能刷新页面才回得来（选地点、按返回、把面板拖到底都会走到这里）。
 // 叮叮车不在此列：它折叠后是一条 84px 的常驻条，本身就是拖拽把手。
@@ -2522,6 +3037,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
     class="map-workspace relative h-full min-h-0 overflow-hidden bg-[var(--surface)] overscroll-none md:grid md:grid-rows-1"
     :class="sidebarCollapsed ? 'md:grid-cols-1' : 'md:grid-cols-[18rem_minmax(0,1fr)]'"
     :data-glass-ready="mapGlassActive ? 'on' : 'off'"
+    :data-glass-engine="glassEngine"
     :data-glass-fps="mapGlassFps"
     :data-sheet-state="sheetHydrated ? mobileSheetState : 'collapsed'"
     :data-sheet-view="mapSheetView"
@@ -3093,7 +3609,11 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
             收起
           </button>
         </div>
-        <div class="flex shrink-0 gap-1.5 overflow-x-auto px-3 pb-2 scrollbar-none" role="group" aria-label="活动时间筛选">
+        <div
+          class="flex shrink-0 gap-1.5 overflow-x-auto px-3 pb-2 scrollbar-none"
+          role="group"
+          aria-label="活动时间筛选"
+        >
           <button
             v-for="chip in activityFilterOptions"
             :key="chip.id"
@@ -3109,11 +3629,20 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
             <span class="tabular-nums text-[11px] opacity-70">{{ chip.count }}</span>
           </button>
         </div>
-        <div class="min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-3 pb-2 scrollbar-none" aria-label="近期活动列表">
-          <div v-if="!filteredActivityHotspots.length" class="grid min-h-24 place-items-center text-[12px] text-zinc-400 dark:text-zinc-500">
+        <div
+          class="min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-3 pb-2 scrollbar-none"
+          aria-label="近期活动列表"
+        >
+          <div
+            v-if="!filteredActivityHotspots.length"
+            class="grid min-h-24 place-items-center text-[12px] text-zinc-400 dark:text-zinc-500"
+          >
             这个时间段没有活动
           </div>
-          <template v-for="group in activityGroups" :key="group.label">
+          <template
+            v-for="group in activityGroups"
+            :key="group.label"
+          >
             <h3 class="flex items-baseline justify-between px-1 pb-0.5 pt-1.5 text-[12px] font-medium text-zinc-500 dark:text-zinc-400">
               <span>{{ group.label }}</span>
               <span class="tabular-nums">{{ group.items.length }} 场</span>
@@ -3135,12 +3664,21 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
               <span class="min-w-0 flex-1">
                 <span class="block truncate text-[13px] font-medium text-zinc-900 dark:text-zinc-100">{{ hotspot.title }}</span>
                 <span class="mt-0.5 flex items-center gap-1 text-[11px] text-zinc-500 dark:text-zinc-400">
-                  <span class="h-[4.5px] w-[4.5px] shrink-0 rounded-full bg-rose-500" aria-hidden="true" />
+                  <span
+                    class="h-[4.5px] w-[4.5px] shrink-0 rounded-full bg-rose-500"
+                    aria-hidden="true"
+                  />
                   <span class="min-w-0 truncate">{{ hotspotPlaceName(hotspot.placeId) }}</span>
-                  <span v-if="(hotspotTotalByPlaceId.get(hotspot.placeId) ?? 0) > 1" class="shrink-0 tabular-nums">· {{ hotspotTotalByPlaceId.get(hotspot.placeId) }} 场活动</span>
+                  <span
+                    v-if="(hotspotTotalByPlaceId.get(hotspot.placeId) ?? 0) > 1"
+                    class="shrink-0 tabular-nums"
+                  >· {{ hotspotTotalByPlaceId.get(hotspot.placeId) }} 场活动</span>
                 </span>
               </span>
-              <UIcon name="i-lucide-chevron-right" class="size-4 shrink-0 text-zinc-400" />
+              <UIcon
+                name="i-lucide-chevron-right"
+                class="size-4 shrink-0 text-zinc-400"
+              />
             </button>
           </template>
           <p
@@ -3163,6 +3701,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
       >
         <LazyMapTransitPanel
           variant="sheet"
+          :glass-engine="glassEngine"
           :open="false"
           :directions="transitDirections"
           :fetched-at="transitFetchedAt"
@@ -3224,21 +3763,23 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
           class="h-full w-full outline-none"
         />
       </div>
-      <!-- dev-only 调试层（webgpu.md §8 N0）：?fixture=pins200 的 200 个图钉与 30 点折线、
-           ?measure=dom 的 1px data-pin-id 调试块。生产构建 mapDevQuery 恒为 null，这里不渲染。 -->
+      <!-- 覆盖物宿主恒渲染；dev-only 内容仅在 ?fixture / ?measure 命中时挂载，生产由开关决定是否启用。 -->
       <div
-        v-if="mapDevQuery && mapDevQuery.active"
+        ref="mapDevOverlayHost"
         class="pointer-events-none absolute inset-0 z-[var(--z-glass-top)]"
         aria-hidden="true"
         data-map-dev-overlay
+        :data-overlay-engine="mapDevOverlayEngine"
+        :data-overlay-requested="mapOverlayClientReady && mapOverlayRequested ? '1' : '0'"
+        :data-overlay-reason="mapOverlayClientReady ? mapOverlayAvailability.reason : 'ssr'"
       >
         <canvas
-          v-if="mapDevQuery.overlay === 'webgpu'"
+          :key="mapOverlayMountNonce"
           ref="mapDevOverlayCanvas"
           class="pointer-events-none absolute inset-0 h-full w-full"
           data-map-dev-overlay-canvas
         />
-        <template v-if="mapDevQuery.overlay !== 'webgpu'">
+        <template v-if="mapDevQuery && mapDevQuery.active && !mapOverlayRequested">
           <svg
             class="absolute inset-0 h-full w-full"
             fill="none"
@@ -3252,9 +3793,10 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
           <span
             v-for="pin in mapDevPins"
             :key="pin.id"
-            class="absolute left-0 top-0 size-3.5 rounded-full"
-            :style="{ transform: `translate3d(${pin.x}px, ${pin.y}px, 0)`, backgroundColor: '#e2452f', marginLeft: '-7px', marginTop: '-7px' }"
+            :class="['absolute left-0 top-0 size-3.5 rounded-full', mapDevFixture !== 'none' ? 'pointer-events-auto' : '']"
+            :style="{ transform: `translate3d(${pin.x}px, ${pin.y}px, 0)`, backgroundColor: pin.color ?? '#e2452f', marginLeft: '-7px', marginTop: '-7px' }"
             :data-pin-at="pin.id"
+            @click.stop="mapDevFixture !== 'none' ? recordMapDevHit(pin.id, 'dom') : undefined"
           >
             <i
               v-if="mapDevQuery.measure === 'dom'"
@@ -3272,13 +3814,30 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
         />
       </div>
 
-      <!-- 玻璃折射画布：由 useMapGlassRefraction.attach() 在这里建 canvas。
+      <p
+        v-if="mapOverlayFallbackNotice"
+        data-overlay-fallback-text
+        role="status"
+        class="pointer-events-none absolute inset-x-0 bottom-24 z-[var(--z-overlay)] mx-auto w-fit max-w-[calc(100vw-2rem)] rounded-md border border-zinc-200 bg-[var(--page-bg)]/95 px-3 py-1.5 text-center text-xs text-zinc-700 shadow-sm dark:border-zinc-800 dark:text-zinc-200"
+      >
+        {{ mapOverlayFallbackNotice }}
+      </p>
+
+      <!-- 玻璃折射画布：缺省由 useMapGlassRefraction.attach() 在这里建 canvas；
+           dev ?glass=new 时由 WebGpuGlassSurface 接管同一层。
            必须在地图之上、所有浮层之下（z-18）；浮层自己只留白纱，弯折的底图由这一层画。 -->
       <div
         ref="glassLayerElement"
         class="pointer-events-none absolute inset-0 z-[var(--z-glass)] md:hidden"
         aria-hidden="true"
       />
+      <div
+        v-if="glassFpsOverlayVisible"
+        data-glass-fps-overlay
+        class="pointer-events-none absolute left-3 top-3 z-[calc(var(--z-glass)+1)] rounded-md bg-slate-900/80 px-2 py-1 font-mono text-[11px] leading-none text-white"
+      >
+        {{ glassFpsDisplay.toFixed(1) }} fps · {{ glassEngine }}
+      </div>
       <!-- 校车 ETA 胶囊：只在折叠态浮在地图上方；位置由投影 seam 给出，半屏/展开不显示。 -->
       <div
         v-if="mobileSheetState === 'collapsed'"
@@ -3616,6 +4175,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
           :base-style="mapBaseStyle"
           :display-options="mapDisplayOptions"
           :glass-refraction="glassEnabled"
+          :glass-engine="glassEngine"
           @close="displaySettingsOpen = false"
           @set-base-style="setMapBaseStyle"
           @toggle-option="toggleDisplayOption"
@@ -3913,6 +4473,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
       :selected-direction="transitSelectedDirection"
       :location="transitMyLocation"
       :left-offset="sidebarCollapsed ? '1rem' : '19rem'"
+      :glass-engine="glassEngine"
       @focus-stop="focusTransitStop"
       @focus-vehicle="focusTransitVehicleFromPanel"
       @select-direction="changeTransitDirection"

@@ -177,7 +177,7 @@ test('mobile sheet stays bound to the two glass state classes', () => {
 })
 
 test('mobile sheet is registered as a glass refraction target', () => {
-  assert.match(pageSource, /push\(mobileSheetElement\.value,/)
+  assert.match(pageSource, /push\('sheet', mobileSheetElement\.value,/)
 })
 
 test('sheet fallback keeps the 96% veil when WebGL2 is unavailable', () => {
@@ -224,7 +224,7 @@ test('sheet transition keeps glass refracting and only freezes the texture uploa
   assert.match(glassSource, /let uploadFrozen = false/)
   assert.match(glassSource, /function setUploadFrozen\(value: boolean\): void/)
   assert.match(glassSource, /!uploadFrozen && now - lastUploadAt >= GLASS_UPLOAD_INTERVAL_MS/, '过渡期应跳过纹理上传')
-  assert.match(glassSource, /return \{ attach, start, stop, setUploadFrozen, ready, fps \}/)
+  assert.match(glassSource, /return \{ attach, start, stop, detach, setUploadFrozen, ready, fps \}/)
 })
 
 test('glass texture upload is downsampled to half size and rate limited to 30Hz', () => {
@@ -396,8 +396,9 @@ test('大面板关掉 rim 亮边：28px 圆角处不再出现一道白线', () =
   // 着色器那段 2px 亮边在小胶囊上是水切面，铺到 390×326 的面板上就只剩一条白线。
   // 2026-11-23（用户「左上角右上角还有白色的亮条」）：面板 quad 的圆角要跟 CSS 的 26px 对齐，
   // 否则方角从圆弧外露出来；frost 归 0，雾化在 96% 白纱下看不见，只会在圆角外缘叠白边。
-  assert.match(pageSource, /push\(mobileSheetElement\.value, 0\.008, 3, 1, 0, 'top', 26, 16\)/)
-  assert.match(pageSource, /const push = \(element: HTMLElement \| null, radius: number, strengthMul: number, frost: number, rim = 1, bandEdges: 'all' \| 'top' = 'all', radiusPx\?: number, band = 0\): void => \{/)
+  assert.match(pageSource, /push\('transit-panel', mobileSheetElement\.value, 0\.008, 3, 1, 0, 'top', 26, 16\)/)
+  assert.match(pageSource, /push\('bus-panel', mobileSheetElement\.value, 0\.008, 3, 1, 0, 'top', 26, 16\)/)
+  assert.match(pageSource, /const push = \(id: string, element: HTMLElement \| null, radius: number, strengthMul: number, frost: number, rim = 1, bandEdges: 'all' \| 'top' = 'all', radiusPx\?: number, band = 0\): void => \{/)
   assert.match(glassSource, /float rim = \(1\.0 - smoothstep\(0\.0, 2\.0 \* uDpr, -d\)\) \* clamp\(vParams\.w, 0\.0, 2\.0\)/)
   assert.match(glassSource, /rim: clamp\(target\.rim \?\? 1, 0, 2\)/)
   assert.match(glassSource, /mount\.params\[base \+ 3\] = quad\.rim/)

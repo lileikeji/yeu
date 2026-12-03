@@ -8,7 +8,12 @@ const props = defineProps<{
   displayOptions: MapDisplayOptions
   /** 玻璃折射开关（移动端浮层）。桌面端不启用，开关本身仍然可见，切了不报错。 */
   glassRefraction: boolean
+  /** 当前玻璃档位：引擎绘制时面板自身不能再叠 backdrop-filter，否则双绘。 */
+  glassEngine?: 'css' | 'webgl2' | 'webgpu'
 }>()
+
+/** webgl2/webgpu 都由引擎在面板背后绘制玻璃，DOM 层只留 62% 白纱。 */
+const glassRefracting = computed(() => Boolean(props.glassEngine) && props.glassEngine !== 'css')
 
 const emit = defineEmits<{
   close: []
@@ -40,7 +45,11 @@ const displayToggleItems: Array<{ key: DisplayToggleKey, label: string, icon: st
 
 <template>
   <section
-    class="absolute right-16 top-3 z-20 w-[min(19rem,calc(100%-5rem))] rounded-lg border border-zinc-200 dark:border-zinc-800 bg-[var(--surface)] dark:bg-zinc-900 p-3 shadow-xl md:right-20 md:top-4"
+    data-glass-target="display-settings"
+    class="absolute right-16 top-[calc(env(safe-area-inset-top)+58px)] z-20 max-h-[calc(100dvh-13rem)] w-[min(19rem,calc(100%-5rem))] overflow-y-auto overscroll-y-contain rounded-lg border border-zinc-200/80 p-3 shadow-xl dark:border-zinc-800 md:right-20 md:top-4 md:max-h-none md:overflow-visible"
+    :class="glassRefracting
+      ? 'bg-transparent backdrop-blur-none'
+      : 'bg-[color-mix(in_srgb,var(--surface)_62%,transparent)] backdrop-blur-[12px] backdrop-saturate-115'"
     aria-label="地图显示设置"
   >
     <div class="flex items-center justify-between gap-3">

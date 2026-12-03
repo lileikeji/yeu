@@ -1,4 +1,5 @@
 import type { Ref } from 'vue'
+import { notifyLegacyGlassInstantiated } from '../gpu/glass/legacy-instantiated'
 
 /**
  * 地图液态玻璃折射层。
@@ -35,6 +36,8 @@ export interface GlassRectSource {
 }
 
 export interface GlassTarget {
+  /** 稳定 id：探针与回归按名字点名，不靠数组下标。 */
+  id: string
   element: HTMLElement
   /** 圆角，相对短边。0.5=胶囊，0.2 左右=圆角矩形 */
   radius: number
@@ -68,6 +71,7 @@ export interface MapGlassOptions {
 /** 归一化后的玻璃矩形（原点在左下，和 WebGL 的纹理坐标一致）。 */
 export interface GlassQuad {
   /** 左下角 x */
+  id?: string
   x: number
   /** 左下角 y */
   y: number
@@ -157,11 +161,8 @@ flat in float vEdges;
 
 out vec4 outColor;
 
-/**
- * 饱和度乘子。底图是大面积绿色，超过 0.7 就明显发绿（实测 0.85 时草地
- * 会把玻璃整体染成淡绿），所以固定在 0.7，等于轻微降饱和。
- */
-const float SAT_MIX = 0.85;
+/** 饱和度乘子，与 WebGPU 的 1.15 对齐（CSS 兜底 saturate(1.15)）；深色下收到 0.55，浅色保色。 */
+const float SAT_MIX = 1.15;
 
 /** 圆角矩形有符号距离：d < 0 在内部。 */
 float sdRoundRect(vec2 p, vec2 b, float r) {
@@ -186,16 +187,15 @@ vec3 sampleSoft(vec2 uv) {
  * 再大（1.6 以上）面板下面的道路名会糊成一团、文字压不住底图。
  */
 vec3 blur9(vec2 uv, float stepPx) {
-  // 5×5 高斯（25 抽样）。原来的 9 抽样 + 2.6× 外圈在面板上会把底图 POI 圆点复制成
-  // 好几个软圆（看着就是「重影」），因为稀疏采样等于把点复制到各个偏移位置。
-  // 改成密集网格后，步长内的细节被真正平均掉，大半径也不会出现复制纹。
-  vec2 e = stepPx / uRes;
+  // 13×13 高斯（169 抽样）。5×5 稀疏采样在 12px 半径下会把底图 POI 圆点复制成
+  // 好几个软圆（看着就是「重影」）；密集网格才能真正平均掉细节，贴近 CSS blur(12px)。
+  vec2 e = stepPx / 3.0 / uRes;
   vec3 c = vec3(0.0);
   float wsum = 0.0;
-  for (int iy = -2; iy <= 2; iy++) {
-    for (int ix = -2; ix <= 2; ix++) {
+  for (int iy = -6; iy <= 6; iy++) {
+    for (int ix = -6; ix <= 6; ix++) {
       float d2 = float(ix * ix + iy * iy);
-      float w = exp(-d2 * 0.45);
+      float w = exp(-d2 / 18.0);
       c += sampleSrc(uv + vec2(float(ix), float(iy)) * e) * w;
       wsum += w;
     }
@@ -265,8 +265,10 @@ void main() {
   // stepPx 是设备像素：乘 uDpr 让模糊半径在 dpr2/3 上都是 ~46 CSS px。
   // 半径必须明显大于底图 POI 圆点直径（~24 CSS px），否则圆点被糊成软圆、看着像重影。
   // 5×5 网格覆盖 ±2×step：面板取 15 CSS px 步长 = 半径 ~30 CSS px，足够糊掉 POI 圆点。
-  float blurStep = mix(0.6, 6.0, frost * frost) * uDpr;
-  vec3 blurred = mix(blur9(uvLens, blurStep), sampleSoft(uvLens), frost * 0.9);
+  float blurStep = mix(0.6, 16.0, frost * frost) * uDpr;
+  // 高 frost 的整帧软纹理只在接近不透明白纱时接管；中等 frost（如显示设置）
+  // 必须和 CSS backdrop-filter: blur(12px) 用同一量级的模糊，否则 38% 的地图结构会被抹平。
+  vec3 blurred = mix(blur9(uvLens, blurStep), sampleSoft(uvLens), smoothstep(0.9, 0.99, frost));
   // sharp 只占一半：整块走 sharp 时面板顶上会显出一条「没糊过的底图」，用户直接读成白条。
   // 2026-11-26 用户「玻璃感觉成磨砂感了，能不能再透一点」：透的代价是边缘不再回掺未模糊的 sharp，
   // 否则面板顶边那条 band 里的路名/楼名会半清晰地透出来（看着像重影）。sharp 只留给 frost 小的胶囊。
@@ -277,20 +279,27 @@ void main() {
   // 深色往 --surface 那块深灰（#16181c）提。写死冷白的话深色页面上会糊出整块发白的玻璃，
   // 面板里 #fafafa 的字直接消失。
   vec3 frostTint = mix(vec3(0.97, 0.98, 1.0), vec3(0.086, 0.094, 0.110), uDark);
+  // 高 frost 的 target 要对上 CSS 兜底的 --surface（浅色 #fff / 深色 #171717）；
+  // 低 frost 的胶囊仍用原来的冷白，避免整页失去玻璃色偏。
+  vec3 surfaceTint = mix(vec3(1.0), vec3(0.0902), uDark);
+  frostTint = mix(frostTint, surfaceTint, smoothstep(0.6, 0.85, frost));
   // 深色底子浅（#16181c）而底图是浅色，同样的 0.42 会糊成灰绿奶汤；dark 抬到 0.62，
   // 玻璃才读作「深色玻璃」而不是「脏了的白玻璃」。
-  col = mix(col, frostTint, frost * mix(0.58, 0.78, uDark) * (1.0 - band * 0.25));
+  // R2：面板要同时对得上 CSS 兜底的白纱（sheet 96%、显示设置 62%）。低 frost 保持原曲线，
+  // 接近 1 时补一段高雾化：frost=1 → 0.96，frost=0.85 → 0.62。
+  float tintAmount = frost * mix(0.73, 0.80, uDark) + smoothstep(0.92, 1.0, frost) * mix(0.23, 0.16, uDark);
+  col = mix(col, frostTint, tintAmount * (1.0 - band * 0.25));
   // 高光同理：深色下白色 specular 会亮成一条灯带，压到 28%。
   float hiGain = mix(1.0, 0.28, uDark);
   // 深色下底图透上来的是一整片绿/米色，彩度不收就成了脏绿玻璃；真实深色玻璃只留一点点色偏。
-  col = mix(vec3(luma(col)), col, mix(SAT_MIX, 0.40, uDark));
+  col = mix(vec3(luma(col)), col, mix(SAT_MIX, 0.55, uDark));
 
   // 上缘高光：假设光源在正上方，靠近上边 45% 范围内缓慢提亮。
   float topLit = smoothstep(bpx.y * 0.45, bpx.y, px.y);
   topLit *= 1.0 - smoothstep(0.0, 3.0 * uDpr, -d);
   // 2026-11-23 用户「左上角右上角还有白色的亮条」：上缘高光只跟 rim 走。
   // 面板 rim=0（它那条 2px 亮边会变成一道白线），高光却仍在，于是圆角外的边缘一圈发白。
-  col += vec3(1.0) * topLit * 0.18 * hiGain * clamp(vParams.w, 0.0, 1.0);
+  col += vec3(1.0) * topLit * 0.18 * hiGain * (1.0 - frost) * clamp(vParams.w, 0.0, 1.0);
 
   // 2 CSS px 亮边 rim：紧贴边界内侧，液态玻璃的「水切面」。
   // vParams.w 是逐目标的 rim 倍率（默认 1）：大面板上这条 2px 亮边会变成一道白线，
@@ -299,7 +308,7 @@ void main() {
   // T-035：乘 inside。圆角外侧不该有亮边，去掉 DOM 边框后这一圈残余白线就是「白月牙」。
   // T-037 CR-6：alpha 也要用同一份掩码 —— 色值收进圆角内、透明度没收到，外侧仍留半透明白弧。
   float rimMasked = rim * inside;
-  col += vec3(1.0) * rimMasked * 0.35 * hiGain;
+  col += vec3(1.0) * rimMasked * 0.35 * hiGain * (1.0 - frost);
 
   // 16~34 CSS px 内侧 gloss：一道很软的内高光。12→16 淡入、34→40 淡出，
   // 中间 16~34 保持满强度；这个区间来自对比截图，整段收窄到 16px 以内就会像描边。
@@ -318,7 +327,9 @@ void main() {
   // 中心透明度 0.14、大面板雾化后 0.92：frost 越大越不透明，文字越好读。
   // 上限给到 1.0：frost 拉满的大面板必须完全不透，否则底图的路名、楼名会以几个百分点的强度
   // 直接透过玻璃（实测 alpha 0.9 时「水利楼」仍清晰可辨，看着像面板没糊住）。
-  float alpha = inside * mix(0.32, 1.0, frost);
+  // 面板的 CSS 兜底是不透明白纱（62%~96% 纯色 + 模糊背景）；引擎若留 10% 透明，
+  // 底下那张锐利地图会直接透出来，字和路名依然清晰。高 frost 必须整片不透明。
+  float alpha = inside * mix(0.32, 1.0, smoothstep(0.5, 0.75, frost));
   alpha += rimMasked * 0.25 * hiGain + topLit * clamp(vParams.w, 0.0, 1.0) * 0.12 * hiGain + gloss * 0.06 * hiGain * (1.0 - frost);
   alpha = clamp(alpha, 0.0, 1.0);
 
@@ -405,6 +416,7 @@ export function collectGlassQuads(
           ? clamp(target.radiusPx / Math.min(rect.width, rect.height), 0, 0.5)
           : clamp(target.radius, 0, 0.5),
       strengthMul: clamp(target.strengthMul, 0, 4),
+      id: target.id,
       frost: clamp(target.frost, 0, 1),
       rim: clamp(target.rim ?? 1, 0, 2),
       bandEdges: target.bandEdges === 'top' ? 'top' : 'all',
@@ -592,6 +604,7 @@ export function useMapGlassRefraction(options: MapGlassOptions): {
   attach: (container: HTMLElement) => void
   start: () => void
   stop: () => void
+  detach: () => void
   /** 过渡动画期间只冻结底图纹理上传（四边形照常重画）：面板在动，底图没动。 */
   setUploadFrozen: (value: boolean) => void
   readonly ready: Ref<boolean>
@@ -677,6 +690,8 @@ export function useMapGlassRefraction(options: MapGlassOptions): {
       width: bounds.width,
       height: bounds.height
     })
+    const quadIds = quads.map(quad => quad.id ?? '').filter(Boolean).join(',')
+    if (canvas.getAttribute('data-glass-quads') !== quadIds) canvas.setAttribute('data-glass-quads', quadIds)
     // 空数组 = 没有玻璃要画：已经 clear 过，直接返回，不提交 draw call。
     if (quads.length === 0) return
 
@@ -768,6 +783,8 @@ export function useMapGlassRefraction(options: MapGlassOptions): {
     // 重新启动时纹理可能已被换掉（上下文丢失后 pipeline 重建），第一帧必须无条件上传。
     textureUploaded = false
     rafId = globalThis.requestAnimationFrame(loop)
+    // E6 回落率的分子：旧管线真的跑起来了才记一次，模块顶层不算。
+    notifyLegacyGlassInstantiated()
   }
 
   function handleContextLost(event: Event): void {
@@ -820,6 +837,7 @@ export function useMapGlassRefraction(options: MapGlassOptions): {
     canvas.style.display = 'block'
     // 盖在地图上但绝不能挡住手势：所有 pointer 事件穿透给下面的地图。
     canvas.style.pointerEvents = 'none'
+    canvas.dataset.glassCanvas = 'webgl2'
     // 玻璃内容（文字、边框）由调用方的 DOM 层负责，这一层只画折射底。
     canvas.style.zIndex = '1'
 
@@ -872,5 +890,5 @@ export function useMapGlassRefraction(options: MapGlassOptions): {
     onScopeDispose(detach)
   }
 
-  return { attach, start, stop, setUploadFrozen, ready, fps }
+  return { attach, start, stop, detach, setUploadFrozen, ready, fps }
 }

@@ -13,6 +13,8 @@
 | [DATA_MODEL.md](./DATA_MODEL.md) | 数据模型：表结构、领域关系与迁移约定 |
 | [MAP_INTERACTION_SPEC.md](./MAP_INTERACTION_SPEC.md) | 地图交互规范：布局、标点、筛选、联动与失败降级 |
 | [MAP_OFFLINE_PROVIDER_FUSION_DESIGN.md](./MAP_OFFLINE_PROVIDER_FUSION_DESIGN.md) | 地图离线/WebView Provider 融合设计 |
+| [MAP_GLASS_WEBGPU.md](./MAP_GLASS_WEBGPU.md) | 地图 WebGPU 玻璃：dev 开关、局域网调试与 G1/G2 真机签字清单 |
+| [MAP_OVERLAY_WEBGPU.md](./MAP_OVERLAY_WEBGPU.md) | 地图 WebGPU 覆盖物：启用条件、失败回落、强制旧路径与已知边界 |
 | [DEPLOYMENT.md](./DEPLOYMENT.md) | 宝塔 Linux 部署与运维：环境、发布流程、本机构建制品、回滚 |
 | [DEPLOY_NOTES_2026-09-04-qa-cards.md](./DEPLOY_NOTES_2026-09-04-qa-cards.md) | 部署纪要（活文档，每次发布追加一节：release id、回滚点、DB 备份、变更内容、线上验证） |
 | [ADMIN_RUNBOOK.md](./ADMIN_RUNBOOK.md) | 单管理员运行手册：后台日常操作与巡检 |

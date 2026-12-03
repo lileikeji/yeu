@@ -2,7 +2,7 @@
  * T-042 块 6 液态玻璃守门（P-017 glass.md §1.1/§3、P-017 §7.1）。
  *
  * 覆盖：十个 token 的浅/暗值、GlassShell 的降级链、CSS 兜底接口、
- * WebGPU 实现已删除的回归守卫、ShellDock 的三态不透明契约。
+ * WebGPU 保留为可选实现的回归守卫、ShellDock 的三态不透明契约。
  */
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
@@ -60,10 +60,10 @@ test('GlassShell 只读 token 不写死数值，并按 CSS/flat 上报 data-glas
   assert.match(shell, /grain: readPercent\(style, '--glass-grain', fallback\.grain\) \* \(medium \? 0 : 1\)/)
 })
 
-test('WebGPU 实现已删除，只剩 CSS 兜底，backdrop 不支持落 flat', () => {
+test('WebGPU 引擎保留为可选实现，Shell 仍只走 CSS/flat 兜底', () => {
   assert.doesNotMatch(shell, /data-glass-level='webgpu'/)
   assert.doesNotMatch(shell, /gpu\.ready/)
-  assert.equal(existsSync(resolve('app/gpu/glass/webgpu.ts')), false, 'webgpu.ts 应已删除')
+  assert.equal(existsSync(resolve('app/gpu/glass/webgpu.ts')), true, 'webgpu.ts 应保留为可选实现')
   assert.match(shell, /CSS\.supports\('backdrop-filter', 'blur\(1px\)'\)/)
   assert.match(shell, /level\.value = 'flat'/)
 })

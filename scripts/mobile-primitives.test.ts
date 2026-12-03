@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { test } from 'node:test'
 import type { GlassSurface } from '../app/gpu/glass/surface'
-import { GLASS_LEVELS } from '../app/gpu/glass/surface'
+import { GLASS_LEVELS, selectGlassLevel } from '../app/gpu/glass/surface'
 
 const readMobile = (name: string) => readFileSync(resolve('app/components/mobile', name), 'utf8')
 const searchBar = readMobile('MobileSearchBar.vue')
@@ -80,7 +80,9 @@ test('P4: GlassSurface 接口冻结，块 1 不放任何实现', () => {
   assert.match(surface, /resize: \(width: number, height: number, dpr: number\) => void/)
   assert.doesNotMatch(surface, /implements GlassSurface/)
   assert.doesNotMatch(surface, /navigator\.gpu/)
-  assert.deepEqual([...GLASS_LEVELS], ['css', 'flat'])
+  assert.deepEqual([...GLASS_LEVELS], ['css', 'flat', 'webgpu'])
+  assert.equal(selectGlassLevel('webgpu'), 'css', '缺少 WebGPU 入口时必须回落 css')
+  assert.equal(selectGlassLevel('flat'), 'flat')
 })
 
 test('P5: setFrozen 在实现侧只做布尔开合，接口可直接实例化', () => {

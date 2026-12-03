@@ -1,0 +1,686 @@
+/**
+ * WebGPU 玻璃引擎（T-043 W1 R1/R2）。
+ *
+ * R1 打通「共享 device → 全屏 quad → 采样源纹理 → 画到 canvas」；
+ * R2 把源上传收窄到玻璃目标并集的 bbox（0.5×、33ms 节流），
+ * 片元里先把 bbox UV 还原成全屏 UV，再算折射位移与圆角。
+ */
+import type { GlassParams, GlassSurface } from './surface'
+import { GLASS_DOCK_PARAMS } from './css'
+import { getSharedDevice } from '../device'
+import {
+  GLASS_REFRACT_STRENGTH,
+  GLASS_UPLOAD_INTERVAL_MS,
+  MAX_GLASS_QUADS,
+  GlassSourceCapture,
+  collectGlassQuads,
+  computeGlassBBox,
+  glassBBoxPad,
+  type GlassBBox,
+  type GlassCapture,
+  type GlassQuad,
+  type GlassSceneSource
+} from './map-refraction'
+
+// TS 6 DOM lib 不导出 GPUBufferUsage / GPUTextureUsage 常量对象，按 WebGPU 规范位值写。
+const BUFFER_USAGE_UNIFORM = 0x40 | 0x8 // UNIFORM | COPY_DST
+const BUFFER_USAGE_STORAGE = 0x80 | 0x8 // STORAGE | COPY_DST
+// copyExternalImageToTexture 走内部 render pass，目标纹理必须同时带 RENDER_ATTACHMENT。
+const TEXTURE_USAGE_SAMPLED = 0x4 | 0x2 | 0x10 // TEXTURE_BINDING | COPY_DST | RENDER_ATTACHMENT
+const UNIFORM_SIZE = 64
+const TARGET_STRIDE = 12 * 4
+// bbox 尺寸每帧会因面板动画小幅变化：按 64px 桶分配纹理，避免逐帧销毁重建。
+const TEXTURE_BUCKET = 64
+const TARGET_BUFFER_SIZE = TARGET_STRIDE * MAX_GLASS_QUADS
+
+const GLASS_WGSL = `
+struct Globals {
+  full: vec4f,
+  bbox: vec4f,
+  env: vec4f,
+  tex: vec4f,
+};
+
+struct TargetData {
+  rect: vec4f,
+  shape: vec4f,
+  edges: vec4f,
+};
+
+@group(0) @binding(0) var sourceTexture: texture_2d<f32>;
+@group(0) @binding(1) var sourceSampler: sampler;
+@group(0) @binding(2) var<uniform> globals: Globals;
+@group(0) @binding(3) var<storage, read> targets: array<TargetData>;
+@group(0) @binding(4) var softTexture: texture_2d<f32>;
+
+struct VertexOut {
+  @builtin(position) position: vec4f,
+  @location(0) rect: vec4f,
+  @location(1) shape: vec4f,
+  @location(2) edges: vec4f,
+};
+
+@vertex
+fn vs_main(@builtin(vertex_index) vertexIndex: u32, @builtin(instance_index) instanceIndex: u32) -> VertexOut {
+  var corners = array<vec2f, 4>(
+    vec2f(0.0, 0.0),
+    vec2f(1.0, 0.0),
+    vec2f(0.0, 1.0),
+    vec2f(1.0, 1.0)
+  );
+  let item = targets[instanceIndex];
+  let corner = corners[vertexIndex];
+  let pad = vec2f(2.0) / globals.full.xy;
+  let lo = item.rect.xy - pad;
+  let hi = item.rect.xy + item.rect.zw + pad;
+  let pos = mix(lo, hi, corner);
+  var out: VertexOut;
+  out.position = vec4f(pos * 2.0 - 1.0, 0.0, 1.0);
+  out.rect = item.rect;
+  out.shape = item.shape;
+  out.edges = item.edges;
+  return out;
+}
+
+fn sdRoundRect(p: vec2f, b: vec2f, r: f32) -> f32 {
+  let q = abs(p) - b + vec2f(r);
+  return min(max(q.x, q.y), 0.0) + length(max(q, vec2f(0.0))) - r;
+}
+
+fn luma(c: vec3f) -> f32 {
+  return dot(c, vec3f(0.2126, 0.7152, 0.0722));
+}
+
+fn sampleSrc(uvFull: vec2f) -> vec3f {
+  // 与 uvFull = uvBbox * bbox.zw + bbox.xy 互为逆变换：顶点铺满全屏，片元只从 bbox 局部纹理反解。
+  let t = (uvFull - globals.bbox.xy) / max(globals.bbox.zw, vec2f(0.00001));
+  let halfTexel = vec2f(0.5) / max(globals.tex.xy, vec2f(1.0));
+  // 纹理按桶分配、比本次 bbox 大：只采样左上角 capture 区域，避免被拉伸。
+  let texScale = globals.tex.zw;
+  let uvTex = clamp(vec2f(t.x, 1.0 - t.y) * texScale, halfTexel, max(texScale - halfTexel, halfTexel));
+  return textureSample(sourceTexture, sourceSampler, uvTex).rgb;
+}
+
+fn sampleSoft(uvFull: vec2f) -> vec3f {
+  // 软纹理覆盖整帧视口（与旧 WebGL2 的 uBlurScene 同源），直接按左下原点翻 y 采样；
+  // 不走 bbox：先裁后缩会把亚像素相位带进双线性上采样，面板上表现为整片色块偏移。
+  return textureSample(softTexture, sourceSampler, clamp(vec2f(uvFull.x, 1.0 - uvFull.y), vec2f(0.0), vec2f(1.0))).rgb;
+}
+
+fn blur9(uv: vec2f, stepPx: f32) -> vec3f {
+  let e = stepPx / 3.0 / globals.full.xy;
+  var c = vec3f(0.0);
+  var wsum = 0.0;
+  for (var iy: i32 = -6; iy <= 6; iy = iy + 1) {
+    for (var ix: i32 = -6; ix <= 6; ix = ix + 1) {
+      let d2 = f32(ix * ix + iy * iy);
+      let w = exp(-d2 / 18.0);
+      c = c + sampleSrc(uv + vec2f(f32(ix), f32(iy)) * e) * w;
+      wsum = wsum + w;
+    }
+  }
+  return c / wsum;
+}
+
+@fragment
+fn fs_main(in: VertexOut) -> @location(0) vec4f {
+  let fullPx = globals.full.xy;
+  let uv = vec2f(in.position.x / fullPx.x, 1.0 - in.position.y / fullPx.y);
+  let center = in.rect.xy + in.rect.zw * 0.5;
+  let halfSize = in.rect.zw * 0.5;
+  let px = (uv - center) * fullPx;
+  let bpx = max(halfSize * fullPx, vec2f(0.001));
+
+  let radiusRatio = clamp(in.shape.x, 0.0, 0.5);
+  let radiusPx = select(
+    min(bpx.x, bpx.y) * radiusRatio * 2.0,
+    max(in.edges.x, 0.0) * globals.full.z,
+    in.edges.x > 0.5
+  );
+  let rpx = min(radiusPx, min(bpx.x, bpx.y));
+  let d = sdRoundRect(px, bpx, rpx);
+  let inside = 1.0 - smoothstep(-0.9, 0.9, d);
+
+  var bandPx = min(bpx.x, bpx.y) * 0.55;
+  if (in.edges.y > 0.5) {
+    bandPx = in.edges.y * globals.full.z;
+  }
+  let bandWidth = max(bandPx, 0.001);
+  var band = clamp(1.0 - smoothstep(0.0, bandWidth, -d), 0.0, 1.0);
+  if (in.edges.z > 0.5) {
+    let topGap = bpx.y - px.y;
+    band = clamp(1.0 - smoothstep(0.0, bandWidth, topGap), 0.0, 1.0);
+  }
+
+  let dir = normalize(px / max(bpx, vec2f(0.001)) + vec2f(0.000001));
+  let k = band * band;
+  let frost = clamp(in.shape.z, 0.0, 1.0);
+  let strength = globals.env.z * in.shape.y;
+  let off = -dir * k * strength / fullPx;
+  // 高 frost 面板要对上纯 CSS 模糊：整片 15% 透镜放大会抬对比度并让内容随位置漂移，
+  // 只在低 frost 的胶囊上保留折射放大。
+  let lens = mix(mix(1.0, 0.85, 1.0 - band), 1.0, smoothstep(0.6, 0.85, frost));
+  let uvLens = center + (uv - center) * lens;
+
+  var sharp = vec3f(0.0);
+  sharp.x = sampleSrc(uvLens + off * 1.020).x;
+  sharp.y = sampleSrc(uvLens + off * 1.000).y;
+  sharp.z = sampleSrc(uvLens + off * 0.982).z;
+
+  let blurStep = mix(0.6, 17.0, frost * frost) * globals.full.z;
+  // 纯 5×5 稀疏采样在 12 设备像素步长下会把底图高频细节混叠成方块；
+  // 与旧 WebGL2 一致，frost 越大越依赖 1/20 缩略图的双线性上采样来真正平均细节。
+  // 高 frost 的整帧软纹理只在接近不透明白纱时接管；中等 frost（如显示设置）
+  // 必须和 CSS 兜底那层 12px 模糊用同一量级，否则 38% 的地图结构会被抹平。
+  let blurred = mix(blur9(uvLens, blurStep), sampleSoft(uvLens), smoothstep(0.9, 0.99, frost));
+  var col = mix(blurred, sharp, 0.5 * smoothstep(0.0, 0.55, band) * (1.0 - frost));
+
+  let dark = globals.env.x;
+  var frostTint = mix(vec3f(0.97, 0.98, 1.0), vec3f(0.086, 0.094, 0.110), dark);
+  // 高 frost 的 target 要对上 CSS 兜底的 --surface（浅色 #fff / 深色 #171717）；
+  // 低 frost 的胶囊仍用原来的冷白，避免整页失去玻璃色偏。
+  let surfaceTint = mix(vec3f(1.0), vec3f(0.0902), dark);
+  frostTint = mix(frostTint, surfaceTint, smoothstep(0.6, 0.85, frost));
+  // R2：面板要同时对得上 CSS 兜底的白纱（sheet 96%、显示设置 62%）。低 frost 保持原曲线，
+  // 接近 1 时补一段高雾化：frost=1 → 0.96，frost=0.85 → 0.62。
+  // 实测 CSS 兜底在 62% 名义白纱下仍比引擎平得多（Chrome backdrop blur 的有效对比度更低）；
+  // 面板用更高的白纱比例对齐，frost=1 仍保持 0.96。
+  let tintAmount = frost * mix(0.73, 0.80, dark) + smoothstep(0.92, 1.0, frost) * mix(0.23, 0.16, dark);
+  col = mix(col, frostTint, tintAmount * (1.0 - band * 0.25 * (1.0 - frost)));
+  let hiGain = mix(1.0, 0.28, dark);
+  // CSS 兜底是 saturate(1.15)，不是去色；luma 混合太重会把 38% 的底图压成灰白。
+  col = mix(vec3f(luma(col)), col, mix(1.15, 0.55, dark));
+
+  var topLit = smoothstep(bpx.y * 0.45, bpx.y, px.y);
+  topLit = topLit * (1.0 - smoothstep(0.0, 3.0 * globals.full.z, -d));
+  // CSS 兜底的面板是平的：高 frost 不再叠顶部高光，否则上半片会比下半片亮 30+ 级。
+  col = col + vec3f(1.0) * topLit * 0.18 * hiGain * clamp(in.shape.w, 0.0, 1.0) * (1.0 - frost);
+
+  let rim = (1.0 - smoothstep(0.0, 2.0 * globals.full.z, -d)) * clamp(in.shape.w, 0.0, 2.0);
+  let rimMasked = rim * inside;
+  col = col + vec3f(1.0) * rimMasked * 0.35 * hiGain * (1.0 - frost);
+
+  let gloss = smoothstep(12.0 * globals.full.z, 16.0 * globals.full.z, -d)
+    * (1.0 - smoothstep(34.0 * globals.full.z, 40.0 * globals.full.z, -d));
+  let glossMasked = gloss * smoothstep(bpx.y * 0.2, bpx.y, px.y);
+  col = col + vec3f(0.85, 0.93, 1.0) * glossMasked * 0.10 * hiGain * (1.0 - frost);
+
+  let bottom = 1.0 - smoothstep(-0.95, -0.35, px.y / max(bpx.y, 0.001));
+  let thick = bottom * (1.0 - smoothstep(0.0, 10.0 * globals.full.z, -d));
+  col = col * (1.0 - thick * 0.16 * (1.0 - frost));
+
+  // 面板的 CSS 兜底是不透明白纱（62%~96% 纯色 + 模糊背景）；引擎若留 10% 透明，
+  // 底下那张锐利地图会直接透出来，字和路名依然清晰。高 frost 必须整片不透明。
+  var alpha = inside * mix(0.32, 1.0, smoothstep(0.5, 0.75, frost));
+  alpha = alpha + rimMasked * 0.25 * hiGain
+    + topLit * clamp(in.shape.w, 0.0, 1.0) * 0.12 * hiGain
+    + glossMasked * 0.06 * hiGain * (1.0 - frost);
+  alpha = clamp(alpha, 0.0, 1.0);
+  // textureSample 必须处在统一控制流里，discard 放到所有采样之后。
+  if (inside <= 0.002) {
+    discard;
+  }
+  return vec4f(clamp(col, vec3f(0.0), vec3f(1.0)) * alpha, alpha);
+}
+`
+
+export class WebGpuGlassSurface implements GlassSurface {
+  private canvas: HTMLCanvasElement | null = null
+  private device: GPUDevice | null = null
+  private context: GPUCanvasContext | null = null
+  private pipeline: GPURenderPipeline | null = null
+  private uniformBuffer: GPUBuffer | null = null
+  private targetBuffer: GPUBuffer | null = null
+  private bindGroup: GPUBindGroup | null = null
+  private sourceTexture: GPUTexture | null = null
+  private softTexture: GPUTexture | null = null
+  private softTextureWidth = 1
+  private softTextureHeight = 1
+  private sampler: GPUSampler | null = null
+  private capture: GlassSourceCapture | null = null
+  private scene: GlassSceneSource | null = null
+  private format: GPUTextureFormat = 'bgra8unorm'
+  private params: GlassParams = { ...GLASS_DOCK_PARAMS }
+  private uploadFrozen = false
+  private destroyed = false
+  private frame = 0
+  private cssWidth = 1
+  private cssHeight = 1
+  private textureUploaded = false
+  private lastUploadAt = 0
+  private uploadedBBox: GlassBBox | null = null
+  private textureWidth = 1
+  private textureHeight = 1
+  private captureWidth = 1
+  private captureHeight = 1
+  /** setup 结果：false 表示 device/context/管线任一环节失败，调用方应回落旧路径。 */
+  ready: Promise<boolean> = Promise.resolve(false)
+  /** device 丢失时通知页面回落；调用后 surface 已自行 destroy。 */
+  onLost: (() => void) | null = null
+  private errorHandler: ((event: GPUUncapturedErrorEvent) => void) | null = null
+  private previousErrorHandler: ((event: GPUUncapturedErrorEvent) => void) | null = null
+
+  mount(canvas: HTMLCanvasElement): void {
+    if (this.destroyed || this.canvas) return
+    this.canvas = canvas
+    this.ready = this.setup(canvas)
+      .catch(() => false)
+      .then((ok) => {
+        if (!ok) this.destroy()
+        return ok
+      })
+  }
+
+  /** 地图页在挂载前注入底图与目标提供者；每帧读取，元素可以随页面状态变化。 */
+  setScene(scene: GlassSceneSource): void {
+    this.scene = scene
+    this.schedule()
+  }
+
+  setParams(params: Partial<GlassParams>): void {
+    this.params = { ...this.params, ...params }
+    this.writeGlobals()
+    this.schedule()
+  }
+
+  /** 过渡期只冻结底图上传：目标四边形每帧重算，折射边缘继续跟手。 */
+  setFrozen(paused: boolean): void {
+    this.uploadFrozen = paused
+    this.schedule()
+  }
+
+  resize(width: number, height: number, dpr: number): void {
+    const canvas = this.canvas
+    if (!canvas) return
+    // 移动端 dpr 3 时整屏纹理已经够大，封顶 2，避免无谓的像素开销。
+    const scale = Math.min(2, Math.max(1, dpr))
+    this.cssWidth = Math.max(1, width)
+    this.cssHeight = Math.max(1, height)
+    const pixelWidth = Math.max(1, Math.round(this.cssWidth * scale))
+    const pixelHeight = Math.max(1, Math.round(this.cssHeight * scale))
+    if (canvas.width !== pixelWidth) canvas.width = pixelWidth
+    if (canvas.height !== pixelHeight) canvas.height = pixelHeight
+    this.schedule()
+  }
+
+  destroy(): void {
+    this.destroyed = true
+    if (this.frame !== 0) {
+      cancelAnimationFrame(this.frame)
+      this.frame = 0
+    }
+    this.context?.unconfigure()
+    this.context = null
+    this.sourceTexture?.destroy()
+    this.sourceTexture = null
+    this.softTexture?.destroy()
+    this.softTexture = null
+    this.sampler = null
+    this.uniformBuffer?.destroy()
+    this.uniformBuffer = null
+    this.targetBuffer?.destroy()
+    this.targetBuffer = null
+    this.bindGroup = null
+    this.pipeline = null
+    // device 是共享实例：只解绑自己的 handler，不能清掉其他模块挂的。
+    if (this.device && this.errorHandler && this.device.onuncapturederror === this.errorHandler) {
+      this.device.onuncapturederror = this.previousErrorHandler
+    }
+    this.errorHandler = null
+    this.previousErrorHandler = null
+    this.device = null
+    this.onLost = null
+    this.canvas = null
+    this.scene = null
+    this.capture = null
+  }
+
+  private async setup(canvas: HTMLCanvasElement): Promise<boolean> {
+    const device = await getSharedDevice()
+    if (!device || this.destroyed || this.canvas !== canvas) return false
+    this.device = device
+    if (import.meta.dev) {
+      const previous = device.onuncapturederror
+      this.previousErrorHandler = previous
+      this.errorHandler = (event) => {
+        // 开发期把未捕获的 WebGPU 错误留在画布上，探针与 DevTools 都能直接读到。
+        this.canvas?.setAttribute('data-glass-error', event.error?.message ?? String(event))
+        previous?.call(device, event)
+      }
+      device.onuncapturederror = this.errorHandler
+    }
+    void device.lost
+      .then(() => {
+        if (this.destroyed || this.device !== device) return
+        const notify = this.onLost
+        this.destroy()
+        notify?.()
+      })
+      .catch(() => {})
+    const context = canvas.getContext('webgpu') as GPUCanvasContext | null
+    if (!context) return false
+    this.context = context
+    const gpu = navigator.gpu as unknown as { getPreferredCanvasFormat?: () => GPUTextureFormat }
+    this.format = gpu.getPreferredCanvasFormat?.() ?? 'bgra8unorm'
+    context.configure({ device, format: this.format, alphaMode: 'premultiplied' })
+    this.createPlaceholderTexture(device)
+    this.createUniformBuffer(device)
+    this.createTargetBuffer(device)
+    this.createPipeline(device)
+    this.ensureBindGroup(device)
+    this.capture = new GlassSourceCapture()
+    this.resize(canvas.clientWidth || 1, canvas.clientHeight || 1, window.devicePixelRatio || 1)
+    return true
+  }
+
+  private createPlaceholderTexture(device: GPUDevice): void {
+    if (this.sourceTexture) return
+    const texture = device.createTexture({
+      size: [1, 1, 1],
+      format: 'rgba8unorm',
+      usage: TEXTURE_USAGE_SAMPLED
+    })
+    device.queue.writeTexture(
+      { texture },
+      new Uint8Array([196, 208, 220, 255]),
+      { bytesPerRow: 4 },
+      { width: 1, height: 1 }
+    )
+    this.sourceTexture = texture
+    const soft = device.createTexture({
+      size: [1, 1, 1],
+      format: 'rgba8unorm',
+      usage: TEXTURE_USAGE_SAMPLED
+    })
+    device.queue.writeTexture(
+      { texture: soft },
+      new Uint8Array([196, 208, 220, 255]),
+      { bytesPerRow: 4 },
+      { width: 1, height: 1 }
+    )
+    this.softTexture = soft
+    this.sampler = device.createSampler({
+      addressModeU: 'clamp-to-edge',
+      addressModeV: 'clamp-to-edge',
+      magFilter: 'linear',
+      minFilter: 'linear'
+    })
+  }
+
+  private createUniformBuffer(device: GPUDevice): void {
+    if (this.uniformBuffer) return
+    this.uniformBuffer = device.createBuffer({ size: UNIFORM_SIZE, usage: BUFFER_USAGE_UNIFORM })
+  }
+
+  private createTargetBuffer(device: GPUDevice): void {
+    if (this.targetBuffer) return
+    this.targetBuffer = device.createBuffer({ size: TARGET_BUFFER_SIZE, usage: BUFFER_USAGE_STORAGE })
+  }
+
+  private createPipeline(device: GPUDevice): void {
+    if (this.pipeline) return
+    const module = device.createShaderModule({ code: GLASS_WGSL })
+    this.pipeline = device.createRenderPipeline({
+      layout: 'auto',
+      vertex: { module, entryPoint: 'vs_main' },
+      fragment: {
+        module,
+        entryPoint: 'fs_main',
+        targets: [{ format: this.format }]
+      },
+      primitive: { topology: 'triangle-strip' }
+    })
+  }
+
+  private ensureBindGroup(device: GPUDevice): void {
+    if (this.bindGroup) return
+    if (!this.pipeline || !this.sourceTexture || !this.softTexture || !this.sampler || !this.uniformBuffer || !this.targetBuffer) return
+    this.bindGroup = device.createBindGroup({
+      layout: this.pipeline.getBindGroupLayout(0),
+      entries: [
+        { binding: 0, resource: this.sourceTexture.createView() },
+        { binding: 1, resource: this.sampler },
+        { binding: 2, resource: { buffer: this.uniformBuffer } },
+        { binding: 3, resource: { buffer: this.targetBuffer } },
+        { binding: 4, resource: this.softTexture.createView() }
+      ]
+    })
+  }
+
+  private writeGlobals(): void {
+    const device = this.device
+    const buffer = this.uniformBuffer
+    const canvas = this.canvas
+    const bbox = this.uploadedBBox
+    if (!device || !buffer || !canvas || !bbox) return
+    const dpr = Math.max(1, canvas.width / this.cssWidth)
+    const data = new Float32Array(16)
+    data[0] = canvas.width
+    data[1] = canvas.height
+    data[2] = dpr
+    data[3] = 0
+    // bbox 用左下原点的归一化坐标，和顶点/UV 的坐标系一致。
+    data[4] = bbox.left / this.cssWidth
+    data[5] = 1 - (bbox.top + bbox.height) / this.cssHeight
+    data[6] = bbox.width / this.cssWidth
+    data[7] = bbox.height / this.cssHeight
+    data[8] = typeof document !== 'undefined' && document.documentElement.classList.contains('dark') ? 1 : 0
+    data[9] = 0
+    data[10] = GLASS_REFRACT_STRENGTH * dpr
+    data[11] = 0
+    data[12] = this.textureWidth
+    data[13] = this.textureHeight
+    // 纹理可能比本次 capture 大：着色器只取左上角，需要 capture/纹理的 UV 比例。
+    data[14] = this.captureWidth / Math.max(1, this.textureWidth)
+    data[15] = this.captureHeight / Math.max(1, this.textureHeight)
+    device.queue.writeBuffer(buffer, 0, data)
+  }
+
+  private writeTargets(quads: readonly GlassQuad[]): void {
+    const device = this.device
+    const buffer = this.targetBuffer
+    if (!device || !buffer) return
+    const data = new Float32Array(MAX_GLASS_QUADS * 12)
+    for (let i = 0; i < quads.length && i < MAX_GLASS_QUADS; i += 1) {
+      const quad = quads[i]
+      if (!quad) continue
+      const base = i * 12
+      data[base] = quad.x
+      data[base + 1] = quad.y
+      data[base + 2] = quad.w
+      data[base + 3] = quad.h
+      data[base + 4] = quad.radius
+      data[base + 5] = quad.strengthMul
+      data[base + 6] = quad.frost
+      data[base + 7] = quad.rim
+      data[base + 8] = quad.radiusPx
+      data[base + 9] = quad.band
+      data[base + 10] = quad.bandEdges === 'top' ? 1 : 0
+      data[base + 11] = 0
+    }
+    device.queue.writeBuffer(buffer, 0, data)
+  }
+
+  private schedule(): void {
+    if (this.destroyed || this.frame !== 0) return
+    this.frame = requestAnimationFrame(() => {
+      this.frame = 0
+      this.render()
+      if (this.scene && this.canvas && !this.destroyed) this.schedule()
+    })
+  }
+
+  private upload(capture: GlassCapture): boolean {
+    const device = this.device
+    if (!device) return false
+    let texture = this.sourceTexture
+    // 只有放不下或明显过大时才换纹理；小幅抖动留在桶内，采样时按 capture/纹理比例缩回去。
+    const tooSmall = this.textureWidth < capture.width || this.textureHeight < capture.height
+    const oversized = this.textureWidth > Math.max(TEXTURE_BUCKET, capture.width * 2)
+      || this.textureHeight > Math.max(TEXTURE_BUCKET, capture.height * 2)
+    if (!texture || tooSmall || oversized) {
+      const width = Math.max(TEXTURE_BUCKET, Math.ceil(capture.width / TEXTURE_BUCKET) * TEXTURE_BUCKET)
+      const height = Math.max(TEXTURE_BUCKET, Math.ceil(capture.height / TEXTURE_BUCKET) * TEXTURE_BUCKET)
+      let created: GPUTexture
+      try {
+        created = device.createTexture({
+          size: [width, height, 1],
+          format: 'rgba8unorm',
+          usage: TEXTURE_USAGE_SAMPLED
+        })
+      } catch (error) {
+        // 创建失败时保留旧纹理并停止采样，避免后续帧继续引用已销毁对象。
+        this.canvas?.setAttribute('data-glass-error', `source-texture: ${String(error)}`)
+        this.textureUploaded = false
+        return false
+      }
+      const previous = texture
+      texture = created
+      this.sourceTexture = texture
+      this.textureWidth = width
+      this.textureHeight = height
+      this.bindGroup = null
+      // 新桶还没写入，copy 失败时不能拿空纹理按旧 capture 比例采样。
+      this.textureUploaded = false
+      previous?.destroy()
+    }
+    try {
+      device.queue.copyExternalImageToTexture(
+        { source: capture.canvas },
+        { texture },
+        [capture.width, capture.height]
+      )
+    } catch {
+      return false
+    }
+    this.captureWidth = capture.width
+    this.captureHeight = capture.height
+    this.textureUploaded = true
+    this.lastUploadAt = performance.now()
+    this.uploadSoft(capture)
+    return true
+  }
+
+  /** 上传 1/20 缩略图：frost 用它做真正的低频平均，避免稀疏采样把路名/圆点混叠成方块。 */
+  private uploadSoft(capture: GlassCapture): void {
+    const device = this.device
+    if (!device) return
+    const soft = capture.soft
+    const width = soft.width
+    const height = soft.height
+    let texture = this.softTexture
+    if (!texture || this.softTextureWidth !== width || this.softTextureHeight !== height) {
+      try {
+        texture = device.createTexture({
+          size: [width, height, 1],
+          format: 'rgba8unorm',
+          usage: TEXTURE_USAGE_SAMPLED
+        })
+      } catch (error) {
+        // 建纹理失败时保留上一张可用软纹理，避免采样指向已销毁对象。
+        this.canvas?.setAttribute('data-glass-error', `soft-texture: ${String(error)}`)
+        return
+      }
+      const previous = this.softTexture
+      this.softTexture = texture
+      this.softTextureWidth = width
+      this.softTextureHeight = height
+      this.bindGroup = null
+      previous?.destroy()
+    }
+    if (!texture) return
+    try {
+      device.queue.copyExternalImageToTexture(
+        { source: soft.canvas },
+        { texture },
+        [width, height]
+      )
+    } catch (error) {
+      // 尺寸变更时旧软纹理已释放，这里保留新尺寸的空纹理；下一帧同尺寸重试写入。
+      this.canvas?.setAttribute('data-glass-error', `soft-upload: ${String(error)}`)
+    }
+  }
+
+  private clear(): void {
+    const device = this.device
+    const context = this.context
+    if (!device || !context) return
+    const encoder = device.createCommandEncoder()
+    const pass = encoder.beginRenderPass({
+      colorAttachments: [{
+        view: context.getCurrentTexture().createView(),
+        clearValue: { r: 0, g: 0, b: 0, a: 0 },
+        loadOp: 'clear',
+        storeOp: 'store'
+      }]
+    })
+    pass.end()
+    device.queue.submit([encoder.finish()])
+  }
+
+  private render(): void {
+    const device = this.device
+    const context = this.context
+    const pipeline = this.pipeline
+    const canvas = this.canvas
+    if (!device || !context || !pipeline || !canvas) return
+    const scene = this.scene
+    if (!scene) {
+      this.clear()
+      return
+    }
+    const bounds = canvas.getBoundingClientRect()
+    const viewport = {
+      left: bounds.left,
+      top: bounds.top,
+      width: this.cssWidth,
+      height: this.cssHeight
+    }
+    const quads = collectGlassQuads(scene.targets(), viewport)
+    const quadIds = quads.map(quad => quad.id ?? '').filter(Boolean).join(',')
+    if (this.canvas && this.canvas.getAttribute('data-glass-quads') !== quadIds) this.canvas.setAttribute('data-glass-quads', quadIds)
+    if (this.canvas) this.canvas.setAttribute('data-glass-quad-params', quads.map(quad => `${quad.id}:${quad.frost.toFixed(2)}/${quad.strengthMul.toFixed(2)}/${quad.band.toFixed(1)}`).join(','))
+    if (!quads.length) {
+      this.clear()
+      return
+    }
+    const bbox = computeGlassBBox(quads, viewport, glassBBoxPad(this.params.blur))
+    if (!bbox) {
+      this.clear()
+      return
+    }
+    const now = performance.now()
+    const due = !this.textureUploaded || (!this.uploadFrozen && now - this.lastUploadAt >= GLASS_UPLOAD_INTERVAL_MS)
+    if (due) {
+      const source = scene.source()
+      const capture = source ? this.capture?.capture(source, bbox, viewport) : null
+      if (capture && this.upload(capture)) this.uploadedBBox = bbox
+    }
+    if (!this.textureUploaded || !this.uploadedBBox) {
+      this.clear()
+      return
+    }
+    this.ensureBindGroup(device)
+    const bindGroup = this.bindGroup
+    if (!bindGroup) {
+      this.clear()
+      return
+    }
+    this.writeGlobals()
+    this.writeTargets(quads)
+    const encoder = device.createCommandEncoder()
+    const pass = encoder.beginRenderPass({
+      colorAttachments: [{
+        view: context.getCurrentTexture().createView(),
+        clearValue: { r: 0, g: 0, b: 0, a: 0 },
+        loadOp: 'clear',
+        storeOp: 'store'
+      }]
+    })
+    pass.setPipeline(pipeline)
+    pass.setBindGroup(0, bindGroup)
+    pass.draw(4, quads.length)
+    pass.end()
+    device.queue.submit([encoder.finish()])
+  }
+}
