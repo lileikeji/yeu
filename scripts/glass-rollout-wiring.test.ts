@@ -46,10 +46,9 @@ test('dev ?glass 在 setup 期同步归一，不依赖异步探针', () => {
   assert.equal(normalizeGlassDevOverride('css'), 'css')
   assert.equal(normalizeGlassDevOverride(['webgpu', 'new']), null)
   assert.equal(normalizeGlassDevOverride(undefined), null)
-  assert.match(page, /const glassDevOverride = computed<GlassDevOverride>\(\(\) =>/)
-  assert.match(page, /import\.meta\.dev \? normalizeGlassDevOverride\(route\.query\.glass\) : null/)
+  assert.match(page, /const glassDevOverride = computed<GlassDevOverride>\(\(\) =>\s*import\.meta\.dev\s*\?\s*normalizeGlassDevOverride\(route\.query\.glass\)\s*:\s*null\s*\)/)
   assert.match(page, /devGlass: import\.meta\.dev \? glassDevOverride\.value : null/)
-  assert.doesNotMatch(page, /glassDevOverride\.value = explicitGlass/)
+  assert.doesNotMatch(page, /glassDevOverride\.value\s*=[^=]/)
 })
 
 test('页面把状态注入纯决策，不在模板里重复判断', () => {
