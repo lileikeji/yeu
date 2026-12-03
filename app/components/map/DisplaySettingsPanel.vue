@@ -72,7 +72,7 @@ const displayToggleItems: Array<{ key: DisplayToggleKey, label: string, icon: st
 <template>
   <section
     data-glass-target="display-settings"
-    class="absolute right-16 top-[calc(env(safe-area-inset-top)+58px)] z-20 w-[min(19rem,calc(100%-5rem))] rounded-lg border border-zinc-200/80 p-3 shadow-xl dark:border-zinc-800 md:right-20 md:top-4"
+    class="absolute right-16 top-[calc(env(safe-area-inset-top)+58px)] z-20 max-h-[calc(100dvh-13rem)] w-[min(19rem,calc(100%-5rem))] overflow-y-auto overscroll-y-contain rounded-lg border border-zinc-200/80 p-3 shadow-xl dark:border-zinc-800 md:right-20 md:top-4 md:max-h-none md:overflow-visible"
     :class="glassRefracting
       ? 'bg-transparent backdrop-blur-none'
       : 'bg-[color-mix(in_srgb,var(--surface)_62%,transparent)] backdrop-blur-[12px] backdrop-saturate-115'"
