@@ -18,6 +18,8 @@ import type { GlassTarget } from '~/composables/useMapGlassRefraction'
 import type { WebGpuGlassSurface } from '~/gpu/glass/webgpu'
 import { hasWebGpu } from '~/gpu/device'
 import { useGlassRollout } from '~/composables/useGlassRollout'
+import { setGlassIntendedVariant } from '~/gpu/glass/legacy-instantiated'
+import type { GlassLegacyReason } from '~/gpu/glass/rollout-telemetry'
 import { nextOverlayRetry, resolveOverlayAvailability, shouldHideProviderLayers } from '~/gpu/overlay/availability'
 import { campusMapReferencePlaces } from '~~/data/seeds/preview-places'
 import { amapImportedPlaces } from '~~/data/seeds/amap-imported-places'
@@ -74,6 +76,17 @@ const glassPanelParam = import.meta.dev && import.meta.client
   : null
 // T-047 W5 灰度：deviceId 稳定分桶决定新/旧玻璃引擎，dev 的 ?glass= 覆盖优先。
 const glassRollout = useGlassRollout()
+
+/** 灰度「意图」：old_glass_instantiated 靠它区分 holdout / unsupported / 真回落。 */
+function resolveGlassIntent(): { variant: 'webgpu' | 'webgl2', reason?: GlassLegacyReason } {
+  const devGlass = import.meta.dev ? route.query.glass : undefined
+  if (devGlass === 'old') return { variant: 'webgl2', reason: 'forced' }
+  if (import.meta.dev && (devGlass ?? MAP_GLASS_DEV_DEFAULT) === 'new') return { variant: 'webgpu' }
+  if (glassRollout.variant === 'webgl2') {
+    return { variant: 'webgl2', reason: glassRollout.supportsWebGpu ? 'holdout' : 'unsupported' }
+  }
+  return { variant: 'webgpu' }
+}
 
 function handleGlassWindowError(event: ErrorEvent): void {
   const message = event.message || ''
@@ -714,6 +727,7 @@ async function mountWebGpuGlass(layer: HTMLElement): Promise<void> {
         return
       }
       glassRollout.reportFallback('device-lost')
+      setGlassIntendedVariant('webgpu', 'device-lost')
       attachLegacyGlass(layer)
     }
     // 每帧现取：底图 canvas 可能被 provider 重建，目标元素也会随面板状态变化。
@@ -778,6 +792,8 @@ async function syncMapGlass(): Promise<void> {
   const layer = glassLayerElement.value
   if (!layer) return
   if (isWebGpuGlassRequested()) {
+    // 只有真正尝试新引擎的设备才进 E6 分母（桌面 / 关玻璃 / 从未挂载的不进）。
+    glassRollout.reportExposed(true)
     await mountWebGpuGlass(layer)
     return
   }
@@ -985,6 +1001,8 @@ onMounted(() => {
   panelMediaQuery?.addEventListener('change', syncPanelVariant)
   // 面板动效原点要真实坐标：capture 阶段被动记录，不拦事件。
   window.addEventListener('pointerdown', rememberSheetMotionAnchor, { capture: true, passive: true })
+  const glassIntent = resolveGlassIntent()
+  setGlassIntendedVariant(glassIntent.variant, glassIntent.reason)
   startGlassFpsOverlay()
   glassRollout.reportExposed()
   window.addEventListener('error', handleGlassWindowError)

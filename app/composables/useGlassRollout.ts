@@ -14,12 +14,19 @@ import {
   reportGlassPageerror,
   reportGlassRolloutExposed
 } from '../gpu/glass/rollout-telemetry'
+import { hasWebGpu } from '../gpu/device'
+
+/** 每页面上下文最多 3 条 pageerror（模块级，跨路由存活）：按 message 去重，避免同错烧光配额。 */
+export const GLASS_PAGEERROR_SESSION_LIMIT = 3
+
+const reportedPageerrors = new Set<string>()
 
 export interface GlassRolloutHandle {
   variant: GlassVariant
   deviceId: string
   ratio: number
-  reportExposed: () => void
+  supportsWebGpu: boolean
+  reportExposed: (attempted?: boolean) => void
   reportFallback: (reason: string) => void
   reportPageerror: (message: string) => void
 }
@@ -35,6 +42,7 @@ export function useGlassRollout(): GlassRolloutHandle {
     import.meta.dev
   )
   const deviceId = import.meta.client ? resolveGlassDeviceId() : ''
+  const supportsWebGpu = import.meta.client && hasWebGpu()
   const variant = resolveGlassRollout({ deviceId, ratio })
 
   // 没有 deviceId 就没有分母：三条事件都不发，也不参与任何判优。
@@ -42,9 +50,9 @@ export function useGlassRollout(): GlassRolloutHandle {
     return import.meta.client && deviceId !== ''
   }
 
-  function reportExposed(): void {
+  function reportExposed(attempted = false): void {
     if (!canReport()) return
-    reportGlassRolloutExposed(telemetry, { deviceId, path: route.path, variant, ratio })
+    reportGlassRolloutExposed(telemetry, { deviceId, path: route.path, variant, ratio, attempted })
   }
 
   function reportFallback(reason: string): void {
@@ -53,9 +61,11 @@ export function useGlassRollout(): GlassRolloutHandle {
   }
 
   function reportPageerror(message: string): void {
-    if (!canReport()) return
+    if (!canReport() || reportedPageerrors.has(message)) return
+    if (reportedPageerrors.size >= GLASS_PAGEERROR_SESSION_LIMIT) return
+    reportedPageerrors.add(message)
     reportGlassPageerror(telemetry, { deviceId, path: route.path, variant, message })
   }
 
-  return { variant, deviceId, ratio, reportExposed, reportFallback, reportPageerror }
+  return { variant, deviceId, ratio, supportsWebGpu, reportExposed, reportFallback, reportPageerror }
 }

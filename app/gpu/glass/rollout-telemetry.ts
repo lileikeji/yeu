@@ -8,6 +8,9 @@ import { glassRolloutBucket, hashGlassDeviceId, type GlassVariant } from './roll
 
 export type GlassTelemetryAction = 'glass_rollout_exposed' | 'glass_fallback' | 'glass_pageerror' | 'old_glass_instantiated'
 
+/** 旧管线被实例化时的意图：E6 分母只认 intended_variant=webgpu。 */
+export type GlassLegacyReason = 'holdout' | 'unsupported' | 'device-lost' | 'init-failed' | 'forced'
+
 export interface GlassTelemetryEvent {
   action: GlassTelemetryAction
   path?: string
@@ -46,7 +49,7 @@ export function createGlassTelemetry(transport: GlassTelemetryTransport = visito
 
 export function reportGlassRolloutExposed(
   telemetry: GlassTelemetry,
-  input: GlassReportInput & { variant: GlassVariant, ratio: number }
+  input: GlassReportInput & { variant: GlassVariant, ratio: number, attempted?: boolean }
 ): void {
   telemetry.report({
     action: 'glass_rollout_exposed',
@@ -55,7 +58,9 @@ export function reportGlassRolloutExposed(
       device_id_hash: hashDevice(input.deviceId),
       glass_variant: input.variant,
       bucket: glassRolloutBucket(input.deviceId),
-      holdout_ratio: input.ratio
+      holdout_ratio: input.ratio,
+      // 分母只认真正尝试过 WebGPU 的设备：桌面 / 关玻璃 / 从未挂载的设备不进分母。
+      attempted: input.attempted === true
     }
   })
 }
@@ -93,14 +98,16 @@ export function reportGlassPageerror(
 /** 旧实现被实例化：E6 回落率的分子。只在旧管线 start() / getContext('webgl2') 成功后调用。 */
 export function reportGlassOldInstantiated(
   telemetry: GlassTelemetry,
-  input: GlassReportInput
+  input: GlassReportInput & { intendedVariant: GlassVariant, reason: GlassLegacyReason }
 ): void {
   telemetry.report({
     action: 'old_glass_instantiated',
     path: resolveReportPath(input.path),
     meta: {
       device_id_hash: hashDevice(input.deviceId),
-      glass_variant: 'webgl2'
+      glass_variant: 'webgl2',
+      intended_variant: input.intendedVariant,
+      reason: input.reason
     }
   })
 }

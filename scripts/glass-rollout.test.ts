@@ -17,7 +17,7 @@ import {
   resolveGlassHoldoutRatioFromConfig,
   resolveGlassRollout
 } from '../app/gpu/glass/rollout'
-import { createLegacyInstantiatedNotifier } from '../app/gpu/glass/legacy-instantiated'
+import { createLegacyInstantiatedNotifier, setGlassIntendedVariant } from '../app/gpu/glass/legacy-instantiated'
 import {
   createGlassTelemetry,
   reportGlassFallback,
@@ -155,7 +155,7 @@ test('埋点动作名满足 visitorTrackSchema 的 action 约束', () => {
   const { events, telemetry } = capture()
   reportGlassRolloutExposed(telemetry, { deviceId: 'device-1', path: '/map', variant: 'webgpu', ratio: 5 })
   reportGlassFallback(telemetry, { deviceId: 'device-1', path: '/map', reason: 'device-lost' })
-  reportGlassOldInstantiated(telemetry, { deviceId: 'device-1', path: '/map' })
+  reportGlassOldInstantiated(telemetry, { deviceId: 'device-1', path: '/map', intendedVariant: 'webgpu', reason: 'init-failed' })
   reportGlassPageerror(telemetry, { deviceId: 'device-1', path: '/map', variant: 'webgpu', message: 'boom' })
   assert.deepEqual(events.map(event => event.action), [
     'glass_rollout_exposed',
@@ -185,11 +185,13 @@ test('pageerror 文本截断到 200 字符', () => {
   assert.equal(events[0].meta.glass_variant, 'webgpu')
 })
 
-test('旧实现实例化事件带 webgl2 与哈希', () => {
+test('旧实现实例化事件带 webgl2、意图与哈希', () => {
   const { events, telemetry } = capture()
-  reportGlassOldInstantiated(telemetry, { deviceId: 'device-42', path: '/map' })
+  reportGlassOldInstantiated(telemetry, { deviceId: 'device-42', path: '/map', intendedVariant: 'webgpu', reason: 'device-lost' })
   assert.equal(events[0].action, 'old_glass_instantiated')
   assert.equal(events[0].meta.glass_variant, 'webgl2')
+  assert.equal(events[0].meta.intended_variant, 'webgpu')
+  assert.equal(events[0].meta.reason, 'device-lost')
   assert.equal(events[0].meta.device_id_hash, hashGlassDeviceId('device-42').toString(16))
 })
 
@@ -241,8 +243,9 @@ test('SSR 无 deviceId 一律 webgl2，与能力探测无关', () => {
   assert.equal(resolveGlassRollout({ deviceId: '', ratio: 0, supportsWebGpu: true }), 'webgl2')
 })
 
-test('旧管线实例化上报只发一次且带 webgl2 哈希', () => {
+test('旧管线实例化上报只发一次且带 webgl2 哈希与意图', () => {
   const events: Array<{ action: string, meta: Record<string, unknown> }> = []
+  setGlassIntendedVariant('webgpu')
   const notify = createLegacyInstantiatedNotifier(
     { report: (event) => { events.push(event) } },
     () => 'device-a'
@@ -252,7 +255,42 @@ test('旧管线实例化上报只发一次且带 webgl2 哈希', () => {
   assert.equal(events.length, 1)
   assert.equal(events[0].action, 'old_glass_instantiated')
   assert.equal(events[0].meta.glass_variant, 'webgl2')
+  assert.equal(events[0].meta.intended_variant, 'webgpu')
+  assert.equal(events[0].meta.reason, 'init-failed')
   assert.equal(events[0].meta.device_id_hash, hashGlassDeviceId('device-a').toString(16))
+})
+
+function captureLegacyEvent(intent: 'webgpu' | 'webgl2', reason?: 'holdout' | 'unsupported' | 'device-lost' | 'init-failed' | 'forced'): Record<string, unknown> {
+  const events: Array<{ action: string, meta: Record<string, unknown> }> = []
+  setGlassIntendedVariant(intent, reason)
+  const report = (event: { action: string, meta: Record<string, unknown> }): void => {
+    events.push(event)
+  }
+  const notify = createLegacyInstantiatedNotifier({ report }, () => 'device-e6')
+  notify()
+  return events[0].meta
+}
+
+test('holdout 设备照常上报，但被 E6 分子排除', () => {
+  const meta = captureLegacyEvent('webgl2', 'holdout')
+  assert.equal(meta.intended_variant, 'webgl2')
+  assert.equal(meta.reason, 'holdout')
+  assert.notEqual(meta.intended_variant, 'webgpu')
+})
+
+test('无 WebGPU 能力的设备照常上报，但被 E6 分子排除', () => {
+  const meta = captureLegacyEvent('webgl2', 'unsupported')
+  assert.equal(meta.reason, 'unsupported')
+  assert.notEqual(meta.intended_variant, 'webgpu')
+})
+
+test('意图 WebGPU 的设备真回落才计入 E6 分子', () => {
+  const meta = captureLegacyEvent('webgpu')
+  assert.equal(meta.intended_variant, 'webgpu')
+  assert.equal(meta.reason, 'init-failed')
+  const lost = captureLegacyEvent('webgpu', 'device-lost')
+  assert.equal(lost.reason, 'device-lost')
+  assert.equal(lost.intended_variant, 'webgpu')
 })
 
 test('四个埋点事件都能通过 visitorTrackSchema', async () => {
@@ -264,7 +302,7 @@ test('四个埋点事件都能通过 visitorTrackSchema', async () => {
   reportGlassRolloutExposed(telemetry, { deviceId: 'device-schema', path: '/map', variant: 'webgpu', ratio: 5 })
   reportGlassFallback(telemetry, { deviceId: 'device-schema', path: '/map', reason: 'device-lost' })
   reportGlassPageerror(telemetry, { deviceId: 'device-schema', path: '/map', variant: 'webgpu', message: 'boom' })
-  reportGlassOldInstantiated(telemetry, { deviceId: 'device-schema', path: '/map' })
+  reportGlassOldInstantiated(telemetry, { deviceId: 'device-schema', path: '/map', intendedVariant: 'webgl2', reason: 'holdout' })
   assert.equal(events.length, 4)
   for (const event of events) {
     assert.equal(visitorTrackSchema.safeParse(event).success, true, String(event.action))
