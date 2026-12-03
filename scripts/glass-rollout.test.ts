@@ -14,8 +14,10 @@ import {
   isGlassHoldout,
   normalizeGlassHoldoutRatio,
   resolveGlassDeviceId,
+  resolveGlassHoldoutRatioFromConfig,
   resolveGlassRollout
 } from '../app/gpu/glass/rollout'
+import { createLegacyInstantiatedNotifier } from '../app/gpu/glass/legacy-instantiated'
 import {
   createGlassTelemetry,
   reportGlassFallback,
@@ -217,4 +219,54 @@ test('传输同步抛错或异步拒绝都不冒泡到调用方', async () => {
   const asyncFailure = createGlassTelemetry(() => Promise.reject(new Error('boom')))
   assert.doesNotThrow(() => reportGlassFallback(asyncFailure, { deviceId: 'device-1', reason: 'device-lost' }))
   await new Promise(resolve => setImmediate(resolve))
+})
+
+test('ratio 档位来自 runtimeConfig，缺省 5', () => {
+  assert.equal(resolveGlassHoldoutRatioFromConfig(undefined), GLASS_HOLDOUT_RATIO_INITIAL)
+  assert.equal(resolveGlassHoldoutRatioFromConfig('12'), 12)
+  assert.equal(resolveGlassHoldoutRatioFromConfig(0), 0)
+  assert.equal(resolveGlassHoldoutRatioFromConfig(150), 100)
+  assert.equal(resolveGlassHoldoutRatioFromConfig(-5), 0)
+  assert.equal(resolveGlassHoldoutRatioFromConfig('abc'), GLASS_HOLDOUT_RATIO_INITIAL)
+})
+
+test('dev 查询覆盖 ratio，生产忽略', () => {
+  assert.equal(resolveGlassHoldoutRatioFromConfig(5, '40', true), 40)
+  assert.equal(resolveGlassHoldoutRatioFromConfig(5, '40', false), 5)
+  assert.equal(resolveGlassHoldoutRatioFromConfig(5, 'abc', true), 5)
+  assert.equal(resolveGlassHoldoutRatioFromConfig('5', ['7', '8'], true), 5)
+})
+
+test('SSR 无 deviceId 一律 webgl2，与能力探测无关', () => {
+  assert.equal(resolveGlassRollout({ deviceId: '', ratio: 0, supportsWebGpu: true }), 'webgl2')
+})
+
+test('旧管线实例化上报只发一次且带 webgl2 哈希', () => {
+  const events: Array<{ action: string, meta: Record<string, unknown> }> = []
+  const notify = createLegacyInstantiatedNotifier(
+    { report: (event) => { events.push(event) } },
+    () => 'device-a'
+  )
+  notify()
+  notify()
+  assert.equal(events.length, 1)
+  assert.equal(events[0].action, 'old_glass_instantiated')
+  assert.equal(events[0].meta.glass_variant, 'webgl2')
+  assert.equal(events[0].meta.device_id_hash, hashGlassDeviceId('device-a').toString(16))
+})
+
+test('四个埋点事件都能通过 visitorTrackSchema', async () => {
+  const { visitorTrackSchema } = await import('../shared/schemas/server')
+  const events: Array<Record<string, unknown>> = []
+  const telemetry = createGlassTelemetry((event) => {
+    events.push(event)
+  })
+  reportGlassRolloutExposed(telemetry, { deviceId: 'device-schema', path: '/map', variant: 'webgpu', ratio: 5 })
+  reportGlassFallback(telemetry, { deviceId: 'device-schema', path: '/map', reason: 'device-lost' })
+  reportGlassPageerror(telemetry, { deviceId: 'device-schema', path: '/map', variant: 'webgpu', message: 'boom' })
+  reportGlassOldInstantiated(telemetry, { deviceId: 'device-schema', path: '/map' })
+  assert.equal(events.length, 4)
+  for (const event of events) {
+    assert.equal(visitorTrackSchema.safeParse(event).success, true, String(event.action))
+  }
 })

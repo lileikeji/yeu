@@ -1,4 +1,5 @@
 import type { Ref } from 'vue'
+import { notifyLegacyGlassInstantiated } from '../gpu/glass/legacy-instantiated'
 
 /**
  * 地图液态玻璃折射层。
@@ -781,6 +782,8 @@ export function useMapGlassRefraction(options: MapGlassOptions): {
     // 重新启动时纹理可能已被换掉（上下文丢失后 pipeline 重建），第一帧必须无条件上传。
     textureUploaded = false
     rafId = globalThis.requestAnimationFrame(loop)
+    // E6 回落率的分子：旧管线真的跑起来了才记一次，模块顶层不算。
+    notifyLegacyGlassInstantiated()
   }
 
   function handleContextLost(event: Event): void {

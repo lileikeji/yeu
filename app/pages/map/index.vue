@@ -17,6 +17,7 @@ import { parsePublicPhoneContacts } from '~/utils/public-phone-contact'
 import type { GlassTarget } from '~/composables/useMapGlassRefraction'
 import type { WebGpuGlassSurface } from '~/gpu/glass/webgpu'
 import { hasWebGpu } from '~/gpu/device'
+import { useGlassRollout } from '~/composables/useGlassRollout'
 import { nextOverlayRetry, resolveOverlayAvailability, shouldHideProviderLayers } from '~/gpu/overlay/availability'
 import { campusMapReferencePlaces } from '~~/data/seeds/preview-places'
 import { amapImportedPlaces } from '~~/data/seeds/amap-imported-places'
@@ -71,6 +72,14 @@ const route = useRoute()
 const glassPanelParam = import.meta.dev && import.meta.client
   ? new URLSearchParams(window.location.search).get('glassPanel')
   : null
+// T-047 W5 灰度：deviceId 稳定分桶决定新/旧玻璃引擎，dev 的 ?glass= 覆盖优先。
+const glassRollout = useGlassRollout()
+
+function handleGlassWindowError(event: ErrorEvent): void {
+  const message = event.message || ''
+  if (!/webgpu|glass/i.test(message)) return
+  glassRollout.reportPageerror(message)
+}
 // Temporarily keep the official floor-plan data available without exposing a
 // public entry point. Re-enable this switch when the plan is ready to return.
 const OFFICIAL_PLAN_ENTRY_VISIBLE = false
@@ -585,7 +594,11 @@ function setGlassRefraction(enabled: boolean): void {
 }
 
 function isWebGpuGlassRequested(): boolean {
-  return import.meta.dev && (mapDevQuery.value?.glass ?? MAP_GLASS_DEV_DEFAULT) === 'new'
+  const forcedNew = import.meta.dev && (mapDevQuery.value?.glass ?? MAP_GLASS_DEV_DEFAULT) === 'new'
+  if (forcedNew) return true
+  // ?glass=old 明确走旧管线；无参数时交给灰度裁决，MAP_GLASS_DEV_DEFAULT 只占位。
+  if (import.meta.dev && mapDevQuery.value?.glass === 'old') return false
+  return glassRollout.variant === 'webgpu' && Boolean(glassRollout.deviceId)
 }
 
 /** 挂载与 device.lost 重连共用同一套前置条件，避免等待期关玻璃或转桌面宽后还挂画布。 */
@@ -655,7 +668,7 @@ async function mountWebGpuGlass(layer: HTMLElement): Promise<void> {
   if (webGpuGlassMounting) return
   webGpuGlassMounting = true
   try {
-    // 新引擎只在 dev 打开：动态 import，生产 chunk 不背这段代码。
+    // 新引擎按灰度裁决进入：动态 import，未命中的设备不背这段 chunk。
     const [{ WebGpuGlassSurface }, { resolveGlassLevel }] = await Promise.all([
       import('~/gpu/glass/webgpu'),
       import('~/gpu/glass/surface')
@@ -663,10 +676,13 @@ async function mountWebGpuGlass(layer: HTMLElement): Promise<void> {
     // await 期间可能已关玻璃、跨过 768 或换了层：直接放弃，不把旧路径重新拉起。
     if (!shouldMountWebGpuGlass(layer)) return
     const level = await resolveGlassLevel('webgpu')
-    if (level !== 'webgpu' || !shouldMountWebGpuGlass(layer)) {
+    if (level !== 'webgpu') {
+      // 拿不到 adapter/device：这是真实的初始化失败，必须进回落率分子。
+      glassRollout.reportFallback('level-unavailable')
       attachLegacyGlass(layer)
       return
     }
+    if (!shouldMountWebGpuGlass(layer)) return
     // 确认走 WebGPU 后才停旧路径：提前停会在中途 return 时留下两条路都不画。
     stopMapGlass()
     const canvas = document.createElement('canvas')
@@ -697,6 +713,7 @@ async function mountWebGpuGlass(layer: HTMLElement): Promise<void> {
         }, delay)
         return
       }
+      glassRollout.reportFallback('device-lost')
       attachLegacyGlass(layer)
     }
     // 每帧现取：底图 canvas 可能被 provider 重建，目标元素也会随面板状态变化。
@@ -714,7 +731,10 @@ async function mountWebGpuGlass(layer: HTMLElement): Promise<void> {
     if (!ready) {
       // 管线失败：撤掉空画布；旧 canvas 若还在就恢复显示并续画，否则重新 attach。
       destroyWebGpuGlass()
-      if (isWebGpuGlassRequested() && glassLayerElement.value === layer) attachLegacyGlass(layer)
+      if (isWebGpuGlassRequested() && glassLayerElement.value === layer) {
+        glassRollout.reportFallback('create-failed')
+        attachLegacyGlass(layer)
+      }
       return
     }
     if (webGpuGlass === surface) {
@@ -723,7 +743,10 @@ async function mountWebGpuGlass(layer: HTMLElement): Promise<void> {
     }
   } catch {
     destroyWebGpuGlass()
-    if (isWebGpuGlassRequested() && glassLayerElement.value === layer) attachLegacyGlass(layer)
+    if (isWebGpuGlassRequested() && glassLayerElement.value === layer) {
+      glassRollout.reportFallback('mount-error')
+      attachLegacyGlass(layer)
+    }
   } finally {
     webGpuGlassMounting = false
   }
@@ -963,10 +986,13 @@ onMounted(() => {
   // 面板动效原点要真实坐标：capture 阶段被动记录，不拦事件。
   window.addEventListener('pointerdown', rememberSheetMotionAnchor, { capture: true, passive: true })
   startGlassFpsOverlay()
+  glassRollout.reportExposed()
+  window.addEventListener('error', handleGlassWindowError)
 })
 onBeforeUnmount(() => {
   panelMediaQuery?.removeEventListener('change', syncPanelVariant)
   window.removeEventListener('pointerdown', rememberSheetMotionAnchor, { capture: true })
+  window.removeEventListener('error', handleGlassWindowError)
   stopGlassFpsOverlay()
 })
 

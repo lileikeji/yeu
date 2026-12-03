@@ -50,6 +50,34 @@ export function isGlassHoldout(deviceId: string, ratio: number): boolean {
 }
 
 /**
+ * 只返回渲染实现，调用方拿到 webgl2 就继续走旧路径，不要留空画布。
+ */
+
+/** 读取灰度档位：runtimeConfig（字符串/数字）→ dev 查询覆盖 → 归一 0–100，缺省 5。 */
+export function resolveGlassHoldoutRatioFromConfig(
+  configValue: unknown,
+  queryOverride: unknown = null,
+  isDev = false
+): number {
+  if (isDev) {
+    const fromQuery = toFiniteRatio(queryOverride)
+    if (fromQuery !== null) return normalizeGlassHoldoutRatio(fromQuery)
+  }
+  const configured = toFiniteRatio(configValue)
+  if (configured !== null) return normalizeGlassHoldoutRatio(configured)
+  return GLASS_HOLDOUT_RATIO_INITIAL
+}
+
+function toFiniteRatio(value: unknown): number | null {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null
+  if (typeof value === 'string' && value.trim() !== '') {
+    const parsed = Number(value)
+    return Number.isFinite(parsed) ? parsed : null
+  }
+  return null
+}
+
+/**
  * 灰度裁决：kill switch → 能力探测 → 强制项 → 分桶。
  * 只返回渲染实现，调用方拿到 webgl2 就继续走旧路径，不要留空画布。
  */

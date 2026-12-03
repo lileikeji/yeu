@@ -118,6 +118,8 @@ FPS_BASE=http://127.0.0.1:3013 node scripts/probe-fps.mjs
 - **分桶**：`app/gpu/glass/rollout.ts` 的 `hashGlassDeviceId`（FNV-1a 32 位）取 `% 100`；同一 deviceId 在任何端得到同一个桶。deviceId 由 `resolveGlassDeviceId()` 读取 localStorage `yeu:glass-device:v1`，首次生成 `crypto.randomUUID()`，不采集设备指纹字段；原始 id 不出端，埋点只发 16 进制哈希。
 - **裁决顺序**（`resolveGlassRollout`）：kill switch（`forced: 'webgl2'`）→ 能力探测（无 `navigator.gpu` 恒 `webgl2`）→ 强制 `webgpu`（仍受能力约束）→ 分桶；空 deviceId 按未知设备留在旧实现。
 - **埋点**：复用 `/api/public/track`（`shared/schemas/server.ts` 的 `visitorTrackSchema`），不新建上报栈。
+- **档位来源**：`runtimeConfig.public.glassHoldoutRatio`（默认 5，`NUXT_PUBLIC_GLASS_HOLDOUT_RATIO` 可覆盖）；dev 下 `?glassHoldout=N` 覆盖它，生产忽略该 query。`useGlassRollout()`（`app/composables/useGlassRollout.ts`）把档位、设备 id 与裁决收在一处，SSR 无 window / 无 deviceId 一律 `webgl2`。
+- **地图页接线**：`isWebGpuGlassRequested()` 只在 `variant === 'webgpu' && deviceId` 时为真；dev 的 `?glass=new|old|css` 覆盖优先（`new` 强制 WebGPU，`old` 强制旧管线，`css` 不挂任何引擎）。`variant === 'webgl2'` 时不创建 WebGPU 画布，旧路径行为不变。
 
 | action | 触发时机 | meta |
 | --- | --- | --- |
@@ -128,4 +130,7 @@ FPS_BASE=http://127.0.0.1:3013 node scripts/probe-fps.mjs
 
 - **E6 口径**（spec §8）：7 天窗口；回落率 = 窗口内出现过 `old_glass_instantiated` 的非 holdout 设备数 ÷ 非 holdout 设备数，**< 1%**；pageerror 率 = 出现 `glass_pageerror` 的新实现设备数 ÷ 新实现设备数（非 holdout 且未回落），**≤ 0.1%**；分母都按 `device_id_hash` 去重，每设备一次。
 - **回滚**：① 单机/单渠道 kill switch，`forced: 'webgl2'` 即刻生效，不必发版；② 全量回滚把 holdout ratio 改 100 发版，或回退到删旧实现前打的 tag `pre-webgpu-glass-removal`；③ 灰度调档只能降 ratio，每次调整记进 `tasks/T-047-glass-rollout/report-domain-e.md`。
-- **现状**：R1 落的是分桶 / 埋点 / 守门骨架（`scripts/glass-rollout.test.ts`），地图页接线属 W5 集成，仍由地图侧改 `app/pages/map/index.vue`；dev 开关 `?glass=old` 行为不变。
+- **事件接线点**（`app/pages/map/index.vue`）：`onMounted` 发一次 `glass_rollout_exposed`；`surface.onLost` 重试耗尽发 `glass_fallback`（`device-lost`）；`surface.ready` 超时发 `glass_fallback`（`create-failed`）；`window` 的 `error` 事件里消息命中 `/webgpu|glass/i` 才发 `glass_pageerror`；`old_glass_instantiated` 仍只由旧 composable `start()` 成功后触发一次。
+- **实测（2026-12-03，dev :3100，Chrome 131 390×844，WebGPU 可用）**：`?glassHoldout=0` → 裁决 `webgpu`、`bucket 30`、`[data-glass-canvas="webgpu"]` 1 个；`?glassHoldout=100` → 裁决 `webgl2`、WebGPU 画布 0、旧画布 1、exposed 的 `holdout_ratio: 100`。四个事件 payload 均通过 `visitorTrackSchema`；该 dev 实例（并行域启动、未配 secret）的 `/api/public/track` 返回 500 `Admin session secret is not configured`，故 2xx 待环境补 secret 后复测。
+- **口径待裁决**：现引擎的 WebGPU 路径也会先 attach 旧管线，因此 `old_glass_instantiated` 对所有设备都会发；E6「非 holdout 回落率」不宜直接拿它当分子，建议非 holdout 回落改用 `glass_fallback` 计数、`old_glass_instantiated` 只用于 holdout 侧核对，等 lead 定口径后同步查询与文档。
+- **现状**：R1 骨架 + R2/R3 接线已落（`scripts/glass-rollout.test.ts` 24 例、`scripts/glass-rollout-wiring.test.ts` 8 例）。生产按 `glassHoldoutRatio` 裁决：默认 5% 设备留在旧路径、95% 尝试 WebGPU；把 ratio 调 100 即全量回滚到旧实现。
