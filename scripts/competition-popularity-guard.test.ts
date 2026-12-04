@@ -73,6 +73,7 @@ import {
   verifyPopularityWechatTicket
 } from '../server/utils/competition-popularity'
 import { hashOpaqueToken } from '../server/utils/security'
+import { shouldSkipPageContextCookie } from '../server/utils/api-origin'
 import type { PopularityInspectionDigest } from '../server/modules/competition/popularity-inspector'
 import type { H3Event } from 'h3'
 import { createApp, createError, createRouter, eventHandler, getHeader, getMethod, getQuery, getRequestURL, readRawBody, setHeader, toNodeListener, toWebHandler } from 'h3'
@@ -3537,14 +3538,22 @@ test('高并发扩容：0107 索引命中 EXPLAIN QUERY PLAN、/state?seed=1 无
   ).all(event.id, 'env-1', now - 60_000, now) as Array<{ detail: string }>
   assert.match(visitPlan.map(r => r.detail).join('\n'), /competition_popularity_visits_event_envhash_created_idx/)
 
-  // 2) Nitro 收尾缓存头插件源码契约验证（覆盖 request-context/document-no-cache 注入的 no-store，但放过 vt/t/set-cookie）
+  // 2) Nitro 收尾缓存头插件源码契约与无状态页 Cookie 跳过函数验证
   const cdnPluginSource = readFileSync(join(process.cwd(), 'server/plugins/popularity-cdn-cache-headers.ts'), 'utf8')
   assert.match(cdnPluginSource, /hooks\.hook\('beforeResponse'/)
   assert.match(cdnPluginSource, /getResponseHeader\(event,\s*'set-cookie'\)/)
   assert.match(cdnPluginSource, /query\.vt \|\| query\.t/)
+  assert.match(cdnPluginSource, /applyStrictNoStoreHeaders/)
   assert.match(cdnPluginSource, /removeResponseHeader\(event,\s*'Surrogate-Control'\)/)
   assert.match(cdnPluginSource, /removeResponseHeader\(event,\s*'Edge-Control'\)/)
   assert.match(cdnPluginSource, /removeResponseHeader\(event,\s*'Pragma'\)/)
+
+  assert.equal(shouldSkipPageContextCookie('/singer/popularity', ''), true)
+  assert.equal(shouldSkipPageContextCookie('/singer/popularity/', '?id=singer-1'), true)
+  assert.equal(shouldSkipPageContextCookie('/singer/popularity', '?vt=secret-ticket'), false)
+  assert.equal(shouldSkipPageContextCookie('/singer/popularity', '?t=qr-ticket'), false)
+  assert.equal(shouldSkipPageContextCookie('/', ''), false)
+  assert.equal(shouldSkipPageContextCookie('/bus', ''), false)
 
   // 3) computePopularityGuardReport 水位缓存与 allowStaleMs 验证
   const ipHash = popularityIpHash('secret-1', '219.144.88.197')
