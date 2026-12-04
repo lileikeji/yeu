@@ -2477,6 +2477,15 @@ function popularityStatusOf(
   return 'open'
 }
 
+/** 仅读取当前人气奖窗口状态，不扫描选票表，供公众号回调等高频轻路径使用。 */
+export function getPopularityStatus(
+  client: DatabaseClient,
+  eventId: string,
+  now = Date.now()
+): CompetitionPopularityStatus {
+  return popularityStatusOf(ensurePopularitySettings(client, eventId), now)
+}
+
 function popularitySettingsView(row: PopularitySettingsRow): CompetitionPopularitySettings {
   return {
     enabled: row.enabled,
@@ -2827,6 +2836,8 @@ function evaluateRealtimeBallotSuspicion(
 } {
   const now = input.telemetry?.now ?? Date.now()
   const since = now - POPULARITY_IP_WINDOW_MS
+  const hasWechatIdentity = Boolean(input.telemetry?.voterOpenidHash)
+  const isGuestVote = !hasWechatIdentity
   const reasons: string[] = []
   let score = 0
   let risk = 0
@@ -2834,7 +2845,7 @@ function evaluateRealtimeBallotSuspicion(
   let tempoScore = 0
   let behavioralEvidence = false
 
-  if (input.ipHash) {
+  if (input.ipHash && isGuestVote) {
     const ipRows = client.db.select({
       deviceHash: competitionPopularityBallots.deviceHash,
       singerId: competitionPopularityBallots.singerId
@@ -2905,14 +2916,32 @@ function evaluateRealtimeBallotSuspicion(
     }
   }
 
+  const normalizedClientFp = input.telemetry?.clientFp?.trim() || null
+  if (isGuestVote && input.ipHash && normalizedClientFp) {
+    const fpRow = client.sqlite.prepare(
+      `SELECT COUNT(DISTINCT device_hash) AS n FROM competition_popularity_ballots
+       WHERE event_id = ? AND ip_hash = ? AND client_fp = ? AND singer_id = ?
+         AND voter_openid_hash IS NULL AND device_hash != ?
+         AND NOT (voided = 1 AND COALESCE(voided_reason, '') = 'voter_cancel')`
+    ).get(eventId, input.ipHash, normalizedClientFp, input.singerId, input.deviceHash) as { n: number } | undefined
+    const fpDevices = Number(fpRow?.n ?? 0) + 1
+    if (fpDevices >= 2) {
+      score += 65
+      behavioralEvidence = true
+      reasons.push(`同IP+同指纹免关注切号投同选手(${fpDevices}台)`)
+    }
+  }
+
   const envHash = input.telemetry?.envHash ?? null
-  const isGuestVote = !input.telemetry?.voterOpenidHash
   if (envHash) {
     const envRows = client.db.select({
       deviceHash: competitionPopularityBallots.deviceHash,
       ipHash: competitionPopularityBallots.ipHash,
       singerId: competitionPopularityBallots.singerId,
       voterOpenidHash: competitionPopularityBallots.voterOpenidHash,
+      clientFp: competitionPopularityBallots.clientFp,
+      voided: competitionPopularityBallots.voided,
+      voidedReason: competitionPopularityBallots.voidedReason,
       createdAt: competitionPopularityBallots.createdAt
     })
       .from(competitionPopularityBallots)
@@ -2921,34 +2950,62 @@ function evaluateRealtimeBallotSuspicion(
         eq(competitionPopularityBallots.envHash, envHash)
       ))
       .all()
+    const activeOrModeratedEnvRows = envRows.filter(
+      row => !(Number(row.voided) === 1 && row.voidedReason === 'voter_cancel')
+    )
     const sameIpEnvRows = input.ipHash
-      ? envRows.filter(row => row.ipHash === input.ipHash)
-      : envRows
+      ? activeOrModeratedEnvRows.filter(row => row.ipHash === input.ipHash)
+      : activeOrModeratedEnvRows
     const envActors = new Set(sameIpEnvRows.map(row => row.voterOpenidHash || row.deviceHash))
     envActors.add(input.telemetry?.voterOpenidHash || input.deviceHash)
 
     if (isGuestVote && input.ipHash) {
-      const sameIpEnvGuestDevices = new Set(
-        sameIpEnvRows
-          .filter(row => !row.voterOpenidHash && row.singerId === input.singerId)
-          .map(row => row.deviceHash)
+      const sameIpEnvGuestRows = sameIpEnvRows.filter(
+        row => !row.voterOpenidHash && row.singerId === input.singerId
       )
+      const sameIpEnvGuestDevices = new Set(sameIpEnvGuestRows.map(row => row.deviceHash))
       sameIpEnvGuestDevices.add(input.deviceHash)
-      if (sameIpEnvGuestDevices.size >= 3) {
-        score += 75
-        behavioralEvidence = true
-        reasons.push(`同IP+同硬件免关注切号刷该选手(${sameIpEnvGuestDevices.size}台)`)
-      } else if (sameIpEnvGuestDevices.size === 2) {
-        score += 55
-        behavioralEvidence = true
-        reasons.push('同IP+同硬件免关注切号投同选手')
+      if (sameIpEnvGuestDevices.size === 2) {
+        score += 15
+        reasons.push('同IP+同机型免关注投同选手(2台)')
+      } else if (sameIpEnvGuestDevices.size >= 3) {
+        const fpByDevice = new Map<string, Set<string>>()
+        for (const row of sameIpEnvGuestRows) {
+          if (!row.clientFp) continue
+          const set = fpByDevice.get(row.deviceHash) ?? new Set<string>()
+          set.add(row.clientFp)
+          fpByDevice.set(row.deviceHash, set)
+        }
+        if (normalizedClientFp) {
+          const currentSet = fpByDevice.get(input.deviceHash) ?? new Set<string>()
+          currentSet.add(normalizedClientFp)
+          fpByDevice.set(input.deviceHash, currentSet)
+        }
+        const distinctFps = new Set<string>()
+        let allHaveFp = true
+        for (const dev of sameIpEnvGuestDevices) {
+          const devFps = fpByDevice.get(dev)
+          if (!devFps || devFps.size === 0) {
+            allHaveFp = false
+            break
+          }
+          for (const fp of devFps) distinctFps.add(fp)
+        }
+        if (allHaveFp && distinctFps.size >= sameIpEnvGuestDevices.size) {
+          score += 25
+          reasons.push(`同IP+同机型聚集(${sameIpEnvGuestDevices.size}台)`)
+        } else {
+          score += 75
+          behavioralEvidence = true
+          reasons.push(`同IP+同硬件免关注切号刷该选手(${sameIpEnvGuestDevices.size}台)`)
+        }
       }
     }
 
     if (isGuestVote) {
       const recentWindow = now - 15 * 60_000
       const recentEnvGuestDevices = new Set(
-        envRows
+        activeOrModeratedEnvRows
           .filter(row => !row.voterOpenidHash && row.singerId === input.singerId && Number(row.createdAt ?? 0) >= recentWindow)
           .map(row => row.deviceHash)
       )
@@ -2959,12 +3016,14 @@ function evaluateRealtimeBallotSuspicion(
       }
     }
 
-    if (envActors.size >= 3) {
-      score += 40
-      reasons.push(`同设备环境第${envActors.size}次切换身份`)
-    } else if (envActors.size === 2) {
-      score += 20
-      reasons.push('同设备环境重复投票')
+    if (isGuestVote) {
+      if (envActors.size >= 3) {
+        score += 40
+        reasons.push(`同设备环境第${envActors.size}次切换身份`)
+      } else if (envActors.size === 2) {
+        score += 20
+        reasons.push('同设备环境重复投票')
+      }
     }
 
     // 同一设备换指纹环境：真实观众在一次投票里不会换 UA/时区/屏幕组合，换环境即视为掩饰身份。
@@ -2992,9 +3051,14 @@ function evaluateRealtimeBallotSuspicion(
   const dwellMs = input.telemetry?.dwellMs
   if (typeof dwellMs === 'number' && Number.isFinite(dwellMs)) {
     if (dwellMs < 1200) {
-      score += 25
-      behavioralEvidence = true
-      reasons.push(`极快投票(${Math.round(dwellMs)}ms)`)
+      if (hasWechatIdentity) {
+        score += 10
+        reasons.push(`快速连续投票(${Math.round(dwellMs)}ms)`)
+      } else {
+        score += 25
+        behavioralEvidence = true
+        reasons.push(`极快投票(${Math.round(dwellMs)}ms)`)
+      }
     } else if (dwellMs < 2500) {
       score += 12
       reasons.push(`快速投票(${Math.round(dwellMs)}ms)`)
@@ -3027,19 +3091,21 @@ function evaluateRealtimeBallotSuspicion(
     }
   }
 
-  const burstSince = now - 60_000
-  const burstRow = client.sqlite.prepare(
-    `SELECT count(*) AS cnt FROM competition_popularity_vote_logs
-     WHERE event_id = ? AND singer_id = ? AND action IN ('cast', 'change') AND created_at > ?`
-  ).get(eventId, input.singerId, burstSince) as { cnt: number } | undefined
-  const burstCount = Number(burstRow?.cnt ?? 0) + 1
-  if (burstCount >= 8) {
-    // 现场开票瞬间几百人同投一位是常态，爆发本身只能是弱信号：随规模缓慢增长并封顶 20，
-    // 与聚集分族（封顶 40）相加仍低于免关注冻结线 60，不会把整场观众冻掉。
-    const burstScore = Math.min(20, 12 + (burstCount - 8))
-    score += burstScore
-    tempoScore += burstScore
-    reasons.push(`1分钟同选手爆发(${burstCount}票)`)
+  if (isGuestVote) {
+    const burstSince = now - 60_000
+    const burstRow = client.sqlite.prepare(
+      `SELECT count(*) AS cnt FROM competition_popularity_vote_logs
+       WHERE event_id = ? AND singer_id = ? AND action IN ('cast', 'change') AND created_at > ?`
+    ).get(eventId, input.singerId, burstSince) as { cnt: number } | undefined
+    const burstCount = Number(burstRow?.cnt ?? 0) + 1
+    if (burstCount >= 8) {
+      // 现场开票瞬间几百人同投一位是常态，爆发本身只能是弱信号：随规模缓慢增长并封顶 20，
+      // 与聚集分族（封顶 40）相加仍低于免关注冻结线 60，不会把整场观众冻掉。
+      const burstScore = Math.min(20, 12 + (burstCount - 8))
+      score += burstScore
+      tempoScore += burstScore
+      reasons.push(`1分钟同选手爆发(${burstCount}票)`)
+    }
   }
 
   if (input.action === 'change') {
@@ -3047,8 +3113,8 @@ function evaluateRealtimeBallotSuspicion(
     reasons.push('改票操作')
   }
 
-  if (input.telemetry?.voterOpenidHash) {
-    score = Math.max(0, score - 20)
+  if (hasWechatIdentity) {
+    score = Math.max(0, score - 25)
   }
 
   // 分族封顶：聚集与节拍两族只保留上界内的分值，其余个体异常分值原样保留。
@@ -3149,7 +3215,7 @@ export function recordPopularityBallot(
   const cookiePresent = telemetry?.cookiePresent ? 1 : 0
   const qrNonce = telemetry?.qrNonce ? telemetry.qrNonce.slice(0, 24) : null
   const autoQuarantine = telemetry?.autoQuarantineOverride ?? Boolean(settings.autoQuarantine ?? true)
-  const quarantineThreshold = normalizedOpenIdHash ? 80 : 60
+  const quarantineThreshold = normalizedOpenIdHash ? 95 : 60
 
   if (!existing || voterCancelled || slotMode) {
     let maxSlot = myBallots.reduce((max, ballot) => Math.max(max, Number(ballot.voteIndex ?? 0)), -1)
@@ -3266,13 +3332,13 @@ export function recordPopularityBallot(
         suspicionReasonsJson: reasonsJson,
         createdAt: now
       }).run()
-      if (quarantined === 1 && normalizedIpHash && !normalizedOpenIdHash) {
-        // 回溯连坐只冻结「同一台机器」的兄弟票（同硬件指纹或同浏览器指纹），
-        // 不能按出口 IP 一把扫掉——礼堂/宿舍共用 WiFi 时那是正常观众的票。
-        const siblingClause = envHash || clientFp
-          ? 'AND (env_hash = ? OR client_fp = ?)'
-          : ''
-        const siblingParams = envHash || clientFp ? [envHash, clientFp] : []
+      if (quarantined === 1 && normalizedIpHash && !normalizedOpenIdHash && (clientFp || envHash)) {
+        // 回溯连坐只冻结「同一台机器」的兄弟票：有高熵浏览器指纹时只按 client_fp 匹配，
+        // 绝不按粗粒度 env_hash 连坐同款手机；仅无指纹时才兜底匹配无指纹的同 env_hash 行。
+        const siblingClause = clientFp
+          ? 'AND client_fp = ?'
+          : 'AND env_hash = ? AND client_fp IS NULL'
+        const siblingParam = clientFp || envHash!
         client.sqlite.prepare(
           `UPDATE competition_popularity_ballots
            SET quarantined = 1,
@@ -3283,7 +3349,7 @@ export function recordPopularityBallot(
              AND voided = 0 AND quarantined = 0
              AND COALESCE(voided_by, '') != 'admin-restored'
              AND created_at > ? ${siblingClause}`
-        ).run(now, eventId, normalizedIpHash, singerId, now - POPULARITY_IP_WINDOW_MS, ...siblingParams)
+        ).run(now, eventId, normalizedIpHash, singerId, now - POPULARITY_IP_WINDOW_MS, siblingParam)
       }
       return true
     })()

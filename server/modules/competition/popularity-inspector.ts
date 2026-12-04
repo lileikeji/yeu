@@ -550,13 +550,18 @@ export function preparePopularityInspection(
 
   // 出口聚合：校园网会把整场观众 NAT 到少数几个公网 IP，
   // 同一个 ip 标签下出现大量互不相同的浏览器指纹才是「正常观众」，重复指纹才是刷票。
-  const ipStats = new Map<string, { logs: number, fps: Set<string> }>()
-  for (const log of digest.logs) {
-    if (!log.ip) continue
-    const entry = ipStats.get(log.ip) ?? { logs: 0, fps: new Set<string>() }
+  // 用原始 ipHash 对齐出口画像，避免 log.ip 为明文 IP 时与 shortLabel('ip', ipHash) 失配。
+  const digestLogBySeq = new Map(digest.logs.map(item => [item.seq, item]))
+  const ipStats = new Map<string, { displayIp: string, ipHash: string | null, logs: number, fps: Set<string> }>()
+  for (const row of selectedRows) {
+    const log = digestLogBySeq.get(Number(row.seq))
+    if (!log || !log.ip) continue
+    const ipHash = row.ipHash ? String(row.ipHash) : null
+    const groupKey = ipHash || log.ip
+    const entry = ipStats.get(groupKey) ?? { displayIp: log.ip, ipHash, logs: 0, fps: new Set<string>() }
     entry.logs += 1
     if (log.fp) entry.fps.add(log.fp)
-    ipStats.set(log.ip, entry)
+    ipStats.set(groupKey, entry)
   }
 
   // 出口全域画像：慢速脚本每票换一套设备/环境/指纹时，本批只有一两条，
@@ -598,13 +603,6 @@ export function preparePopularityInspection(
     profileByIp.set(key, entry)
   }
 
-  const labelByHash = new Map<string, string>()
-  for (const row of selectedRows) {
-    if (!row.ipHash) continue
-    const label = shortLabel('ip', row.ipHash)
-    if (label) labelByHash.set(String(row.ipHash), label)
-  }
-
   const computeIntervalCv = (times: number[]): number | null => {
     if (times.length < 4) return null
     const sorted = [...times].sort((a, b) => a - b)
@@ -620,10 +618,9 @@ export function preparePopularityInspection(
     return Number((Math.sqrt(variance) / mean).toFixed(4))
   }
 
-  digest.egress = Array.from(ipStats.entries())
-    .map(([ip, stat]) => {
-      const hash = Array.from(labelByHash.entries()).find(([, label]) => label === ip)?.[0]
-      const profile = hash ? profileByIp.get(hash) : undefined
+  digest.egress = Array.from(ipStats.values())
+    .map((stat) => {
+      const profile = stat.ipHash ? profileByIp.get(stat.ipHash) : undefined
       const intervalCv = profile ? computeIntervalCv(profile.times) : null
       const topSingerShare = profile && profile.logs > 0
         ? Math.max(...Array.from(profile.singerCount.values())) / profile.logs
@@ -635,7 +632,7 @@ export function preparePopularityInspection(
         && intervalCv <= POPULARITY_EGRESS_DRIFT_MAX_CV
         && topSingerShare >= POPULARITY_EGRESS_DRIFT_MIN_SINGER_SHARE
       return {
-        ip,
+        ip: stat.displayIp,
         logs: stat.logs,
         distinctFps: stat.fps.size,
         windowLogs: profile?.logs ?? stat.logs,
@@ -732,6 +729,7 @@ export function isPopularitySoloVoteSafe(
   batchLogs: PopularityInspectionDigest['logs'],
   egress?: PopularityInspectionDigest['egress']
 ): boolean {
+  if (log.wechatVerified && log.status !== 'quarantined' && log.score < 90) return true
   if (log.status === 'quarantined') return false
   if (log.score >= POPULARITY_SOLO_VOID_SCORE_FLOOR) return false
   // 「同一出口 60 秒内出现两票以上」在校园网几乎必然成立（整栋宿舍一个 NAT，下课十分钟
@@ -822,7 +820,8 @@ export function savePopularityInspectionResult(
       // （同设备/同环境/同指纹重复、已被实时冻结、分数硬到 SOLO_VOID_SCORE_FLOOR），
       // 才允许自动作废；否则记下来交人工。
       const soloSkipped: number[] = []
-      const voidableSeqs = (parsed.verdict === 'suspect' || parsed.confidence >= 65)
+      const aiSaysSuspect = parsed.verdict === 'suspect' || (parsed.verdict === 'watch' && parsed.confidence >= 65)
+      const voidableSeqs = aiSaysSuspect
         ? parsed.flaggedSeqs.filter((seq) => {
             const item = prepared.digest.logs.find(log => log.seq === seq)
             if (!item) return false
@@ -840,7 +839,6 @@ export function savePopularityInspectionResult(
       // 出口漂移与批级模式都是确定性证据，不依赖模型怎么逐条列举：同一出口在两小时窗口内
       // 等距换指纹灌同一个人（egress），或同一批里同出口同选手成串且设备/指纹全不同（batch），
       // 本批属于该组合的每一票都直接进作废集，防止模型偶发判轻、漏标几条就把整段放行。
-      const aiSaysSuspect = parsed.verdict === 'suspect' || parsed.confidence >= 65
       const driftSeqs: number[] = []
       if (aiSaysSuspect) {
         const egressDriftIps = new Set(
@@ -850,7 +848,7 @@ export function savePopularityInspectionResult(
           (prepared.digest.batchDrift ?? []).map(entry => `${entry.ip}\u0000${entry.singer}`)
         )
         for (const item of prepared.digest.logs) {
-          if (!item.ip) continue
+          if (!item.ip || item.wechatVerified) continue
           const hit = egressDriftIps.has(item.ip)
             || batchDriftKeys.has(`${item.ip}\u0000${item.singer}`)
           if (!hit) continue

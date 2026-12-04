@@ -8,7 +8,7 @@ import {
   ensureCompetitionEvent,
   findMusicAssociationContent,
   getPopularitySettings,
-  getPopularityAdminState
+  getPopularityStatus
 } from './service'
 import { recordPopularityFollow } from './popularity-visits'
 
@@ -91,11 +91,11 @@ export function handleWechatMpPopularityMessage(
   }
 
   const now = input.now ?? Date.now()
-  const adminState = getPopularityAdminState(client, eventRow.id)
-  if (adminState.status === 'scheduled') {
+  const status = getPopularityStatus(client, eventRow.id)
+  if (status === 'scheduled') {
     return '「人气奖投票」尚未到开始时间，请留意现场大屏倒计时。'
   }
-  if (adminState.status === 'closed') {
+  if (status === 'closed') {
     return '本场「人气奖投票」已截止，感谢参与！'
   }
 
@@ -158,11 +158,11 @@ export function handleWechatMpPopularityFollow(
     return `${welcome}\n本场「人气奖投票」尚未开启，请留意现场主持人通知。`
   }
 
-  const adminState = getPopularityAdminState(client, eventRow.id)
-  if (adminState.status === 'scheduled') {
+  const status = getPopularityStatus(client, eventRow.id)
+  if (status === 'scheduled') {
     return `${welcome}\n「人气奖投票」尚未开始，请留意现场大屏倒计时。`
   }
-  if (adminState.status === 'closed') {
+  if (status === 'closed') {
     return `${welcome}\n本场「人气奖投票」已截止，感谢参与！`
   }
 

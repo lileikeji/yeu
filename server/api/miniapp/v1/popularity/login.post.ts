@@ -25,7 +25,7 @@ export default defineEventHandler(async (event) => {
   setHeader(event, 'Cache-Control', 'no-store')
   const client = useAppDatabase(event)
   const ip = getClientIpAddress(event)
-  assertRateLimit(event, `miniapp-popularity-login:${ip}`, 30, 60_000, client)
+  assertRateLimit(event, `miniapp-popularity-login:${ip}`, 600, 60_000, client)
 
   const input = await parseBody(event, competitionPopularityMiniappLoginSchema)
   const security = getSecurityConfig(event)

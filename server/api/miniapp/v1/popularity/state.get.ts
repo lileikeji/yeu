@@ -21,7 +21,7 @@ export default defineEventHandler((event) => {
   setHeader(event, 'Cache-Control', 'no-store')
   const client = useAppDatabase(event)
   const ip = getClientIpAddress(event)
-  assertRateLimit(event, `miniapp-popularity-state:${ip}`, 180, 60_000, client)
+  assertRateLimit(event, `miniapp-popularity-state:${ip}`, 1800, 60_000)
 
   const query = parseQuery(event, competitionPopularityStateQuerySchema)
   if (!query.vt) {

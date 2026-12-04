@@ -324,7 +324,7 @@ onBeforeUnmount(() => {
                 class="size-4"
               />
               <span>{{ tokenState?.authMode === 'hybrid'
-                ? '关注公众号再加投 2 票'
+                ? `关注公众号再加投 ${state?.wechatBonusVotes ?? 2} 票`
                 : tokenState?.authMode === 'wechat_mp'
                   ? '扫码关注公众号领票'
                   : '现场扫码直投入口' }}</span>

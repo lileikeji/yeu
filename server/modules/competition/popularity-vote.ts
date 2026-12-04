@@ -4,7 +4,7 @@ import { getHeader, setHeader } from 'h3'
 import { competitionPopularityVoteSchema, competitionPopularityWithdrawSchema } from '../../../shared/schemas/server'
 import { competitionPopularityBallots } from '../../database/schema'
 import { recordBlockedPopularityAttempt } from './popularity-guard'
-import { evaluatePopularityCaptchaNeed } from './popularity-captcha'
+import { evaluatePopularityCaptchaNeed, listPopularityCaptchaSingerIds } from './popularity-captcha'
 import {
   inspectorConfigFromValues,
   maybeTriggerAutoPopularityInspection
@@ -87,10 +87,11 @@ export async function handlePopularityVote(
   const verifiedWechatTicket = input.vt ? verifyPopularityWechatTicket(security.secret, input.vt, now) : null
   const hasValidWechatTicket = Boolean(verifiedWechatTicket && verifiedWechatTicket.eventId === eventRow.id)
 
-  // 免关注通道与公众号通道隔离限流，防止公共 Wi-Fi 下免关注严格限流误伤持 vt 加票观众。
+  // 免关注通道与公众号通道隔离限流，校园网/礼堂 WiFi 下数百名观众共用同一出口 IP，
+  // 两个通道都需要宽松的出口洪泛上限，真正的单人限额由下面的 OpenID / 设备限流把关。
   if (hasValidWechatTicket) {
-    assertRateLimit(event, `popularity-vote-wx-ip:${ip}`, Math.max(25, maxQuota + 15), 60_000, client)
-    assertRateLimit(event, `popularity-vote-wx-ip-10m:${ip}`, 90, 600_000, client)
+    assertRateLimit(event, `popularity-vote-wx-ip:${ip}`, 600, 60_000, client)
+    assertRateLimit(event, `popularity-vote-wx-ip-10m:${ip}`, 3000, 600_000, client)
   } else {
     // 校园网、礼堂 WiFi 会把整场观众 NAT 到极少数公网 IP：开票十分钟内峰值可达数百票/分钟。
     // 这里按「出口 IP」只设防洪泛上限，单设备与单身份的限额在下面几行独立生效，
@@ -156,7 +157,7 @@ export async function handlePopularityVote(
     voterHash = identity.deviceHash
     pageTicketIdentity = verifiedWechatTicket!.openIdHash
     deviceTokenToReturn = identity.token
-    assertRateLimit(event, `popularity-vote-device:${voterOpenidHash}`, Math.max(15, maxQuota + 5), 60_000, client)
+    assertRateLimit(event, `popularity-vote-device:${voterOpenidHash}`, Math.max(20, maxQuota + 10), 60_000, client)
   } else if (isHybridMode) {
     if (input.vt && !hasValidWechatTicket) {
       rejectScript(
@@ -176,7 +177,7 @@ export async function handlePopularityVote(
     if (hasValidWechatTicket) {
       voterOpenidHash = verifiedWechatTicket!.openIdHash
       pageTicketIdentity = verifiedWechatTicket!.openIdHash
-      assertRateLimit(event, `popularity-vote-device:${voterOpenidHash}`, Math.max(15, maxQuota + 5), 60_000, client)
+      assertRateLimit(event, `popularity-vote-device:${voterOpenidHash}`, Math.max(20, maxQuota + 10), 60_000, client)
     } else {
       pageTicketIdentity = identity.deviceHash
       assertRateLimit(event, `popularity-vote-device:${voterHash}`, 10, 60_000, client)
@@ -282,10 +283,6 @@ export async function handlePopularityVote(
     }
   }
 
-  if (!consumePopularityPageTicketNonce(pageTicket!.nonce, pageTicket!.expiresAt, now)) {
-    rejectScript('PAGE_TICKET_REPLAYED', '页面投票凭证已使用，请刷新页面后重试', dwellMs)
-  }
-
   // 「打开页面」与「投出这一票」是两条独立漏斗：这里只做同源 IP 的弱比对。
   // 埋点会因广告拦截、隐私模式、旧缓存丢失，所以命中缺失只计入可疑度，不阻断。
   const visitRow = ipHash
@@ -321,6 +318,8 @@ export async function handlePopularityVote(
       now
     }
   )
+
+  consumePopularityPageTicketNonce(pageTicket!.nonce, pageTicket!.expiresAt, now)
 
   const ballotRows = client.db.select({
     quarantined: competitionPopularityBallots.quarantined,
@@ -386,7 +385,7 @@ export async function handlePopularityWithdraw(
   const isWechatOnlyMode = settings.authMode === 'wechat_mp'
   const isHybridMode = settings.authMode === 'hybrid'
   const ip = getClientIpAddress(event)
-  assertRateLimit(event, `popularity-withdraw-ip:${ip}`, 30, 60_000, client)
+  assertRateLimit(event, `popularity-withdraw-ip:${ip}`, 300, 60_000, client)
   const userAgent = getHeader(event, 'user-agent') || ''
   const botReason = detectAutomatedPopularityAgent(userAgent)
   if (botReason) {
@@ -504,25 +503,33 @@ export async function handlePopularityWithdraw(
     now
   })
   // 取消后版本号会变，旧 pageTicket 立即失效；这里直接补一张新的，页面才能接着重投。
+  // 用户刚完成一次投票并主动撤回，把新票据 issuedAt 前置最低停留时长，避免秒点重投被误拦为 TOO_FAST_SUBMIT。
   const nextTicket = issuePopularityPageTicket(
     security.secret,
     eventRow.id,
     pageTicketIdentity,
-    state.revision
+    state.revision,
+    now - HYBRID_FIRST_VOTE_MIN_DWELL_MS
   )
-  const captchaRequired = isHybridMode
+  const withdrawIpHash = ip === 'unknown' ? null : popularityIpHash(security.secret, ip)
+  const checkCaptcha = isHybridMode
     && !voterOpenidHash
     && settings.captchaEnabled
     && process.env.NUXT_POPULARITY_CAPTCHA !== 'off'
+  const captchaRequired = checkCaptcha
     && evaluatePopularityCaptchaNeed(client, eventRow.id, {
       deviceHash: voterHash,
-      ipHash: popularityIpHash(security.secret, ip),
+      ipHash: withdrawIpHash,
       now
     }).required
+  const captchaSingerIds = checkCaptcha
+    ? listPopularityCaptchaSingerIds(client, eventRow.id, { ipHash: withdrawIpHash, now })
+    : []
   return {
     ...state,
     deviceToken: deviceTokenToReturn,
     pageTicket: nextTicket,
-    ...(captchaRequired ? { captchaRequired } : {})
+    ...(captchaRequired ? { captchaRequired } : {}),
+    ...(captchaSingerIds.length > 0 ? { captchaSingerIds } : {})
   }
 }

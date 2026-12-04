@@ -166,18 +166,19 @@ function buildRetrospectiveBoosts(
   for (const ballot of ballots) {
     let score = Number(ballot.suspicionScore ?? 0)
     const reasons = parseStringArray(ballot.suspicionReasonsJson)
+    const isWechatVerified = Boolean(ballot.voterOpenidHash)
     const ipCount = ballot.ipHash ? (ipDevices.get(ballot.ipHash)?.size ?? 0) : 0
     const envKey = ballot.envHash ? (ballot.ipHash ? `${ballot.ipHash}|${ballot.envHash}` : ballot.envHash) : ''
     const envCount = envKey ? (envDevices.get(envKey)?.size ?? 0) : 0
-    if (ipCount >= 5) {
+    if (!isWechatVerified && ipCount >= 5) {
       score = Math.max(score, 45)
       if (!reasons.some(r => r.includes('同IP'))) reasons.push(`同IP聚集(${ipCount}台设备)`)
     }
-    if (envCount >= 3) {
+    if (!isWechatVerified && envCount >= 3) {
       score = Math.max(score, 65)
       if (!reasons.some(r => r.includes('同设备环境'))) reasons.push(`同环境切换(${envCount}个身份)`)
     }
-    if (ballot.ipHash && ballot.envHash) {
+    if (!isWechatVerified && ballot.ipHash && ballot.envHash) {
       const clusterSize = ipEnvSingerActors.get(`${ballot.ipHash}|${ballot.envHash}|${ballot.singerId}`)?.size ?? 0
       if (clusterSize >= 3) {
         score = Math.max(score, 80)
@@ -271,33 +272,46 @@ export function moderatePopularityBallots(
 
   const now = Date.now()
   const reason = (input.reason || '').trim() || (input.mode === 'void' ? '后台风控作废' : null)
-  const result = input.mode === 'void'
-    ? client.db.update(competitionPopularityBallots).set({
-        voided: 1,
-        quarantined: 0,
-        quarantinedReason: null,
-        voidedReason: reason,
-        voidedAt: now,
-        voidedBy: adminId,
-        updatedAt: now
-      }).where(and(
-        eq(competitionPopularityBallots.eventId, eventId),
-        inArray(competitionPopularityBallots.id, uniqueIds)
-      )).run()
-    : client.db.update(competitionPopularityBallots).set({
-        voided: 0,
-        quarantined: 0,
-        quarantinedReason: null,
-        voidedReason: null,
-        voidedAt: null,
-        voidedBy: 'admin-restored',
-        updatedAt: now
-      }).where(and(
-        eq(competitionPopularityBallots.eventId, eventId),
-        inArray(competitionPopularityBallots.id, uniqueIds)
-      )).run()
+  if (input.mode === 'void') {
+    const result = client.db.update(competitionPopularityBallots).set({
+      voided: 1,
+      quarantined: 0,
+      quarantinedReason: null,
+      voidedReason: reason,
+      voidedAt: now,
+      voidedBy: adminId,
+      updatedAt: now
+    }).where(and(
+      eq(competitionPopularityBallots.eventId, eventId),
+      inArray(competitionPopularityBallots.id, uniqueIds)
+    )).run()
+    return { updatedCount: Number(result.changes ?? 0) }
+  }
 
-  return { updatedCount: Number(result.changes ?? 0) }
+  let updatedCount = 0
+  const restoreStmt = client.sqlite.prepare(
+    `UPDATE competition_popularity_ballots
+     SET voided = 0, quarantined = 0, quarantined_reason = NULL,
+         voided_reason = NULL, voided_at = NULL, voided_by = 'admin-restored', updated_at = ?
+     WHERE event_id = ? AND id = ? AND COALESCE(voided_reason, '') != 'voter_cancel'`
+  )
+  client.sqlite.transaction(() => {
+    for (const ballotId of uniqueIds) {
+      try {
+        const res = restoreStmt.run(now, eventId, ballotId)
+        updatedCount += Number(res.changes ?? 0)
+      } catch (error) {
+        const code = (error as { code?: string })?.code
+        const msg = error instanceof Error ? error.message : String(error)
+        if (code === 'SQLITE_CONSTRAINT_UNIQUE' || msg.includes('UNIQUE constraint failed')) {
+          continue
+        }
+        throw error
+      }
+    }
+  })()
+
+  return { updatedCount }
 }
 
 export function computePopularityGuardReport(

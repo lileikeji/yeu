@@ -234,7 +234,7 @@ onPullDownRefresh(() => {
                 : (!allowRepeatVote && voteCountOf(candidate.singerId) > 0
                   ? '同一选手限一票'
                   : (voteCountOf(candidate.singerId) > 0 ? '再投一票' : '投这一票')))
-              : (mySingerId === candidate.singerId ? (state?.allowChange ? '改投此人' : '已投此人') : '投这一票') }}
+              : (mySingerId === candidate.singerId ? '已投此人' : (mySingerId && state?.allowChange ? '改投此人' : '投这一票')) }}
           </button>
         </view>
       </view>
