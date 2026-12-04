@@ -525,8 +525,8 @@ onBeforeUnmount(stopLiveRefresh)
             <span class="text-sm font-medium text-zinc-400">/ {{ round.entries.length }} 人有分</span>
           </p>
           <p class="mt-0.5 text-xs text-zinc-400">
-            {{ roundStatusText(round) }}<template v-if="round.status === 'closed' && round.advanceCount !== null">
-              · 晋级 {{ round.qualifiedCount }} / {{ round.advanceCount }}
+            {{ roundStatusText(round) }}<template v-if="round.status === 'closed' && (round.advanceMode === 'duel' || round.advanceCount !== null)">
+              · 晋级 {{ round.qualifiedCount }} {{ round.advanceMode === 'duel' ? '人（胜者 + 复活）' : `/ ${round.advanceCount} 人` }}
             </template>
           </p>
         </div>
