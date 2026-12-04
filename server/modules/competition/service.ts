@@ -2959,6 +2959,35 @@ function evaluateRealtimeBallotSuspicion(
     const envActors = new Set(sameIpEnvRows.map(row => row.voterOpenidHash || row.deviceHash))
     envActors.add(input.telemetry?.voterOpenidHash || input.deviceHash)
 
+    const allActorsHaveDistinctFp = (
+      rows: typeof activeOrModeratedEnvRows,
+      actors: Set<string>,
+      actorOf: (row: typeof activeOrModeratedEnvRows[number]) => string,
+      currentActor: string
+    ): boolean => {
+      if (actors.size === 0) return false
+      const fpByActor = new Map<string, Set<string>>()
+      for (const row of rows) {
+        if (!row.clientFp) continue
+        const key = actorOf(row)
+        const set = fpByActor.get(key) ?? new Set<string>()
+        set.add(row.clientFp)
+        fpByActor.set(key, set)
+      }
+      if (normalizedClientFp) {
+        const currentSet = fpByActor.get(currentActor) ?? new Set<string>()
+        currentSet.add(normalizedClientFp)
+        fpByActor.set(currentActor, currentSet)
+      }
+      const distinctFps = new Set<string>()
+      for (const actor of actors) {
+        const devFps = fpByActor.get(actor)
+        if (!devFps || devFps.size === 0) return false
+        for (const fp of devFps) distinctFps.add(fp)
+      }
+      return distinctFps.size >= actors.size
+    }
+
     if (isGuestVote && input.ipHash) {
       const sameIpEnvGuestRows = sameIpEnvRows.filter(
         row => !row.voterOpenidHash && row.singerId === input.singerId
@@ -2967,32 +2996,12 @@ function evaluateRealtimeBallotSuspicion(
       sameIpEnvGuestDevices.add(input.deviceHash)
       if (sameIpEnvGuestDevices.size === 2) {
         score += 15
+        clusterScore += 15
         reasons.push('同IP+同机型免关注投同选手(2台)')
       } else if (sameIpEnvGuestDevices.size >= 3) {
-        const fpByDevice = new Map<string, Set<string>>()
-        for (const row of sameIpEnvGuestRows) {
-          if (!row.clientFp) continue
-          const set = fpByDevice.get(row.deviceHash) ?? new Set<string>()
-          set.add(row.clientFp)
-          fpByDevice.set(row.deviceHash, set)
-        }
-        if (normalizedClientFp) {
-          const currentSet = fpByDevice.get(input.deviceHash) ?? new Set<string>()
-          currentSet.add(normalizedClientFp)
-          fpByDevice.set(input.deviceHash, currentSet)
-        }
-        const distinctFps = new Set<string>()
-        let allHaveFp = true
-        for (const dev of sameIpEnvGuestDevices) {
-          const devFps = fpByDevice.get(dev)
-          if (!devFps || devFps.size === 0) {
-            allHaveFp = false
-            break
-          }
-          for (const fp of devFps) distinctFps.add(fp)
-        }
-        if (allHaveFp && distinctFps.size >= sameIpEnvGuestDevices.size) {
+        if (allActorsHaveDistinctFp(sameIpEnvGuestRows, sameIpEnvGuestDevices, row => row.deviceHash, input.deviceHash)) {
           score += 25
+          clusterScore += 25
           reasons.push(`同IP+同机型聚集(${sameIpEnvGuestDevices.size}台)`)
         } else {
           score += 75
@@ -3004,25 +3013,39 @@ function evaluateRealtimeBallotSuspicion(
 
     if (isGuestVote) {
       const recentWindow = now - 15 * 60_000
-      const recentEnvGuestDevices = new Set(
-        activeOrModeratedEnvRows
-          .filter(row => !row.voterOpenidHash && row.singerId === input.singerId && Number(row.createdAt ?? 0) >= recentWindow)
-          .map(row => row.deviceHash)
+      const recentEnvGuestRows = activeOrModeratedEnvRows.filter(
+        row => !row.voterOpenidHash && row.singerId === input.singerId && Number(row.createdAt ?? 0) >= recentWindow
       )
+      const recentEnvGuestDevices = new Set(recentEnvGuestRows.map(row => row.deviceHash))
       recentEnvGuestDevices.add(input.deviceHash)
-      if (recentEnvGuestDevices.size >= 4) {
+      if (
+        recentEnvGuestDevices.size >= 4
+        && !allActorsHaveDistinctFp(recentEnvGuestRows, recentEnvGuestDevices, row => row.deviceHash, input.deviceHash)
+      ) {
         score += 45
         reasons.push(`15分钟同硬件跨IP切号投同选手(${recentEnvGuestDevices.size}台)`)
       }
     }
 
     if (isGuestVote) {
-      if (envActors.size >= 3) {
-        score += 40
-        reasons.push(`同设备环境第${envActors.size}次切换身份`)
-      } else if (envActors.size === 2) {
-        score += 20
-        reasons.push('同设备环境重复投票')
+      const envGuestActors = new Set(
+        sameIpEnvRows.filter(row => !row.voterOpenidHash).map(row => row.deviceHash)
+      )
+      envGuestActors.add(input.deviceHash)
+      const distinctGuestEnvFps = allActorsHaveDistinctFp(
+        sameIpEnvRows.filter(row => !row.voterOpenidHash),
+        envGuestActors,
+        row => row.deviceHash,
+        input.deviceHash
+      )
+      if (!distinctGuestEnvFps) {
+        if (envActors.size >= 3) {
+          score += 40
+          reasons.push(`同设备环境第${envActors.size}次切换身份`)
+        } else if (envActors.size === 2) {
+          score += 20
+          reasons.push('同设备环境重复投票')
+        }
       }
     }
 
@@ -3059,7 +3082,7 @@ function evaluateRealtimeBallotSuspicion(
         behavioralEvidence = true
         reasons.push(`极快投票(${Math.round(dwellMs)}ms)`)
       }
-    } else if (dwellMs < 2500) {
+    } else if (!hasWechatIdentity && dwellMs < 2500) {
       score += 12
       reasons.push(`快速投票(${Math.round(dwellMs)}ms)`)
     }

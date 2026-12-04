@@ -121,10 +121,37 @@ function buildRetrospectiveBoosts(
 } {
   const ipDevices = new Map<string, Set<string>>()
   const envDevices = new Map<string, Set<string>>()
+  const envActorFps = new Map<string, Map<string, string | null>>()
   const fpDevices = new Map<string, Set<string>>()
   const ipEnvSingerActors = new Map<string, Set<string>>()
+  const ipEnvSingerFps = new Map<string, Map<string, string | null>>()
   const qrBallots = new Map<string, Set<string>>()
   const latestQrByBallot = new Map<string, string>()
+
+  const recordActorFp = (
+    map: Map<string, Map<string, string | null>>,
+    groupKey: string,
+    actor: string,
+    clientFp: string | null | undefined
+  ) => {
+    const group = map.get(groupKey) ?? new Map<string, string | null>()
+    const existingFp = group.get(actor)
+    const normalizedFp = clientFp?.trim() || null
+    if (existingFp === undefined || (!existingFp && normalizedFp)) {
+      group.set(actor, normalizedFp)
+    }
+    map.set(groupKey, group)
+  }
+
+  const groupAllActorsHaveDistinctFp = (actorFps: Map<string, string | null> | undefined): boolean => {
+    if (!actorFps || actorFps.size === 0) return false
+    const distinct = new Set<string>()
+    for (const fp of actorFps.values()) {
+      if (!fp) return false
+      distinct.add(fp)
+    }
+    return distinct.size >= actorFps.size
+  }
 
   for (const log of logs) {
     if (log.ballotId && log.qrNonce) {
@@ -143,15 +170,19 @@ function buildRetrospectiveBoosts(
     }
     if (ballot.envHash) {
       const envKey = ballot.ipHash ? `${ballot.ipHash}|${ballot.envHash}` : ballot.envHash
+      const actor = ballot.voterOpenidHash || ballot.deviceHash
       const set = envDevices.get(envKey) ?? new Set<string>()
-      set.add(ballot.voterOpenidHash || ballot.deviceHash)
+      set.add(actor)
       envDevices.set(envKey, set)
+      recordActorFp(envActorFps, envKey, actor, ballot.clientFp)
     }
     if (ballot.ipHash && ballot.envHash) {
       const key = `${ballot.ipHash}|${ballot.envHash}|${ballot.singerId}`
+      const actor = ballot.voterOpenidHash || ballot.deviceHash
       const actorSet = ipEnvSingerActors.get(key) ?? new Set<string>()
-      actorSet.add(ballot.voterOpenidHash || ballot.deviceHash)
+      actorSet.add(actor)
       ipEnvSingerActors.set(key, actorSet)
+      recordActorFp(ipEnvSingerFps, key, actor, ballot.clientFp)
     }
     if (ballot.clientFp) {
       const set = fpDevices.get(ballot.clientFp) ?? new Set<string>()
@@ -174,13 +205,14 @@ function buildRetrospectiveBoosts(
       score = Math.max(score, 45)
       if (!reasons.some(r => r.includes('同IP'))) reasons.push(`同IP聚集(${ipCount}台设备)`)
     }
-    if (!isWechatVerified && envCount >= 3) {
+    if (!isWechatVerified && envCount >= 3 && !groupAllActorsHaveDistinctFp(envActorFps.get(envKey))) {
       score = Math.max(score, 65)
       if (!reasons.some(r => r.includes('同设备环境'))) reasons.push(`同环境切换(${envCount}个身份)`)
     }
     if (!isWechatVerified && ballot.ipHash && ballot.envHash) {
-      const clusterSize = ipEnvSingerActors.get(`${ballot.ipHash}|${ballot.envHash}|${ballot.singerId}`)?.size ?? 0
-      if (clusterSize >= 3) {
+      const singerKey = `${ballot.ipHash}|${ballot.envHash}|${ballot.singerId}`
+      const clusterSize = ipEnvSingerActors.get(singerKey)?.size ?? 0
+      if (clusterSize >= 3 && !groupAllActorsHaveDistinctFp(ipEnvSingerFps.get(singerKey))) {
         score = Math.max(score, 80)
         reasons.push(`同IP+环境同投该选手(${clusterSize}个身份)`)
       }
