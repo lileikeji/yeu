@@ -3442,6 +3442,29 @@ test('2026-12-04 真人实测回归：同款机型互异指纹不重罚、跨IP�
       "SELECT suspicion_score AS score, suspicion_reasons_json AS reasons FROM competition_popularity_ballots WHERE device_hash = 'bot-nofp-3'"
     ).get() as { score: number, reasons: string }
     assert.ok(botBallot.score >= 80, `缺少 clientFp 时同 env 切号仍应重罚，实际=${botBallot.score} (${botBallot.reasons})`)
+
+    // 9) 同校园网 IP 下 10 台互异指纹真手机 1 分钟内连投同一选手：聚集(40)+爆发(<=15) 最高 55，不踩 60 高危线
+    const natIp = popularityIpHash(testSecret, '219.144.88.222')
+    const burstOffsets = [0, 1200, 3800, 5100, 8900, 11_400, 15_200, 18_500, 24_100, 29_700]
+    for (let i = 0; i < 10; i += 1) {
+      recordPopularityBallot(client, event.id, `nat-burst-${i}`, singers[1]!.id, 0, natIp, {
+        uaSummary: 'Android/WeChat',
+        envHash: hashOpaqueToken(testSecret, 'competition-popularity-env', `nat-env-${i % 3}`),
+        clientFp: `fp-nat-burst-${i}`,
+        dwellMs: 4200 + (i % 4) * 900,
+        cookiePresent: true,
+        noPageVisit: false,
+        now: now + 60_000 + burstOffsets[i]!
+      })
+    }
+    const tenthBurst = client.sqlite.prepare(
+      "SELECT suspicion_score AS score, suspicion_reasons_json AS reasons, quarantined FROM competition_popularity_ballots WHERE device_hash = 'nat-burst-9'"
+    ).get() as { score: number, reasons: string, quarantined: number }
+    assert.ok(
+      tenthBurst.score < 60 && tenthBurst.score <= 55,
+      `纯聚集+同选手爆发应压在 55 分(<60)以下，实际=${tenthBurst.score} (${tenthBurst.reasons})`
+    )
+    assert.equal(tenthBurst.quarantined, 0)
   } finally {
     if (server) {
       await new Promise<void>(resolve => server!.close(() => resolve()))
