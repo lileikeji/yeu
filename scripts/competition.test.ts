@@ -14,6 +14,7 @@ import {
 import {
   competitionEmailBodyToHtml,
   createEmailImage,
+  adminUpsertRoundScoresBatch,
   createJudgeAccount,
   createJudgeAccounts,
   deleteEmailImage,
@@ -3171,4 +3172,80 @@ test('数据库：后台「下载全部」把决赛第二首背景视频一起�
   if (previousUploadDir === undefined) delete process.env.NUXT_UPLOAD_DIR
   else process.env.NUXT_UPLOAD_DIR = previousUploadDir
   rmSync(uploadRoot, { recursive: true, force: true })
+})
+
+test('数据库：纸质评分按评委整场批量录入，等于逐条补录', async () => {
+  const client = getDatabase(':memory:')
+  runMigrations(client)
+
+  const musicId = randomUUID()
+  client.db.insert(contents).values({
+    id: musicId,
+    kind: 'club',
+    slug: 'music-association',
+    title: '音乐协会',
+    summary: 'test',
+    status: 'published'
+  }).run()
+
+  const event = ensureCompetitionEventPinned(client, musicId)
+  const singers = ['甲一', '乙二', '丙三'].map((name, index) => createSinger(client, event.id, {
+    name,
+    song: '晴天',
+    className: '26测试1班',
+    studentNo: `12345678901${index}`,
+    phone: '13800000000',
+    qq: '3651784006',
+    email: 'a@example.com'
+  }))
+  checkInEntries(client, musicId)
+
+  const prelimRound = getRoundByKey(client, event.id, 'prelim')
+  updateRound(client, prelimRound, { status: 'open', judgeCount: 2 })
+  const judges = await createJudgeAccounts(client, getRoundByKey(client, event.id, 'prelim'), 2)
+  const judge = judges[0]!
+
+  // 纸质表上第三位选手这位评委没给分：前端不会提交那一行，这里就只传两个人。
+  const saved = adminUpsertRoundScoresBatch(client, getRoundByKey(client, event.id, 'prelim'), {
+    judgeId: judge.id,
+    rows: [
+      { singerId: singers[0]!.id, scores: scoresForAll(9), comment: '第一位' },
+      { singerId: singers[1]!.id, scores: scoresForAll(7) }
+    ]
+  })
+  assert.equal(saved.saved, 2)
+
+  const view = roundView(getAdminCompetitionPayload(client, musicId), 'prelim')
+  assert.equal(view.scores.length, 2)
+  assert.deepEqual(view.scores.map(score => score.judgeId), [judge.id, judge.id])
+
+  const topEntry = view.entries.find(entry => entry.singer.id === singers[0]!.id)!
+  const secondEntry = view.entries.find(entry => entry.singer.id === singers[1]!.id)!
+  const thirdEntry = view.entries.find(entry => entry.singer.id === singers[2]!.id)!
+  const expectedTop = calculateCompetitionTotal(DEFAULT_COMPETITION_DIMENSIONS, scoresForAll(9), view.dimensionMax)
+  const expectedSecond = calculateCompetitionTotal(DEFAULT_COMPETITION_DIMENSIONS, scoresForAll(7), view.dimensionMax)
+  assert.equal(topEntry.average, expectedTop)
+  assert.equal(secondEntry.average, expectedSecond)
+  assert.ok(expectedTop > expectedSecond)
+  assert.equal(thirdEntry.average, null)
+
+  // 幂等：同一个评委再提一次，不会多出记录，只是整份覆盖。
+  adminUpsertRoundScoresBatch(client, getRoundByKey(client, event.id, 'prelim'), {
+    judgeId: judge.id,
+    rows: [{ singerId: singers[1]!.id, scores: scoresForAll(8) }]
+  })
+  const afterRepeat = roundView(getAdminCompetitionPayload(client, musicId), 'prelim')
+  assert.equal(afterRepeat.scores.length, 2)
+  assert.equal(
+    afterRepeat.entries.find(entry => entry.singer.id === singers[1]!.id)!.average,
+    calculateCompetitionTotal(DEFAULT_COMPETITION_DIMENSIONS, scoresForAll(8), view.dimensionMax)
+  )
+
+  // 不在本轮名单里的人要当场报错，不能悄悄写进去。
+  assert.throws(() => adminUpsertRoundScoresBatch(client, getRoundByKey(client, event.id, 'prelim'), {
+    judgeId: judge.id,
+    rows: [{ singerId: 'not-in-round', scores: scoresForAll(8) }]
+  }))
+
+  closeDatabase(':memory:')
 })

@@ -754,6 +754,30 @@ export interface AdminRoundScoreInput {
 }
 
 /**
+ * 纸质评分批量补录：一位评委、整场选手，一次请求写完。
+ *
+ * 每条走的仍是 adminUpsertRoundScore，所以名单校验、维度校验、
+ * 快照与总分算法完全一致；写入是逐条幂等 upsert，中途失败重提一次即可。
+ */
+export function adminUpsertRoundScoresBatch(
+  client: DatabaseClient,
+  round: RoundRow,
+  input: { judgeId: string, rows: Array<Omit<AdminRoundScoreInput, 'judgeId'>> }
+): { saved: number } {
+  let saved = 0
+  for (const row of input.rows) {
+    adminUpsertRoundScore(client, round, {
+      singerId: row.singerId,
+      judgeId: input.judgeId,
+      scores: row.scores,
+      comment: row.comment
+    })
+    saved += 1
+  }
+  return { saved }
+}
+
+/**
  * 后台替某位评委改分或补录。
  *
  * 与评委自己提交的差别只有校验口径：不看轮次是否开放、不看评委当天班次、
