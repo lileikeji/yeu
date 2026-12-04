@@ -3174,7 +3174,7 @@ test('数据库：后台「下载全部」把决赛第二首背景视频一起�
   rmSync(uploadRoot, { recursive: true, force: true })
 })
 
-test('数据库：纸质评分按评委整场批量录入，等于逐条补录', async () => {
+test('数据库：一位选手唱完，把几位评委的分一次录进来', async () => {
   const client = getDatabase(':memory:')
   runMigrations(client)
 
@@ -3201,51 +3201,52 @@ test('数据库：纸质评分按评委整场批量录入，等于逐条补录',
   checkInEntries(client, musicId)
 
   const prelimRound = getRoundByKey(client, event.id, 'prelim')
-  updateRound(client, prelimRound, { status: 'open', judgeCount: 2 })
-  const judges = await createJudgeAccounts(client, getRoundByKey(client, event.id, 'prelim'), 2)
-  const judge = judges[0]!
+  updateRound(client, prelimRound, { status: 'open', judgeCount: 3 })
+  const judges = await createJudgeAccounts(client, getRoundByKey(client, event.id, 'prelim'), 3)
 
-  // 纸质表上第三位选手这位评委没给分：前端不会提交那一行，这里就只传两个人。
-  const saved = adminUpsertRoundScoresBatch(client, getRoundByKey(client, event.id, 'prelim'), {
-    judgeId: judge.id,
-    rows: [
-      { singerId: singers[0]!.id, scores: scoresForAll(9), comment: '第一位' },
-      { singerId: singers[1]!.id, scores: scoresForAll(7) }
-    ]
-  })
-  assert.equal(saved.saved, 2)
+  // 现场流程：一位选手唱完，三位评委的条子一起录进去。
+  const round = getRoundByKey(client, event.id, 'prelim')
+  const saved = adminUpsertRoundScoresBatch(client, round, [
+    { singerId: singers[0]!.id, judgeId: judges[0]!.id, scores: scoresForAll(9), comment: '第一位' },
+    { singerId: singers[0]!.id, judgeId: judges[1]!.id, scores: scoresForAll(9) },
+    { singerId: singers[0]!.id, judgeId: judges[2]!.id, scores: scoresForAll(9) }
+  ])
+  assert.equal(saved.saved, 3)
 
   const view = roundView(getAdminCompetitionPayload(client, musicId), 'prelim')
-  assert.equal(view.scores.length, 2)
-  assert.deepEqual(view.scores.map(score => score.judgeId), [judge.id, judge.id])
-
-  const topEntry = view.entries.find(entry => entry.singer.id === singers[0]!.id)!
-  const secondEntry = view.entries.find(entry => entry.singer.id === singers[1]!.id)!
-  const thirdEntry = view.entries.find(entry => entry.singer.id === singers[2]!.id)!
-  const expectedTop = calculateCompetitionTotal(DEFAULT_COMPETITION_DIMENSIONS, scoresForAll(9), view.dimensionMax)
-  const expectedSecond = calculateCompetitionTotal(DEFAULT_COMPETITION_DIMENSIONS, scoresForAll(7), view.dimensionMax)
-  assert.equal(topEntry.average, expectedTop)
-  assert.equal(secondEntry.average, expectedSecond)
-  assert.ok(expectedTop > expectedSecond)
-  assert.equal(thirdEntry.average, null)
-
-  // 幂等：同一个评委再提一次，不会多出记录，只是整份覆盖。
-  adminUpsertRoundScoresBatch(client, getRoundByKey(client, event.id, 'prelim'), {
-    judgeId: judge.id,
-    rows: [{ singerId: singers[1]!.id, scores: scoresForAll(8) }]
-  })
-  const afterRepeat = roundView(getAdminCompetitionPayload(client, musicId), 'prelim')
-  assert.equal(afterRepeat.scores.length, 2)
-  assert.equal(
-    afterRepeat.entries.find(entry => entry.singer.id === singers[1]!.id)!.average,
-    calculateCompetitionTotal(DEFAULT_COMPETITION_DIMENSIONS, scoresForAll(8), view.dimensionMax)
+  assert.equal(view.scores.length, 3)
+  assert.deepEqual(
+    view.scores.map(score => score.judgeId).sort(),
+    judges.map(judge => judge.id).sort()
   )
 
+  const expected = calculateCompetitionTotal(DEFAULT_COMPETITION_DIMENSIONS, scoresForAll(9), view.dimensionMax)
+  const firstEntry = view.entries.find(entry => entry.singer.id === singers[0]!.id)!
+  assert.equal(firstEntry.average, expected)
+
+  // 第二位选手只有两位评委给了条子：空着的第三位不提交，均分只按两位算。
+  adminUpsertRoundScoresBatch(client, round, [
+    { singerId: singers[1]!.id, judgeId: judges[0]!.id, scores: scoresForAll(6) },
+    { singerId: singers[1]!.id, judgeId: judges[1]!.id, scores: scoresForAll(6) }
+  ])
+  const withTwo = roundView(getAdminCompetitionPayload(client, musicId), 'prelim')
+  assert.equal(withTwo.scores.length, 5)
+  const secondEntry = withTwo.entries.find(entry => entry.singer.id === singers[1]!.id)!
+  assert.ok(secondEntry.average !== null && secondEntry.average < expected)
+  assert.equal(withTwo.entries.find(entry => entry.singer.id === singers[2]!.id)!.average, null)
+
+  // 幂等：同一位评委对同一位选手再提一次，不会多出记录，只是整份覆盖。
+  adminUpsertRoundScoresBatch(client, round, [
+    { singerId: singers[0]!.id, judgeId: judges[0]!.id, scores: scoresForAll(5) }
+  ])
+  const afterRepeat = roundView(getAdminCompetitionPayload(client, musicId), 'prelim')
+  assert.equal(afterRepeat.scores.length, 5)
+  assert.ok(afterRepeat.entries.find(entry => entry.singer.id === singers[0]!.id)!.average! < expected)
+
   // 不在本轮名单里的人要当场报错，不能悄悄写进去。
-  assert.throws(() => adminUpsertRoundScoresBatch(client, getRoundByKey(client, event.id, 'prelim'), {
-    judgeId: judge.id,
-    rows: [{ singerId: 'not-in-round', scores: scoresForAll(8) }]
-  }))
+  assert.throws(() => adminUpsertRoundScoresBatch(client, round, [
+    { singerId: 'not-in-round', judgeId: judges[0]!.id, scores: scoresForAll(8) }
+  ]))
 
   closeDatabase(':memory:')
 })

@@ -14,9 +14,10 @@ import { useAdminRequest } from '../../../../../utils/http'
 import { parseBody } from '../../../../../utils/validation'
 
 /**
- * 纸质评分批量录入：一次提交某位评委给本轮所有选手的分数。
+ * 纸质评分批量录入：一位选手唱完，评委的纸条收上来，一次写完整场。
  *
- * 现场收纸上来的分数由后台逐个评委录入，这个接口把「一个人一整场」压成一次请求，
+ * 现场是「每评完一位选手就统计一次」，所以这个接口按选手组织：
+ * 请求里可以带上这位选手的全部评委分，也可以带上任意几份。
  * 事务内逐条走 adminUpsertRoundScore，均分、名次、晋级标记一次性重算。
  */
 export default defineEventHandler(async (event) => {
@@ -27,7 +28,7 @@ export default defineEventHandler(async (event) => {
 
   const competition = ensureCompetitionEvent(client, contentId)
   const round = getRoundByKey(client, competition.id, roundKey)
-  const { saved } = adminUpsertRoundScoresBatch(client, round, input)
+  const { saved } = adminUpsertRoundScoresBatch(client, round, input.rows)
 
   writeAudit(client, event, {
     actorAdminId: session.admin.id,
@@ -36,7 +37,7 @@ export default defineEventHandler(async (event) => {
     entityId: round.id,
     details: {
       key: roundKey,
-      judgeId: input.judgeId,
+      singerIds: [...new Set(input.rows.map(row => row.singerId))].slice(0, 20),
       rows: saved
     }
   })

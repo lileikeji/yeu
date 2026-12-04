@@ -754,7 +754,7 @@ export interface AdminRoundScoreInput {
 }
 
 /**
- * 纸质评分批量补录：一位评委、整场选手，一次请求写完。
+ * 纸质评分批量补录：一次请求写多份评分（现场是一位选手的全部评委分）。
  *
  * 每条走的仍是 adminUpsertRoundScore，所以名单校验、维度校验、
  * 快照与总分算法完全一致；写入是逐条幂等 upsert，中途失败重提一次即可。
@@ -762,16 +762,11 @@ export interface AdminRoundScoreInput {
 export function adminUpsertRoundScoresBatch(
   client: DatabaseClient,
   round: RoundRow,
-  input: { judgeId: string, rows: Array<Omit<AdminRoundScoreInput, 'judgeId'>> }
+  rows: AdminRoundScoreInput[]
 ): { saved: number } {
   let saved = 0
-  for (const row of input.rows) {
-    adminUpsertRoundScore(client, round, {
-      singerId: row.singerId,
-      judgeId: input.judgeId,
-      scores: row.scores,
-      comment: row.comment
-    })
+  for (const row of rows) {
+    adminUpsertRoundScore(client, round, row)
     saved += 1
   }
   return { saved }

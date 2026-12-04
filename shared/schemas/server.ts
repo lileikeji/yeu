@@ -1471,14 +1471,14 @@ export const adminCompetitionScoreSchema = z.object({
   comment: z.string().trim().max(500).optional()
 }).strict()
 
-/** 纸质评分单个评委整场批量录入：一次提交这位评委给本轮所有选手的分。 */
+/** 现场收纸质评分：一位选手唱完，把他的全部评委分一次提交。 */
 export const adminCompetitionScoresBatchSchema = z.object({
-  judgeId: z.string().min(1).max(64),
   rows: z.array(z.object({
     singerId: z.string().min(1).max(64),
+    judgeId: z.string().min(1).max(64),
     scores: z.record(z.string().max(64), z.number().min(0).max(100)),
     comment: z.string().trim().max(500).optional()
-  }).strict()).min(1).max(200)
+  }).strict()).min(1).max(400)
 }).strict()
 
 export const competitionExportKindSchema = z.enum(['detail', 'summary', 'advancing', 'confirmed', 'confirmed-plain', 'songs'])

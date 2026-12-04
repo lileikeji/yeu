@@ -259,7 +259,7 @@ function pasteBatchScores(event: Event, startIndex: number, startKey: string): v
 
   const lines = text.replace(/\r/g, '').split('\n').filter(line => line.trim() !== '')
   lines.forEach((line, rowOffset) => {
-    const row = batchRows.value[startIndex + rowOffset]
+    const row = batchJudgeRows.value[startIndex + rowOffset]
     if (!row) return
     line.split('\t').forEach((cell, columnOffset) => {
       const key = dimensionKeys[startColumn + columnOffset]
@@ -273,14 +273,19 @@ const {
   scoreEditorOpen, scoreEditorSinger, scoreEditorJudgeName, scoreDraft, scoreCommentDraft,
   savingScore, scoreDraftTotal, scoreDraftComplete, openScoreEditor, closeScoreEditor,
   saveScoreEdit, exportingKind, exportProgress, exportRound, exportAccompaniment, exportOriginalAccompaniment,
-  batchEditorOpen, batchJudgeId, batchRows, batchSaving, batchFilledRows, batchRowIssues,
-  openBatchEditor, switchBatchJudge, closeBatchEditor, batchRowTotalText, saveBatchScores
+  batchEditorOpen, batchSingerId, batchJudgeRows, batchEntries, batchSingerIndex,
+  batchSaving, batchFilledRows, batchRowIssues, batchSingerPreview,
+  openBatchEditor, syncBatchRound, switchBatchSinger, stepBatchSinger, closeBatchEditor,
+  batchRowTotalText, saveBatchScores
 } = useCompetitionScores({
   dimensions: computed(() => activeRound.value?.dimensions ?? settings.value?.dimensions ?? []),
   dimensionMax: computed(() => activeRound.value?.dimensionMax ?? COMPETITION_MAX_DIMENSION_SCORE),
   load,
   toast
 })
+
+/** 后台重新拉到 payload 后同步给批量录分，预填的分数才是刚存过的那份。 */
+watch(activeRound, round => syncBatchRound(round ?? null))
 
 const {
   advanceBusyKey, advanceRows, advanceConfirmed, advanceCount, receipts, receiptConfirmedCount,
@@ -3829,56 +3834,76 @@ onBeforeUnmount(stopLiveRefresh)
 
     <UModal
       :open="batchEditorOpen"
-      :title="`批量录分 · ${activeRound?.title ?? ''}`"
-      :description="'纸质评分按评委逐个录入：选一位评委，把他的分一次填完整场，保存后均分和名次自动重算。'"
-      :ui="{ content: 'w-[calc(100vw-1rem)] sm:max-w-5xl' }"
+      :title="`现场录分 · ${activeRound?.title ?? ''}`"
+      :description="'一位选手唱完，把评委的条子一起录进来：行是评委，列是评分维度。保存后这位选手的均分和名次立刻重算。'"
+      :ui="{ content: 'w-[calc(100vw-1rem)] sm:max-w-6xl' }"
       @update:open="value => { if (!value) closeBatchEditor() }"
     >
       <template #body>
         <div class="space-y-4">
-          <div class="flex flex-wrap items-end gap-3">
-            <label class="text-xs font-semibold text-zinc-700 dark:text-zinc-200">
-              录哪位评委的分
-              <USelect
-                :model-value="batchJudgeId"
-                :items="(activeRound?.judges ?? []).map(judge => ({ label: `${judge.displayName}（已评 ${judge.scoreCount} 人）`, value: judge.id }))"
-                class="mt-1 w-56"
-                @update:model-value="value => switchBatchJudge(String(value))"
-              />
-            </label>
-            <p class="text-xs leading-5 text-zinc-500 dark:text-zinc-400">
-              行 = 本轮选手（按出场顺序），列 = 评分维度。<br>
-              空着的行不会提交（表示这位评委没给这个人打分）；也可以直接从 Excel 复制一块区域粘进来。
-            </p>
+          <div class="flex flex-wrap items-center gap-2 rounded-lg border border-zinc-200 px-3 py-2 dark:border-zinc-800">
+            <UButton
+              icon="i-lucide-chevron-left"
+              color="neutral"
+              variant="soft"
+              size="sm"
+              :disabled="batchSingerIndex <= 0"
+              @click="stepBatchSinger(-1)"
+            />
+            <USelect
+              :model-value="batchSingerId"
+              :items="batchEntries.map(entry => ({
+                label: `${entry.sortOrder} 号 · ${entry.singer.name}${(entry.song ?? entry.singer.song) ? ' · ' + (entry.song ?? entry.singer.song) : ''}`,
+                value: entry.singer.id
+              }))"
+              class="w-72"
+              @update:model-value="value => switchBatchSinger(String(value))"
+            />
+            <UButton
+              icon="i-lucide-chevron-right"
+              color="neutral"
+              variant="soft"
+              size="sm"
+              :disabled="batchSingerIndex >= batchEntries.length - 1"
+              @click="stepBatchSinger(1)"
+            />
+            <span class="text-xs text-zinc-500 dark:text-zinc-400">
+              第 {{ batchSingerIndex + 1 }} / {{ batchEntries.length }} 位
+            </span>
+            <span
+              v-if="batchSingerPreview"
+              class="ml-auto text-xs text-zinc-500 dark:text-zinc-400"
+            >
+              已收 {{ batchSingerPreview.count }} 位评委 · 均分
+              <b class="tabular-nums text-zinc-900 dark:text-zinc-100">{{ batchSingerPreview.average.toFixed(2) }}</b>
+            </span>
           </div>
 
-          <div class="max-h-[58vh] overflow-auto rounded-lg border border-zinc-200 dark:border-zinc-800">
-            <table class="w-full border-collapse text-sm">
-              <thead class="sticky top-0 z-10 bg-zinc-100 text-xs text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
+          <div class="overflow-x-auto rounded-lg border border-zinc-200 dark:border-zinc-800">
+            <table class="w-full min-w-[640px] border-collapse text-sm">
+              <thead class="bg-zinc-100 text-xs text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
                 <tr>
-                  <th class="px-2 py-2 text-left font-medium">选手</th>
+                  <th class="px-3 py-2 text-left font-medium">评委</th>
                   <th
                     v-for="dimension in (activeRound?.dimensions ?? [])"
                     :key="dimension.key"
-                    class="w-20 px-1 py-2 text-center font-medium"
+                    class="px-1 py-2 text-center font-medium"
                   >
                     {{ dimension.label }}<br>
                     <span class="font-normal text-zinc-400">/{{ maxOfKey(dimension.key) }}</span>
                   </th>
-                  <th class="w-20 px-2 py-2 text-right font-medium">总分</th>
+                  <th class="px-3 py-2 text-right font-medium">总分</th>
                 </tr>
               </thead>
               <tbody>
                 <tr
-                  v-for="(row, rowIndex) in batchRows"
-                  :key="row.singerId"
+                  v-for="(row, rowIndex) in batchJudgeRows"
+                  :key="row.judgeId"
                   class="border-t border-zinc-100 dark:border-zinc-800/70"
                   :class="row.existing ? 'bg-emerald-50/40 dark:bg-emerald-950/20' : ''"
                 >
-                  <td class="px-2 py-1.5">
-                    <span class="tabular-nums text-zinc-400">{{ row.order }}</span>
-                    <span class="ml-1 font-medium text-zinc-800 dark:text-zinc-100">{{ row.name }}</span>
-                    <span class="ml-1 text-xs text-zinc-400">{{ row.song }}</span>
+                  <td class="whitespace-nowrap px-3 py-1.5 font-medium text-zinc-800 dark:text-zinc-100">
+                    {{ row.judgeName }}
                   </td>
                   <td
                     v-for="dimension in (activeRound?.dimensions ?? [])"
@@ -3892,11 +3917,11 @@ onBeforeUnmount(stopLiveRefresh)
                       min="0"
                       :max="maxOfKey(dimension.key)"
                       step="0.5"
-                      class="w-full rounded border border-zinc-300 bg-[var(--surface)] px-1.5 py-1 text-center text-sm tabular-nums text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                      class="w-full min-w-16 rounded border border-zinc-300 bg-[var(--surface)] px-1.5 py-1 text-center text-sm tabular-nums text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
                       @paste="pasteBatchScores($event, rowIndex, dimension.key)"
                     >
                   </td>
-                  <td class="px-2 py-1.5 text-right font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">
+                  <td class="px-3 py-1.5 text-right font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">
                     {{ batchRowTotalText(row) }}
                   </td>
                 </tr>
@@ -3906,7 +3931,7 @@ onBeforeUnmount(stopLiveRefresh)
 
           <div class="flex flex-wrap items-center justify-between gap-2 rounded-md bg-zinc-50 px-3 py-2 text-xs dark:bg-zinc-800/60">
             <span class="text-zinc-600 dark:text-zinc-300">
-              已填 {{ batchFilledRows.length }} / {{ batchRows.length }} 人
+              已填 {{ batchFilledRows.length }} / {{ batchJudgeRows.length }} 位评委；空着的评委行不会提交
             </span>
             <span
               v-if="batchRowIssues.length > 0"
@@ -3914,11 +3939,17 @@ onBeforeUnmount(stopLiveRefresh)
             >
               {{ batchRowIssues[0] }}{{ batchRowIssues.length > 1 ? `（还有 ${batchRowIssues.length - 1} 处）` : '' }}
             </span>
+            <span
+              v-else
+              class="text-zinc-400"
+            >
+              也可以从 Excel 复制一块「评委×维度」直接粘进来
+            </span>
           </div>
         </div>
       </template>
       <template #footer>
-        <div class="flex w-full justify-end gap-2">
+        <div class="flex w-full flex-wrap justify-end gap-2">
           <UButton
             label="取消"
             color="neutral"
@@ -3926,11 +3957,18 @@ onBeforeUnmount(stopLiveRefresh)
             @click="closeBatchEditor"
           />
           <UButton
-            :label="`保存 ${batchFilledRows.length} 条`"
+            :label="`保存 ${batchFilledRows.length} 位评委`"
             icon="i-lucide-check"
             :loading="batchSaving"
             :disabled="batchFilledRows.length === 0 || batchRowIssues.length > 0"
-            @click="saveBatchScores"
+            @click="saveBatchScores(false)"
+          />
+          <UButton
+            label="保存并录下一位"
+            icon="i-lucide-arrow-right"
+            :loading="batchSaving"
+            :disabled="batchFilledRows.length === 0 || batchRowIssues.length > 0 || batchSingerIndex >= batchEntries.length - 1"
+            @click="saveBatchScores(true)"
           />
         </div>
       </template>
