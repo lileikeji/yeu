@@ -3141,9 +3141,9 @@ function evaluateRealtimeBallotSuspicion(
     ).get(eventId, input.singerId, burstSince) as { cnt: number } | undefined
     const burstCount = Number(burstRow?.cnt ?? 0) + 1
     if (burstCount >= 8) {
-      // 现场开票瞬间几百人同投一位是常态，爆发本身只能是弱信号：随规模缓慢增长并封顶 20，
-      // 与聚集分族（封顶 40）相加仍低于免关注冻结线 60，不会把整场观众冻掉。
-      const burstScore = Math.min(20, 12 + (burstCount - 8))
+      // 现场开票瞬间几百人同投一位是常态，爆发本身只能是弱信号：随规模缓慢增长并封顶 15，
+      // 与聚集分族（封顶 40）相加最高 55，低于 60 分高危/孤立票地板，不会把整场观众标成高危或冻掉。
+      const burstScore = Math.min(15, 8 + (burstCount - 8))
       score += burstScore
       tempoScore += burstScore
       reasons.push(`1分钟同选手爆发(${burstCount}票)`)
