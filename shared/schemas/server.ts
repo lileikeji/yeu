@@ -1471,6 +1471,16 @@ export const adminCompetitionScoreSchema = z.object({
   comment: z.string().trim().max(500).optional()
 }).strict()
 
+/** 纸质评分单个评委整场批量录入：一次提交这位评委给本轮所有选手的分。 */
+export const adminCompetitionScoresBatchSchema = z.object({
+  judgeId: z.string().min(1).max(64),
+  rows: z.array(z.object({
+    singerId: z.string().min(1).max(64),
+    scores: z.record(z.string().max(64), z.number().min(0).max(100)),
+    comment: z.string().trim().max(500).optional()
+  }).strict()).min(1).max(200)
+}).strict()
+
 export const competitionExportKindSchema = z.enum(['detail', 'summary', 'advancing', 'confirmed', 'confirmed-plain', 'songs'])
 
 // 现场扫码登记：班级/姓名/学号/电话/邮箱必填，歌曲可待定；
