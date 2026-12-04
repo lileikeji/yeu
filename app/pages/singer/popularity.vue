@@ -112,7 +112,7 @@ const { data: publicSeed } = await useAsyncData<CompetitionPopularityPublicState
   'competition-popularity-public',
   async () => {
     try {
-      return await requestFetch<CompetitionPopularityPublicState>('/api/public/competition/popularity/state')
+      return await requestFetch<CompetitionPopularityPublicState>('/api/public/competition/popularity/state?seed=1')
     } catch {
       return null
     }
@@ -810,7 +810,6 @@ onMounted(async () => {
   primePopularityFingerprint()
   void reportVisit()
   void load()
-  void syncWechatShare()
   timer = setInterval(() => {
     now.value = Date.now()
   }, 1000)

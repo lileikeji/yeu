@@ -1518,6 +1518,8 @@ export const competitionPopularityBallots = sqliteTable('competition_popularity_
     .where(sql`${table.voterOpenidHash} is not null and ${table.voided} = 0`),
   index('competition_popularity_ballots_event_singer_idx').on(table.eventId, table.singerId),
   index('competition_popularity_ballots_event_ip_idx').on(table.eventId, table.ipHash, table.createdAt),
+  index('competition_popularity_ballots_event_env_idx').on(table.eventId, table.envHash),
+  index('competition_popularity_ballots_event_ip_fp_singer_idx').on(table.eventId, table.ipHash, table.clientFp, table.singerId),
   index('competition_popularity_ballots_event_voided_idx').on(table.eventId, table.voided, table.createdAt),
   index('competition_popularity_ballots_event_quarantined_idx').on(table.eventId, table.quarantined, table.createdAt)
 ])
@@ -1559,7 +1561,8 @@ export const competitionPopularityVisits = sqliteTable('competition_popularity_v
   index('competition_popularity_visits_event_created_idx').on(table.eventId, table.createdAt),
   index('competition_popularity_visits_source_created_idx').on(table.source, table.createdAt),
   index('competition_popularity_visits_visitor_created_idx').on(table.visitorKey, table.createdAt),
-  index('competition_popularity_visits_event_iphash_created_idx').on(table.eventId, table.ipHash, table.createdAt)
+  index('competition_popularity_visits_event_iphash_created_idx').on(table.eventId, table.ipHash, table.createdAt),
+  index('competition_popularity_visits_event_envhash_created_idx').on(table.eventId, table.envHash, table.createdAt)
 ])
 
 /** 人气奖新关注流水：一个 openid 只计一次，用来算「新关注量」与关注→投票转化。 */

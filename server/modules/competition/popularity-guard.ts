@@ -44,6 +44,60 @@ export interface PopularityAuditQueryOptions {
   limit?: number
   aiConfigured?: boolean
   inspectionJob?: CompetitionPopularityInspectionJobView | null
+  /** 后台自动巡检等高频调用方允许直接复用指定毫秒内的缓存报告，避免开票并发期重复扫表阻塞事件循环。 */
+  allowStaleMs?: number
+}
+
+interface PopularityReportCacheEntry {
+  watermark: string
+  cachedAt: number
+  report: CompetitionPopularityAuditReport
+}
+
+const POPULARITY_REPORT_CACHE_MAX_ENTRIES = 16
+const popularityReportCacheByDb = new WeakMap<DatabaseClient, Map<string, PopularityReportCacheEntry>>()
+
+export function invalidatePopularityGuardReportCache(client: DatabaseClient, eventId?: string): void {
+  const dbCache = popularityReportCacheByDb.get(client)
+  if (!dbCache) return
+  if (!eventId) {
+    dbCache.clear()
+    return
+  }
+  const prefix = `${eventId}|`
+  for (const key of Array.from(dbCache.keys())) {
+    if (key.startsWith(prefix)) dbCache.delete(key)
+  }
+}
+
+function readPopularityReportWatermark(client: DatabaseClient, eventId: string): string {
+  const row = client.sqlite.prepare(
+    `SELECT
+       (SELECT count(*) FROM competition_popularity_ballots WHERE event_id = ?) AS ballotCount,
+       (SELECT coalesce(max(updated_at), 0) FROM competition_popularity_ballots WHERE event_id = ?) AS ballotUpdatedAt,
+       (SELECT coalesce(max(seq), 0) FROM competition_popularity_vote_logs WHERE event_id = ?) AS latestLogSeq,
+       (SELECT count(*) FROM competition_popularity_inspections WHERE event_id = ?) AS inspectionCount,
+       (SELECT coalesce(max(created_at), 0) FROM competition_popularity_inspections WHERE event_id = ?) AS latestInspectionAt`
+  ).get(eventId, eventId, eventId, eventId, eventId) as {
+    ballotCount: number
+    ballotUpdatedAt: number
+    latestLogSeq: number
+    inspectionCount: number
+    latestInspectionAt: number
+  } | undefined
+  if (!row) return '0:0:0:0:0'
+  return `${row.ballotCount}:${row.ballotUpdatedAt}:${row.latestLogSeq}:${row.inspectionCount}:${row.latestInspectionAt}`
+}
+
+function hydrateCachedPopularityReport(
+  cached: CompetitionPopularityAuditReport,
+  options: PopularityAuditQueryOptions
+): CompetitionPopularityAuditReport {
+  return {
+    ...cached,
+    aiConfigured: Boolean(options.aiConfigured),
+    inspectionJob: options.inspectionJob ?? null
+  }
 }
 
 function shortTag(prefix: string, hash: string | null | undefined): string {
@@ -351,6 +405,28 @@ export function computePopularityGuardReport(
   eventId: string,
   options: PopularityAuditQueryOptions = {}
 ): CompetitionPopularityAuditReport {
+  const keyword = (options.q || '').trim().toLowerCase()
+  const filter = options.filter ?? 'all'
+  const limit = Math.min(500, Math.max(20, options.limit ?? 150))
+  const cacheKey = `${eventId}|${options.singerId ?? ''}|${filter}|${keyword}|${limit}`
+  let dbCache = popularityReportCacheByDb.get(client)
+  if (!dbCache) {
+    dbCache = new Map<string, PopularityReportCacheEntry>()
+    popularityReportCacheByDb.set(client, dbCache)
+  }
+
+  const cached = dbCache.get(cacheKey)
+  const allowStaleMs = Math.max(0, options.allowStaleMs ?? 0)
+  const now = Date.now()
+  if (cached && allowStaleMs > 0 && now - cached.cachedAt <= allowStaleMs) {
+    return hydrateCachedPopularityReport(cached.report, options)
+  }
+
+  const watermark = readPopularityReportWatermark(client, eventId)
+  if (cached && cached.watermark === watermark) {
+    return hydrateCachedPopularityReport(cached.report, options)
+  }
+
   const candidates = listPopularityCandidates(client, eventId)
   const candidateNameById = new Map(candidates.map(c => [c.singerId, c.name]))
   const ballots = client.db.select().from(competitionPopularityBallots)
@@ -576,10 +652,6 @@ export function computePopularityGuardReport(
   clusters.sort((a, b) => b.maxSuspicionScore - a.maxSuspicionScore || b.ballotCount - a.ballotCount || b.latestAt - a.latestAt)
 
   // 5. 流水日志投影与筛选
-  const keyword = (options.q || '').trim().toLowerCase()
-  const filter = options.filter ?? 'all'
-  const limit = Math.min(500, Math.max(20, options.limit ?? 150))
-
   const mappedLogsDesc: CompetitionPopularityVoteLogItem[] = []
   for (let idx = logsAsc.length - 1; idx >= 0; idx -= 1) {
     const log = logsAsc[idx]!
@@ -724,7 +796,8 @@ export function computePopularityGuardReport(
   const totalEstimatedBrush = Math.round(totalExpectedBrushActive) + quarantinedVotes + voidedVotes
   const totalDenominator = validVotes + quarantinedVotes + voidedVotes
 
-  return {
+  const generatedAt = Date.now()
+  const report: CompetitionPopularityAuditReport = {
     overview: {
       validVotes,
       quarantinedVotes,
@@ -753,6 +826,14 @@ export function computePopularityGuardReport(
     rollingMemory,
     aiConfigured: Boolean(options.aiConfigured),
     inspectionJob: options.inspectionJob ?? null,
-    generatedAt: Date.now()
+    generatedAt
   }
+
+  if (dbCache.size >= POPULARITY_REPORT_CACHE_MAX_ENTRIES && !dbCache.has(cacheKey)) {
+    const oldestKey = dbCache.keys().next().value
+    if (oldestKey !== undefined) dbCache.delete(oldestKey)
+  }
+  dbCache.set(cacheKey, { watermark, cachedAt: generatedAt, report })
+
+  return report
 }

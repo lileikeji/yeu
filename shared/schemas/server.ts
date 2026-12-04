@@ -1768,7 +1768,9 @@ export const competitionPopularityStateQuerySchema = z.object({
   t: z.string().trim().min(20).max(2000).optional(),
   vt: z.string().trim().min(20).max(2000).optional(),
   /** 本机签名设备令牌；可选，缺失时退回 cookie。 */
-  d: z.string().trim().min(20).max(2000).optional()
+  d: z.string().trim().min(20).max(2000).optional(),
+  /** SSR 首屏公共壳模式：只返回无状态榜单快照，不读写 cookie 或签发私人票据。 */
+  seed: z.enum(['1']).optional()
 }).strict()
 
 /** 后台手动补录第三方投票明细：现场代录、离线补票都走这里。 */

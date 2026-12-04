@@ -12,7 +12,12 @@ import type {
   CompetitionPopularityMemoryEntry
 } from '../../../shared/types'
 import { chatCompletionsUrl, insightConfigFromValues, type CompetitionInsightConfig } from './insight'
-import { computePopularityGuardReport, POPULARITY_AUTO_BATCH_SIZE, POPULARITY_FAST_INSPECTION_COOLDOWN_MS } from './popularity-guard'
+import {
+  computePopularityGuardReport,
+  invalidatePopularityGuardReportCache,
+  POPULARITY_AUTO_BATCH_SIZE,
+  POPULARITY_FAST_INSPECTION_COOLDOWN_MS
+} from './popularity-guard'
 import { ensurePopularityInspectionJob } from './popularity-inspection-jobs'
 import { ensurePopularitySettings } from './service'
 
@@ -345,7 +350,10 @@ export function preparePopularityInspection(
     .from(competitionEvents)
     .where(eq(competitionEvents.id, eventId))
     .get()
-  const report = computePopularityGuardReport(client, eventId, { limit: 20 })
+  const report = computePopularityGuardReport(client, eventId, {
+    limit: 20,
+    allowStaleMs: input.triggerSource === 'auto' ? 3_000 : 0
+  })
   const singerNameById = new Map(report.singerEstimates.map(s => [s.singerId, s.name]))
 
   let targetLogId: string | null = null
@@ -943,6 +951,8 @@ export function savePopularityInspectionResult(
       createdAt: now
     }).run()
   })()
+
+  invalidatePopularityGuardReportCache(client, eventId)
 
   return {
     id,

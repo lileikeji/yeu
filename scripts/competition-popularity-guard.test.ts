@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -75,7 +75,7 @@ import {
 import { hashOpaqueToken } from '../server/utils/security'
 import type { PopularityInspectionDigest } from '../server/modules/competition/popularity-inspector'
 import type { H3Event } from 'h3'
-import { createApp, createError, createRouter, eventHandler, getHeader, getMethod, getRequestURL, readRawBody, setHeader, toNodeListener, toWebHandler } from 'h3'
+import { createApp, createError, createRouter, eventHandler, getHeader, getMethod, getQuery, getRequestURL, readRawBody, setHeader, toNodeListener, toWebHandler } from 'h3'
 import { createServer } from 'node:http'
 import { handlePopularityVote, handlePopularityWithdraw } from '../server/modules/competition/popularity-vote'
 import { handlePopularityVisit } from '../server/modules/competition/popularity-visit-http'
@@ -2444,7 +2444,8 @@ test('防刷加固：公众号关注开启passcodeRotate时不直发vt，连续�
 
   // 2) 连续输错 5 次口令后，第 6 次即便传对口令也应被 1 分钟窗口限流
   const validCode = computePopularityWechatPasscode(secret, event.id, now)
-  const wrongCode = validCode === '10' ? '11' : '10'
+  const previousCode = computePopularityWechatPasscode(secret, event.id, now - 30_000)
+  const wrongCode = ['10', '11', '12'].find(code => code !== validCode && code !== previousCode) ?? '13'
   for (let i = 0; i < 5; i += 1) {
     const reply = handleWechatMpPopularityMessage(client, {
       fromUserName: 'wx-brute-user',
@@ -3472,6 +3473,205 @@ test('2026-12-04 真人实测回归：同款机型互异指纹不重罚、跨IP�
     g.useRuntimeConfig = prevRuntimeConfig
     g.getHeader = prevGetHeader
     g.getMethod = prevGetMethod
+    g.getRequestURL = prevGetRequestURL
+    g.readRawBody = prevReadRawBody
+    g.setHeader = prevSetHeader
+    g.createError = prevCreateError
+    if (prevDbPath === undefined) delete process.env.NUXT_DATABASE_PATH
+    else process.env.NUXT_DATABASE_PATH = prevDbPath
+    if (prevSecret === undefined) delete process.env.NUXT_ADMIN_SESSION_SECRET
+    else process.env.NUXT_ADMIN_SESSION_SECRET = prevSecret
+    if (prevSiteUrl === undefined) delete process.env.NUXT_PUBLIC_SITE_URL
+    else process.env.NUXT_PUBLIC_SITE_URL = prevSiteUrl
+    if (prevTrustProxy === undefined) delete process.env.NUXT_TRUST_PROXY
+    else process.env.NUXT_TRUST_PROXY = prevTrustProxy
+    cleanup(client, path)
+  }
+})
+
+test('高并发扩容：0107 索引命中 EXPLAIN QUERY PLAN、/state?seed=1 无状态 CDN 缓存、Nitro 缓存头插件与风控报告水位缓存', async () => {
+  const { client, path } = tempDb()
+  runMigrations(client)
+  const { event, singers } = createEventWithSingers(client)
+  const singerA = singers[0]!
+  const now = Date.now()
+  const baseSettings = {
+    enabled: true,
+    title: '人气奖投票',
+    subtitle: '高并发压测',
+    opensAt: now - 10_000,
+    closesAt: now + 300_000,
+    allowChange: false,
+    maxChanges: 0,
+    votesPerVoter: 3,
+    allowRepeatVote: true,
+    qrRotateSeconds: 30,
+    showResults: true,
+    authMode: 'hybrid' as const,
+    autoQuarantine: true
+  }
+  updatePopularitySettings(client, event.id, baseSettings)
+
+  // 1) 索引与执行计划验证
+  const indexRows = client.sqlite.prepare(
+    `SELECT name FROM sqlite_master WHERE type = 'index' AND name IN (
+       'competition_popularity_ballots_event_env_idx',
+       'competition_popularity_ballots_event_ip_fp_singer_idx',
+       'competition_popularity_visits_event_envhash_created_idx'
+     )`
+  ).all() as Array<{ name: string }>
+  assert.equal(indexRows.length, 3, '0107 迁移应创建 3 个高并发复核索引')
+
+  const envPlan = client.sqlite.prepare(
+    `EXPLAIN QUERY PLAN SELECT count(*) AS n FROM competition_popularity_ballots WHERE event_id = ? AND env_hash = ?`
+  ).all(event.id, 'env-1') as Array<{ detail: string }>
+  assert.match(envPlan.map(r => r.detail).join('\n'), /competition_popularity_ballots_event_env_idx/)
+
+  const ipFpPlan = client.sqlite.prepare(
+    `EXPLAIN QUERY PLAN SELECT count(*) AS n FROM competition_popularity_ballots WHERE event_id = ? AND ip_hash = ? AND client_fp = ?`
+  ).all(event.id, 'ip-1', 'fp-1') as Array<{ detail: string }>
+  assert.match(ipFpPlan.map(r => r.detail).join('\n'), /competition_popularity_ballots_event_ip_fp_singer_idx/)
+
+  const visitPlan = client.sqlite.prepare(
+    `EXPLAIN QUERY PLAN SELECT 1 AS hit FROM competition_popularity_visits WHERE event_id = ? AND page = 'vote' AND env_hash = ? AND created_at BETWEEN ? AND ? LIMIT 1`
+  ).all(event.id, 'env-1', now - 60_000, now) as Array<{ detail: string }>
+  assert.match(visitPlan.map(r => r.detail).join('\n'), /competition_popularity_visits_event_envhash_created_idx/)
+
+  // 2) Nitro 收尾缓存头插件源码契约验证（覆盖 request-context/document-no-cache 注入的 no-store，但放过 vt/t/set-cookie）
+  const cdnPluginSource = readFileSync(join(process.cwd(), 'server/plugins/popularity-cdn-cache-headers.ts'), 'utf8')
+  assert.match(cdnPluginSource, /hooks\.hook\('beforeResponse'/)
+  assert.match(cdnPluginSource, /getResponseHeader\(event,\s*'set-cookie'\)/)
+  assert.match(cdnPluginSource, /query\.vt \|\| query\.t/)
+  assert.match(cdnPluginSource, /removeResponseHeader\(event,\s*'Surrogate-Control'\)/)
+  assert.match(cdnPluginSource, /removeResponseHeader\(event,\s*'Edge-Control'\)/)
+  assert.match(cdnPluginSource, /removeResponseHeader\(event,\s*'Pragma'\)/)
+
+  // 3) computePopularityGuardReport 水位缓存与 allowStaleMs 验证
+  const ipHash = popularityIpHash('secret-1', '219.144.88.197')
+  recordPopularityBallot(client, event.id, 'cache-dev-1', singerA.id, 0, ipHash, {
+    uaSummary: 'iOS/WeChat',
+    envHash: 'cache-env-1',
+    clientFp: 'cache-fp-1',
+    dwellMs: 4200,
+    cookiePresent: true,
+    noPageVisit: false,
+    now
+  })
+  const firstReport = computePopularityGuardReport(client, event.id, { limit: 20, aiConfigured: false })
+  const secondReport = computePopularityGuardReport(client, event.id, { limit: 20, aiConfigured: true })
+  assert.equal(secondReport.generatedAt, firstReport.generatedAt, '水位未变化时应复用同一份缓存报告')
+  assert.equal(secondReport.aiConfigured, true, '命中缓存后应覆盖调用方当前的 aiConfigured 状态')
+  assert.equal(secondReport.overview.validVotes, 1)
+
+  recordPopularityBallot(client, event.id, 'cache-dev-2', singerA.id, 0, ipHash, {
+    uaSummary: 'Android/WeChat',
+    envHash: 'cache-env-2',
+    clientFp: 'cache-fp-2',
+    dwellMs: 4500,
+    cookiePresent: true,
+    noPageVisit: false,
+    now: now + 50
+  })
+  const staleReport = computePopularityGuardReport(client, event.id, { limit: 20, allowStaleMs: 3_000 })
+  assert.equal(staleReport.overview.validVotes, 1, '带 allowStaleMs=3000 在缓存窗口内应直接复用旧报告避免扫表阻塞')
+
+  const freshReport = computePopularityGuardReport(client, event.id, { limit: 20 })
+  assert.equal(freshReport.overview.validVotes, 2, '未传 allowStaleMs 时应检测到水位变化并重算最新票数')
+
+  // 4) GET /api/public/competition/popularity/state?seed=1 无状态缓存契约验证
+  const g = globalThis as Record<string, unknown>
+  const prevDbPath = process.env.NUXT_DATABASE_PATH
+  const prevSecret = process.env.NUXT_ADMIN_SESSION_SECRET
+  const prevSiteUrl = process.env.NUXT_PUBLIC_SITE_URL
+  const prevTrustProxy = process.env.NUXT_TRUST_PROXY
+  const prevRuntimeConfig = g.useRuntimeConfig
+  const prevGetHeader = g.getHeader
+  const prevGetMethod = g.getMethod
+  const prevGetQuery = g.getQuery
+  const prevGetRequestURL = g.getRequestURL
+  const prevReadRawBody = g.readRawBody
+  const prevSetHeader = g.setHeader
+  const prevCreateError = g.createError
+  const prevDefineEventHandler = g.defineEventHandler
+
+  process.env.NUXT_DATABASE_PATH = path
+  process.env.NUXT_ADMIN_SESSION_SECRET = 'scale-state-secret-1234567890-abcdef'
+  process.env.NUXT_PUBLIC_SITE_URL = 'https://yx.huiliyill.cn'
+  process.env.NUXT_TRUST_PROXY = 'true'
+  g.useRuntimeConfig = () => ({
+    databasePath: path,
+    adminSessionSecret: process.env.NUXT_ADMIN_SESSION_SECRET,
+    public: { siteUrl: 'https://yx.huiliyill.cn' }
+  })
+  g.getHeader = getHeader
+  g.getMethod = getMethod
+  g.getQuery = getQuery
+  g.getRequestURL = getRequestURL
+  g.readRawBody = readRawBody
+  g.setHeader = setHeader
+  g.createError = createError
+  g.defineEventHandler = eventHandler
+
+  let server: ReturnType<typeof createServer> | null = null
+  try {
+    const { default: handlePopularityState } = await import('../server/api/public/competition/popularity/state.get')
+    const app = createApp()
+    const router = createRouter()
+    router.get('/api/public/competition/popularity/state', handlePopularityState as never)
+    app.use(router)
+    server = createServer(toNodeListener(app))
+    await new Promise<void>(resolve => server!.listen(0, '127.0.0.1', resolve))
+    const addr = server.address() as { port: number }
+    const baseUrl = `http://127.0.0.1:${addr.port}`
+
+    const seedRes = await fetch(`${baseUrl}/api/public/competition/popularity/state?seed=1`, {
+      headers: {
+        'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 MicroMessenger/8.0.50 NetType/WIFI',
+        'x-forwarded-for': '219.144.88.197'
+      }
+    })
+    assert.equal(seedRes.status, 200)
+    assert.match(seedRes.headers.get('cache-control') || '', /public.*s-maxage=30/)
+    assert.match(seedRes.headers.get('cdn-cache-control') || '', /public.*max-age=30/)
+    assert.equal(seedRes.headers.get('set-cookie'), null, 'seed=1 绝不能下发 Set-Cookie，否则无法进 CDN 缓存')
+    const seedBody = await seedRes.json() as Record<string, unknown>
+    assert.equal('deviceToken' in seedBody, false, 'seed=1 不能包含 deviceToken')
+    assert.equal('pageTicket' in seedBody, false, 'seed=1 不能包含 pageTicket')
+    assert.equal(seedBody.requiresWechatTicket, false)
+    assert.equal(seedBody.requiresQrScan, false)
+
+    updatePopularitySettings(client, event.id, { ...baseSettings, authMode: 'wechat_mp' })
+    const wechatSeedRes = await fetch(`${baseUrl}/api/public/competition/popularity/state?seed=1`, {
+      headers: {
+        'user-agent': 'Mozilla/5.0 (Linux; Android 14) MicroMessenger/8.0.50',
+        'x-forwarded-for': '219.144.88.197'
+      }
+    })
+    assert.equal(wechatSeedRes.status, 200)
+    const wechatSeedBody = await wechatSeedRes.json() as Record<string, unknown>
+    assert.equal(wechatSeedBody.requiresWechatTicket, true)
+
+    updatePopularitySettings(client, event.id, { ...baseSettings, authMode: 'hybrid' })
+    const fullRes = await fetch(`${baseUrl}/api/public/competition/popularity/state`, {
+      headers: {
+        'user-agent': 'Mozilla/5.0 (Linux; Android 14) MicroMessenger/8.0.50',
+        'x-forwarded-for': '219.144.88.197'
+      }
+    })
+    assert.equal(fullRes.status, 200)
+    assert.match(fullRes.headers.get('cdn-cache-control') || '', /no-store/)
+    const fullBody = await fullRes.json() as Record<string, unknown>
+    assert.equal(typeof fullBody.deviceToken, 'string')
+    assert.equal(typeof fullBody.pageTicket, 'string')
+  } finally {
+    if (server) {
+      await new Promise<void>(resolve => server!.close(() => resolve()))
+    }
+    g.defineEventHandler = prevDefineEventHandler
+    g.useRuntimeConfig = prevRuntimeConfig
+    g.getHeader = prevGetHeader
+    g.getMethod = prevGetMethod
+    g.getQuery = prevGetQuery
     g.getRequestURL = prevGetRequestURL
     g.readRawBody = prevReadRawBody
     g.setHeader = prevSetHeader

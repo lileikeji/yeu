@@ -44,6 +44,18 @@ export default defineEventHandler((event) => {
   const eventRow = ensureCompetitionEvent(client, contentId)
   const settings = getPopularitySettings(client, eventRow.id)
 
+  // 无状态 SSR 壳模式：不读 cookie/ip/设备、不签发私人票据，允许 CDN 短暂缓存减轻开票并发回源。
+  if (query.seed === '1' && !query.vt && !query.t && !query.d) {
+    setHeader(event, 'Cache-Control', 'public, max-age=15, s-maxage=30')
+    setHeader(event, 'CDN-Cache-Control', 'public, max-age=30, stale-while-revalidate=120')
+    const state = getPopularityPublicState(client, eventRow.id, '', {
+      wechatVerified: false,
+      requiresWechatTicket: settings.authMode === 'wechat_mp',
+      requiresQrScan: settings.authMode === 'device_strict'
+    })
+    return { ...state }
+  }
+
   if (query.vt) {
     const wechatTicket = verifyPopularityWechatTicket(security.secret, query.vt)
     if (!wechatTicket || wechatTicket.eventId !== eventRow.id) {
