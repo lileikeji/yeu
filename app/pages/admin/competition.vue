@@ -296,6 +296,11 @@ const {
   final2OrderText, final2OrderSaving, final2OrderUnmatched, saveFinal2Order
 } = useCompetitionAdvance({ payload, activeRound, load, toast })
 
+/** 复活裁定：草稿存本地，勾完点「保存复活人选」才写库。 */
+const { revivalDraft, revivalSaving, revivalDirty, syncRevivalDraft, toggleRevivalPick, saveRevivalPicks } =
+  useCompetitionRevival({ activeRound, load, toast })
+watch(activeRound, () => syncRevivalDraft(), { immediate: true })
+
 /** 只有决赛第一轮切到 1v1 时，出场名单才改成按组展示；其他轮次保持原表格。 */
 const isDuelFinal = computed(() => activeRound.value?.key === 'final' && activeRound.value.advanceMode === 'duel')
 const visibleRoster = computed(() => {
@@ -2631,9 +2636,18 @@ onBeforeUnmount(stopLiveRefresh)
               <h3 class="text-sm font-bold text-zinc-900 dark:text-zinc-100">
                 复活赛 · 败者组排名
               </h3>
-              <span class="text-xs text-zinc-500 dark:text-zinc-400">
-                {{ activeRound.revival.slots }} 个复活名额：前 {{ activeRound.revival.slots }} 名跟各组胜者一起进下一轮
-              </span>
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="text-xs text-zinc-500 dark:text-zinc-400">
+                  {{ activeRound.revival.slots }} 个复活名额 · 已勾 {{ revivalDraft.length }} 位，勾完点保存
+                </span>
+                <UButton
+                  size="xs"
+                  label="保存复活人选"
+                  :loading="revivalSaving"
+                  :disabled="!revivalDirty"
+                  @click="saveRevivalPicks"
+                />
+              </div>
             </div>
             <div
               v-if="activeRound.revival.candidates.length === 0"
@@ -2649,11 +2663,15 @@ onBeforeUnmount(stopLiveRefresh)
                 v-for="candidate in activeRound.revival.candidates"
                 :key="candidate.entryId"
                 class="flex flex-wrap items-center justify-between gap-2 rounded-md border px-2.5 py-2 text-sm"
-                :class="candidate.revived
+                :class="revivalDraft.includes(candidate.entryId)
                   ? 'border-amber-300 bg-amber-50 dark:border-amber-800 dark:bg-amber-500/10'
                   : 'border-zinc-200 bg-[var(--surface)] dark:border-zinc-800 dark:bg-zinc-900'"
               >
                 <div class="flex min-w-0 flex-wrap items-center gap-2">
+                  <UCheckbox
+                    :model-value="revivalDraft.includes(candidate.entryId)"
+                    @update:model-value="toggleRevivalPick(candidate.entryId)"
+                  />
                   <span class="shrink-0 rounded bg-zinc-100 px-1.5 py-0.5 text-[11px] tabular-nums text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
                     败者第 {{ candidate.loserRank }}
                   </span>
@@ -2663,10 +2681,16 @@ onBeforeUnmount(stopLiveRefresh)
                     class="shrink-0 text-xs text-zinc-500 dark:text-zinc-400"
                   >{{ candidate.className }}</span>
                   <span
-                    v-if="candidate.revived"
+                    v-if="revivalDraft.includes(candidate.entryId)"
                     class="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] text-amber-800 dark:bg-amber-500/20 dark:text-amber-200"
                   >
                     复活
+                  </span>
+                  <span
+                    v-if="candidate.pick !== 'auto'"
+                    class="shrink-0 rounded-full bg-zinc-200 px-2 py-0.5 text-[11px] text-zinc-600 dark:bg-zinc-700 dark:text-zinc-300"
+                  >
+                    已手动裁定
                   </span>
                 </div>
                 <span class="shrink-0 tabular-nums text-xs text-zinc-500 dark:text-zinc-400">

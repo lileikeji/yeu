@@ -15,6 +15,7 @@ import {
   competitionEmailBodyToHtml,
   createEmailImage,
   adminUpsertRoundScoresBatch,
+  setRevivalPicks,
   createJudgeAccount,
   createJudgeAccounts,
   deleteEmailImage,
@@ -91,7 +92,7 @@ import { closeDatabase, getDatabase } from '../server/database/client'
 import { verifyPassword } from '../server/utils/password'
 import { StreamingZip } from '../server/utils/zip-archive'
 import { runMigrations } from '../server/database/migrate'
-import { competitionFinalSongs, competitionJudges, contents } from '../server/database/schema'
+import { competitionEvents, competitionFinalSongs, competitionJudges, competitionRoundEntries, contents } from '../server/database/schema'
 import { competitionSingerSchema } from '../shared/schemas/server'
 
 function scoresForAll(value: number): Record<string, number> {
@@ -3247,6 +3248,94 @@ test('数据库：一位选手唱完，把几位评委的分一次录进来', as
   assert.throws(() => adminUpsertRoundScoresBatch(client, round, [
     { singerId: 'not-in-round', judgeId: judges[0]!.id, scores: scoresForAll(8) }
   ]))
+
+  closeDatabase(':memory:')
+})
+
+test('数据库：复活人选可以手动裁定，不再写死成败者均分前 N', async () => {
+  const client = getDatabase(':memory:')
+  runMigrations(client)
+
+  const musicId = randomUUID()
+  client.db.insert(contents).values({
+    id: musicId,
+    kind: 'club',
+    slug: 'music-association',
+    title: '音乐协会',
+    summary: 'test',
+    status: 'published'
+  }).run()
+
+  const event = ensureCompetitionEventPinned(client, musicId)
+  const singers = ['甲一', '乙二', '丙三', '丁四', '戊五', '己六'].map((name, index) => createSinger(client, event.id, {
+    name,
+    song: '晴天',
+    className: '26测试1班',
+    studentNo: `12345678910${index}`,
+    phone: '13800000000',
+    qq: '3651784006',
+    email: 'a@example.com'
+  }))
+
+  // 直接铺决赛名单：3 组 1v1，每组两人。
+  const round = getRoundByKey(client, event.id, 'final')
+  updateRound(client, round, { judgeCount: 2, advanceMode: 'duel' })
+  client.db.insert(competitionRoundEntries).values(singers.map((singer, index) => ({
+    id: randomUUID(),
+    roundId: round.id,
+    singerId: singer.id,
+    sortOrder: index + 1,
+    checkedInAt: Date.now(),
+    pairNo: Math.floor(index / 2) + 1,
+    pairSlot: (index % 2) + 1
+  }))).run()
+  updateRound(client, getRoundByKey(client, event.id, 'final'), { status: 'open' })
+  client.db.update(competitionEvents).set({ revivalEnabled: true, revivalSlots: 2 }).run()
+
+  const judges = await createJudgeAccounts(client, getRoundByKey(client, event.id, 'final'), 2)
+  const scoresBySinger = [9, 8, 7, 6, 5, 4]
+  adminUpsertRoundScoresBatch(client, getRoundByKey(client, event.id, 'final'), singers.flatMap((singer, index) => [
+    { singerId: singer.id, judgeId: judges[0]!.id, scores: scoresForAll(scoresBySinger[index]!) },
+    { singerId: singer.id, judgeId: judges[1]!.id, scores: scoresForAll(scoresBySinger[index]!) }
+  ]))
+  updateRound(client, getRoundByKey(client, event.id, 'final'), { status: 'closed' })
+
+  let payload = getAdminCompetitionPayload(client, musicId)
+  let revival = roundView(payload, 'final').revival
+  assert.equal(revival?.slots, 2)
+  // 败者是乙二(8)、丁四(6)、己六(4)，默认按均分复活前两名。
+  assert.deepEqual(revival?.candidates.map(candidate => candidate.name), ['乙二', '丁四', '己六'])
+  assert.deepEqual(revival?.candidates.map(candidate => candidate.revived), [true, true, false])
+  assert.deepEqual(revival?.candidates.map(candidate => candidate.pick), ['auto', 'auto', 'auto'])
+
+  // 现场裁定：把均分最低的己六换进来，挤掉乙二。
+  const pickedIds = [revival!.candidates[1]!.entryId, revival!.candidates[2]!.entryId]
+  const after = setRevivalPicks(client, getRoundByKey(client, event.id, 'final'), pickedIds)
+  assert.deepEqual(after?.candidates.map(candidate => candidate.revived), [false, true, true])
+  assert.deepEqual(after?.candidates.map(candidate => candidate.pick), ['out', 'in', 'in'])
+
+  // 超额要当场报错，不能悄悄截断。
+  assert.throws(
+    () => setRevivalPicks(client, getRoundByKey(client, event.id, 'final'), after!.candidates.map(candidate => candidate.entryId)),
+    (error: unknown) => (error as { data?: { message?: string } }).data?.message === '最多只能复活 2 位' 
+  )
+  // 胜者不是复活候选，也不许勾进来占名额。
+  const winnerEntry = roundView(payload, 'final').entries.find(entry => entry.singer.name === '甲一')!
+  assert.throws(
+    () => setRevivalPicks(client, getRoundByKey(client, event.id, 'final'), [winnerEntry.id]),
+    (error: unknown) => (error as { data?: { message?: string } }).data?.message === '这位选手不在复活候选里' 
+  )
+
+  payload = getAdminCompetitionPayload(client, musicId)
+  revival = roundView(payload, 'final').revival
+  assert.deepEqual(revival?.candidates.map(candidate => candidate.revived), [false, true, true])
+
+  // 确认晋级：3 个胜者 + 手动挑的 2 位复活，一起进决赛第二轮。
+  const confirmed = confirmAdvanceRoster(client, getRoundByKey(client, event.id, 'final'))
+  assert.equal(confirmed.advanced, 5)
+  const final2View = roundView(getAdminCompetitionPayload(client, musicId), 'final2')
+  const final2Names = final2View.entries.map(entry => entry.singer.name).sort()
+  assert.deepEqual(final2Names, ['丙三', '丁四', '戊五', '己六', '甲一'].sort())
 
   closeDatabase(':memory:')
 })

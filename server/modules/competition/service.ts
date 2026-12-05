@@ -1419,11 +1419,27 @@ export function revivalState(
   losers.sort((left, right) =>
     (right.average - left.average) || (left.entry.sortOrder - right.entry.sortOrder))
 
+  // 手动裁定优先：后台点过「复活」的先占名额（按败者名次先后），
+  // 明确取消的直接跳过，剩下的名额再按均分顺序自动补位。
+  const revivedIds = new Set<string>()
+  let taken = 0
+  for (const row of losers) {
+    if (row.entry.revivalPick !== 1 || taken >= slots) continue
+    revivedIds.add(row.entry.id)
+    taken += 1
+  }
+  for (const row of losers) {
+    if (row.entry.revivalPick !== null || taken >= slots) continue
+    revivedIds.add(row.entry.id)
+    taken += 1
+  }
+
   return {
     enabled: true,
     slots,
     candidates: losers.map((row, index) => {
       const singer = singersById.get(row.entry.singerId)
+      const pick = row.entry.revivalPick
       return {
         entryId: row.entry.id,
         singerId: row.entry.singerId,
@@ -1432,10 +1448,48 @@ export function revivalState(
         average: row.average,
         scoreCount: row.scoreCount,
         loserRank: index + 1,
-        revived: index < slots
+        revived: revivedIds.has(row.entry.id),
+        pick: pick === 1 ? 'in' as const : pick === 0 ? 'out' as const : 'auto' as const
       }
     })
   }
+}
+
+/**
+ * 后台手动裁定复活人选：传进来的就是这次要复活的人，其余候选一律置为「不复活」。
+ * 名额由赛事设置的 slots 决定，超了就报错，不会悄悄截断。
+ */
+export function setRevivalPicks(
+  client: DatabaseClient,
+  round: RoundRow,
+  entryIds: string[]
+): CompetitionRevivalState | null {
+  if (round.key !== 'final' || round.advanceMode !== 'duel') {
+    validationError('当前不是抽签 1v1 赛制，没有复活裁定', 'roundKey')
+  }
+  if (round.rosterConfirmedAt !== null) {
+    conflictError('ROUND_ROSTER_CONFIRMED', '晋级名单已确认，不能再改复活人选；如需调整请先取消确认')
+  }
+  const eventRow = getEvent(client, round.eventId) ?? null
+  const state = revivalState(client, round, eventRow)
+  if (!state?.enabled) validationError('复活赛没有开启', 'roundKey')
+
+  const candidateIds = new Set(state.candidates.map(candidate => candidate.entryId))
+  const picked = [...new Set(entryIds)]
+  for (const entryId of picked) {
+    if (!candidateIds.has(entryId)) validationError('这位选手不在复活候选里', 'entryIds')
+  }
+  if (picked.length > state.slots) validationError(`最多只能复活 ${state.slots} 位`, 'entryIds')
+
+  client.db.transaction((transaction) => {
+    for (const candidate of state.candidates) {
+      transaction.update(competitionRoundEntries)
+        .set({ revivalPick: picked.includes(candidate.entryId) ? 1 : 0 })
+        .where(eq(competitionRoundEntries.id, candidate.entryId))
+        .run()
+    }
+  })
+  return revivalState(client, round, eventRow)
 }
 
 function buildRoundRanking(

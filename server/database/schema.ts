@@ -1339,6 +1339,8 @@ export const competitionRoundEntries = sqliteTable('competition_round_entries', 
   advanced: integer('advanced'),
   /** 1 = 由隐藏赛制复活进来（决赛第一轮败者按均分补位），0 = 正常晋级。 */
   revived: integer('revived').notNull().default(0),
+  /** 复活裁定的手动勾选：1 = 后台点了复活，0 = 后台明确不复活，空 = 按败者均分自动补位。 */
+  revivalPick: integer('revival_pick'),
   /** 抽签 1v1 的组号；空 = 还没分组。 */
   pairNo: integer('pair_no'),
   /** 组内位置 1 / 2；空 = 还没分组。 */
