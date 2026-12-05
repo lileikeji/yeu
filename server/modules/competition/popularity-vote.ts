@@ -30,6 +30,7 @@ import {
   POPULARITY_MIN_DWELL_MS,
   popularityEnvHash,
   popularityIpHash,
+  resolvePopularityCaptchaScope,
   resolvePopularityDevice,
   summarizePopularityUserAgent,
   verifyPopularityPageTicket,
@@ -275,24 +276,26 @@ export async function handlePopularityVote(
       now
     })
     if (captchaNeed.required) {
+      const captchaScope = resolvePopularityCaptchaScope(event, security.secret, ip)
       const captchaOk = Boolean(input.captchaId && input.captchaCode)
-        && verifyCaptcha(input.captchaId!, input.captchaCode!, ipHash ? { scope: ipHash } : undefined)
+        && verifyCaptcha(input.captchaId!, input.captchaCode!, captchaScope ? { scope: captchaScope } : undefined)
       if (!captchaOk) {
         rejectScript('CAPTCHA_REQUIRED', '这一步需要人机校验，请完成图形验证码后再投票', dwellMs)
       }
     }
   }
 
-  // 「打开页面」与「投出这一票」是两条独立漏斗：这里只做同源 IP 的弱比对。
-  // 埋点会因广告拦截、隐私模式、旧缓存丢失，所以命中缺失只计入可疑度，不阻断。
-  const visitRow = ipHash
+  // 「打开页面」与「投出这一票」是两条独立漏斗：校园网用户可能几秒内切换出口 IP，
+  // 因此按 ipHash 或同 envHash 任一命中即算有效访问；埋点缺失只记弱信号，不阻断。
+  const visitRow = (ipHash || envHash)
     ? client.sqlite.prepare(
         `SELECT count(*) AS n FROM competition_popularity_visits
-         WHERE event_id = ? AND page = 'vote' AND ip_hash = ?
-           AND created_at BETWEEN ? AND ?`
-      ).get(eventRow.id, ipHash, pageTicket!.issuedAt - 60_000, now) as { n: number } | undefined
+         WHERE event_id = ? AND page = 'vote'
+           AND created_at BETWEEN ? AND ?
+           AND ((? IS NOT NULL AND ip_hash = ?) OR (? IS NOT NULL AND env_hash = ?))`
+      ).get(eventRow.id, pageTicket!.issuedAt - 60_000, now, ipHash, ipHash, envHash, envHash) as { n: number } | undefined
     : undefined
-  const noPageVisit = Boolean(ipHash) && Number(visitRow?.n ?? 0) === 0
+  const noPageVisit = Boolean(ipHash || envHash) && Number(visitRow?.n ?? 0) === 0
 
   const state = recordPopularityBallot(
     client,

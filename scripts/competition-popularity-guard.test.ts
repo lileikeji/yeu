@@ -62,6 +62,7 @@ import {
   issuePopularityPageTicket,
   issuePopularityToken,
   issuePopularityWechatTicket,
+  popularityEnvHash,
   popularityIpHash,
   popularityOpenIdHash,
   signPopularityDeviceCookie,
@@ -74,9 +75,11 @@ import {
 import { hashOpaqueToken } from '../server/utils/security'
 import type { PopularityInspectionDigest } from '../server/modules/competition/popularity-inspector'
 import type { H3Event } from 'h3'
-import { createApp, createError, createRouter, eventHandler, getHeader, getMethod, getRequestURL, readRawBody, setHeader, toWebHandler } from 'h3'
+import { createApp, createError, createRouter, eventHandler, getHeader, getMethod, getRequestURL, readRawBody, setHeader, toNodeListener, toWebHandler } from 'h3'
+import { createServer } from 'node:http'
 import { handlePopularityVote, handlePopularityWithdraw } from '../server/modules/competition/popularity-vote'
-import { createCaptchaChallengeForTests } from '../server/utils/captcha'
+import { handlePopularityVisit } from '../server/modules/competition/popularity-visit-http'
+import { createCaptchaChallengeForTests, getCaptchaScopeForTests } from '../server/utils/captcha'
 import { solvePopularityVotePow } from '../shared/utils/popularity-pow'
 
 function tempDb(): { client: DatabaseClient, path: string } {
@@ -1005,7 +1008,6 @@ test('混合模式第一票防刷与单人多票免误伤：无PoW/短停留/缺
     cleanup(client, path)
   }
 })
-
 test('client_fp：同一浏览器指纹跨 4 台设备投同一选手，巡检抬到 70 分并单独成簇', () => {
   const { client, path } = tempDb()
   runMigrations(client)
@@ -2336,7 +2338,6 @@ test('防刷加固：小程序接口必校验vt、未签名Cookie被拒、pageTi
     cleanup(client, path)
   }
 })
-
 test('防刷加固：多票模式风控作废占用配额禁止补投、禁止撤回冻结票洗白及撤回次数上限', () => {
   const { client, path } = tempDb()
   runMigrations(client)
@@ -3054,6 +3055,435 @@ test('回归：撤回后秒重投不吃TOO_FAST_SUBMIT，持vt公众号/小程�
     else process.env.NUXT_ADMIN_SESSION_SECRET = prevSecret
     if (prevSiteUrl === undefined) delete process.env.NUXT_PUBLIC_SITE_URL
     else process.env.NUXT_PUBLIC_SITE_URL = prevSiteUrl
+    cleanup(client, path)
+  }
+})
+
+test('2026-12-04 真人实测回归：同款机型互异指纹不重罚、跨IP同env访问免误判、自动巡检单飞、鸿蒙与微信停留优化', async () => {
+  const { client, path } = tempDb()
+  runMigrations(client)
+  const { event, singers } = createEventWithSingers(client)
+  const [singerA] = singers as [typeof singers[number]]
+  const testSecret = '2'.repeat(32)
+  const now = Date.now()
+
+  updatePopularitySettings(client, event.id, {
+    enabled: true,
+    title: '人气奖投票',
+    subtitle: '真人实测回归',
+    opensAt: now - 60_000,
+    closesAt: now + 300_000,
+    allowChange: false,
+    maxChanges: 0,
+    votesPerVoter: 1,
+    wechatBonusVotes: 2,
+    allowRepeatVote: true,
+    allowWithdraw: true,
+    qrRotateSeconds: 30,
+    showResults: true,
+    authMode: 'hybrid',
+    autoQuarantine: true,
+    aiAutoModerate: true,
+    captchaEnabled: true
+  })
+
+  // 1) 鸿蒙 UA 识别（OpenHarmony 与 HarmonyOS + Android）
+  assert.equal(
+    summarizePopularityUserAgent('Mozilla/5.0 (Phone; OpenHarmony 5.0) AppleWebKit/537.36 MicroMessenger/8.0.50'),
+    'HarmonyOS/WeChat'
+  )
+  assert.equal(
+    summarizePopularityUserAgent('Mozilla/5.0 (Linux; Android 12; HarmonyOS; NOH-AN00) AppleWebKit/537.36 MicroMessenger/8.0.47'),
+    'HarmonyOS/WeChat'
+  )
+
+  // 2) 4 台同款 iPhone（同 envHash + 互异 clientFp）在 15 分钟内跨 IP / 同 IP 投同一选手，不应吃 +45/+40 重罚，回溯报表也不应抬到 65/80
+  const sharedEnv = hashOpaqueToken(testSecret, 'competition-popularity-env', 'ios-wechat-14pro')
+  const ip1 = popularityIpHash(testSecret, '219.144.88.197')
+  const ip2 = popularityIpHash(testSecret, '219.144.88.218')
+  for (let i = 0; i < 4; i += 1) {
+    recordPopularityBallot(client, event.id, `ipdev${i}`, singerA.id, 0, i < 3 ? ip1 : ip2, {
+      uaSummary: 'iOS/WeChat',
+      envHash: sharedEnv,
+      clientFp: `fp-distinct-${i}`.padEnd(20, '0'),
+      dwellMs: 4500,
+      cookiePresent: true,
+      noPageVisit: false,
+      now: now + i * 1000
+    })
+  }
+  const latestIphone = client.sqlite.prepare(
+    "SELECT suspicion_score AS score, suspicion_reasons_json AS reasons, quarantined FROM competition_popularity_ballots WHERE device_hash = 'ipdev3'"
+  ).get() as { score: number, reasons: string, quarantined: number }
+  assert.equal(latestIphone.reasons.includes('15分钟同硬件跨IP切号'), false, '互异 clientFp 不应触发 15分钟同硬件切号 +45')
+  assert.equal(latestIphone.reasons.includes('同设备环境'), false, '互异 clientFp 不应触发 同设备环境 +40')
+  assert.ok(latestIphone.score < 30, `4 台互异指纹真实 iPhone 得分应低，实际=${latestIphone.score} (${latestIphone.reasons})`)
+  assert.equal(latestIphone.quarantined, 0)
+
+  const report = computePopularityGuardReport(client, event.id, { limit: 20 })
+  const latestReportItem = report.logs.find(log => log.deviceTag === 'dev_ipdev2')
+  assert.ok(latestReportItem)
+  assert.ok(
+    latestReportItem.effectiveScore < 65,
+    `互异指纹的同款 iPhone 在回溯报表里不应被抬到 65/80，实际=${latestReportItem.effectiveScore} (${latestReportItem.suspicionReasons.join(',')})`
+  )
+
+  // 3) 已验证微信用户在 1200-2500ms 连投多票不产生「快速投票」噪声
+  const wxOpenIdHash = popularityOpenIdHash(testSecret, event.id, 'wx-fast-multi-voter')
+  recordPopularityBallot(client, event.id, 'wx-multi-dev', singerA.id, 0, ip1, {
+    uaSummary: 'iOS/WeChat',
+    envHash: sharedEnv,
+    clientFp: 'fp-wx-multi-000001',
+    dwellMs: 1500,
+    cookiePresent: true,
+    noPageVisit: false,
+    voterOpenidHash: wxOpenIdHash,
+    now: now + 5000
+  })
+  const wxBallot = client.sqlite.prepare(
+    "SELECT suspicion_score AS score, suspicion_reasons_json AS reasons FROM competition_popularity_ballots WHERE device_hash = 'wx-multi-dev'"
+  ).get() as { score: number, reasons: string }
+  assert.equal(wxBallot.reasons.includes('快速投票'), false, '微信已核验连投不应记入快速投票噪声')
+  assert.equal(wxBallot.score, 0)
+
+  // 4) 同选手爆发时，慢停留(>10s)且具有独立 fp 的真人票不应被同批快刷票连坐
+  const baseTs = 1_796_000_000_000
+  const slowHuman = {
+    seq: 100,
+    at: '00:00:10',
+    atMs: baseTs + 10_000,
+    action: 'cast' as const,
+    blockCode: null,
+    singer: '选手1',
+    prevSinger: null,
+    dwellMs: 14_500,
+    cookiePresent: true,
+    ua: 'iOS/WeChat',
+    device: 'dev-slow',
+    deviceKey: 'dev-slow-full',
+    ip: '219.144.88.218',
+    env: 'env_shared',
+    fp: 'fp_slow_human_unique',
+    qr: null,
+    score: 15,
+    status: 'valid' as const,
+    wechatVerified: false,
+    adminProtected: false,
+    ipBurst: 1,
+    ipGapMs: null,
+    reasons: [] as string[]
+  }
+  const fastBots = [1, 2, 3, 4].map(idx => ({
+    ...slowHuman,
+    seq: 100 + idx,
+    atMs: baseTs + idx * 2_000,
+    dwellMs: 3_500,
+    device: `dev-bot-${idx}`,
+    deviceKey: `dev-bot-${idx}`,
+    fp: `fp_bot_${idx}`
+  }))
+  assert.equal(
+    isPopularitySoloVoteSafe(slowHuman, [slowHuman, ...fastBots]),
+    true,
+    '慢停留(>=10s)且指纹独立的真人票不应被同选手爆发快刷连坐'
+  )
+
+  // 5) 自动巡检并发单飞：首次未结束时，新投票改变 toSeq 不应并发触发第二次 LLM 请求
+  const prevDbPath = process.env.NUXT_DATABASE_PATH
+  const prevSecret = process.env.NUXT_ADMIN_SESSION_SECRET
+  const prevSiteUrl = process.env.NUXT_PUBLIC_SITE_URL
+  const prevTrustProxy = process.env.NUXT_TRUST_PROXY
+  process.env.NUXT_DATABASE_PATH = path
+  process.env.NUXT_ADMIN_SESSION_SECRET = testSecret
+  process.env.NUXT_PUBLIC_SITE_URL = 'https://yx.huiliyill.cn'
+  process.env.NUXT_TRUST_PROXY = 'true'
+
+  const g = globalThis as {
+    useRuntimeConfig?: (e?: H3Event) => Record<string, unknown>
+    getHeader?: typeof getHeader
+    getMethod?: typeof getMethod
+    getRequestURL?: typeof getRequestURL
+    readRawBody?: typeof readRawBody
+    setHeader?: typeof setHeader
+    createError?: typeof createError
+  }
+  const prevRuntimeConfig = g.useRuntimeConfig
+  const prevGetHeader = g.getHeader
+  const prevGetMethod = g.getMethod
+  const prevGetRequestURL = g.getRequestURL
+  const prevReadRawBody = g.readRawBody
+  const prevSetHeader = g.setHeader
+  const prevCreateError = g.createError
+  g.useRuntimeConfig = () => ({
+    databasePath: path,
+    adminSessionSecret: testSecret,
+    public: { siteUrl: 'https://yx.huiliyill.cn' }
+  })
+  g.getHeader = getHeader
+  g.getMethod = getMethod
+  g.getRequestURL = getRequestURL
+  g.readRawBody = readRawBody
+  g.setHeader = setHeader
+  g.createError = createError
+
+  let server: ReturnType<typeof createServer> | null = null
+  try {
+    // 插入一批未检日志触发自动巡检（使未检日志总数 >= 20 条），然后在 fetch 挂起期间再插 1 条使 toSeq 变化
+    for (let i = 0; i < 16; i += 1) {
+      recordPopularityBallot(client, event.id, `auto-singleflight-${i}`, singerA.id, 0, ip1, {
+        uaSummary: 'iOS/WeChat',
+        envHash: sharedEnv,
+        clientFp: `fp-single-${i}`.padEnd(20, '0'),
+        dwellMs: 4000,
+        cookiePresent: true,
+        noPageVisit: false,
+        now: now + 10_000 + i * 200
+      })
+    }
+    let resolveLlm!: () => void
+    const llmGate = new Promise<void>((resolve) => {
+      resolveLlm = resolve
+    })
+    let llmCalls = 0
+    const fakeAiConfig = { baseUrl: 'https://ai.example/v1', apiKey: 'test-key', model: 'test-model', timeoutMs: 5000 }
+    const slowFetch = (async () => {
+      llmCalls += 1
+      await llmGate
+      return new Response(JSON.stringify({
+        choices: [{
+          message: {
+            content: JSON.stringify({
+              verdict: 'clean',
+              confidence: 90,
+              estimatedBrushCount: 0,
+              headline: '正常',
+              findings: ['全部正常'],
+              flaggedSeqs: [],
+              releaseSeqs: [],
+              memoryNote: '无异常'
+            })
+          }
+        }]
+      }), { status: 200, headers: { 'content-type': 'application/json' } })
+    }) as typeof fetch
+
+    const p1 = maybeTriggerAutoPopularityInspection(client, event.id, fakeAiConfig, { fetchImpl: slowFetch })
+    assert.ok(p1, '达到攒批数量应触发首次自动巡检')
+    // 挂起期间新进 1 票使 latestSeq / toSeq 增长
+    recordPopularityBallot(client, event.id, 'auto-singleflight-extra', singerA.id, 0, ip1, {
+      uaSummary: 'iOS/WeChat',
+      envHash: sharedEnv,
+      clientFp: 'fp-single-extra-0001',
+      dwellMs: 4200,
+      cookiePresent: true,
+      noPageVisit: false,
+      now: now + 13_000
+    })
+    const p2 = maybeTriggerAutoPopularityInspection(client, event.id, fakeAiConfig, { fetchImpl: slowFetch })
+    resolveLlm()
+    await Promise.all([p1, p2].filter(Boolean))
+    assert.equal(llmCalls, 1, `同赛事 auto-batch 正在运行时改变 toSeq 不应并发发起第 2 次 LLM 调用，实际调用=${llmCalls}`)
+
+    // 6) 校园网 IP 漂移（219.144.88.197 -> 219.144.88.218）：/visit 命中跨 IP 同 envHash，不应触发「页面无访问记录直投」
+    clearConsumedPageTicketNoncesForTests()
+    const app = createApp()
+    const router = createRouter()
+    router.post('/api/public/competition/popularity/visit', eventHandler(e => handlePopularityVisit(e)))
+    router.post('/api/public/competition/popularity/vote', eventHandler(e => handlePopularityVote(e)))
+    app.use(router)
+    server = createServer(toNodeListener(app))
+    await new Promise<void>(resolve => server!.listen(0, '127.0.0.1', resolve))
+    const addr = server.address() as { port: number }
+    const baseUrl = `http://127.0.0.1:${addr.port}`
+
+    const roamDevId = 'r'.repeat(32)
+    const roamDevHash = hashOpaqueToken(testSecret, 'competition-popularity-device', roamDevId)
+    const roamCookie = signPopularityDeviceCookie(testSecret, roamDevId)
+    const roamEnv = { fp: 'fp-roam-nat-device-001', lang: 'zh-CN', tz: 'Asia/Shanghai', screen: '390x844', dpr: 300, cores: 6 }
+    const roamUa = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) MicroMessenger/8.0.50'
+
+    const visitRes = await fetch(`${baseUrl}/api/public/competition/popularity/visit`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'origin': 'https://yx.huiliyill.cn',
+        'user-agent': roamUa,
+        'x-forwarded-for': '219.144.88.197',
+        'cookie': `yeu_popularity_device=${roamCookie}`
+      },
+      body: JSON.stringify({ page: 'vote', env: roamEnv })
+    })
+    assert.equal(visitRes.status, 200)
+
+    const roamTicket = issuePopularityPageTicket(testSecret, event.id, roamDevHash, 0, Date.now() - 2500)
+    const roamSingerId = singers[2]!.id
+    const roamVoteRes = await fetch(`${baseUrl}/api/public/competition/popularity/vote`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'origin': 'https://yx.huiliyill.cn',
+        'user-agent': roamUa,
+        'x-forwarded-for': '219.144.88.218',
+        'cookie': `yeu_popularity_device=${roamCookie}`,
+        'sec-fetch-mode': 'cors',
+        'sec-fetch-dest': 'empty'
+      },
+      body: JSON.stringify({
+        singerId: roamSingerId,
+        revision: 0,
+        pageTicket: roamTicket,
+        pow: solvePopularityVotePow(roamTicket, roamSingerId),
+        env: roamEnv
+      })
+    })
+    const roamVoteBody = await roamVoteRes.json() as Record<string, unknown>
+    assert.equal(roamVoteRes.status, 200, `roamVoteRes failed: ${JSON.stringify(roamVoteBody)}`)
+    const roamBallot = client.sqlite.prepare(
+      'SELECT suspicion_reasons_json AS reasons FROM competition_popularity_ballots WHERE device_hash = ?'
+    ).get(roamDevHash) as { reasons: string }
+    assert.equal(roamBallot.reasons.includes('页面无访问记录直投'), false, '同 envHash 跨校园网 IP 投票不应误判页面无访问记录直投')
+
+    // 7) 图形验证码绑定设备 Cookie：IP 从 .197 飘移到 .218 时仍能验码通过；无此 Cookie 或换设备 Cookie 必须失败
+    const gAny = globalThis as Record<string, unknown>
+    const prevDefineEventHandler = gAny.defineEventHandler
+    gAny.defineEventHandler = eventHandler
+    try {
+      const captchaModule = await import('../server/api/public/competition/popularity/captcha.get')
+      router.get('/api/public/competition/popularity/captcha', captchaModule.default)
+    } finally {
+      gAny.defineEventHandler = prevDefineEventHandler
+    }
+
+    const capDevId = 'c'.repeat(32)
+    const capDevHash = hashOpaqueToken(testSecret, 'competition-popularity-device', capDevId)
+    const capCookie = signPopularityDeviceCookie(testSecret, capDevId)
+    const capGetRes = await fetch(`${baseUrl}/api/public/competition/popularity/captcha`, {
+      headers: {
+        'origin': 'https://yx.huiliyill.cn',
+        'x-forwarded-for': '219.144.88.197',
+        'cookie': `yeu_popularity_device=${capCookie}`
+      }
+    })
+    assert.equal(capGetRes.status, 200)
+    const capGetBody = await capGetRes.json() as { captchaId: string }
+    assert.equal(getCaptchaScopeForTests(capGetBody.captchaId), `dev:${capDevHash}`, 'GET /captcha 应优先绑定 dev:deviceHash 作用域')
+
+    // 此时 singerA 已满足全场 60% 潮汐阈值，对 singerA 投票必触发自适应人机校验，直接测试跨 IP 提交验证码
+    const needCap = evaluatePopularityCaptchaNeed(client, event.id, { deviceHash: capDevHash, ipHash: ip2, singerId: singerA.id, now: Date.now() })
+    assert.equal(needCap.required, true, 'singerA 潮汐触发应要求人机校验')
+
+    const knownCap = createCaptchaChallengeForTests('K7M2P', { scope: `dev:${capDevHash}` })
+    const otherDevId = 'd'.repeat(32)
+    const otherDevHash = hashOpaqueToken(testSecret, 'competition-popularity-device', otherDevId)
+    const otherNeedCap = evaluatePopularityCaptchaNeed(client, event.id, { deviceHash: otherDevHash, ipHash: ip2, singerId: singerA.id, now: Date.now() })
+    assert.equal(otherNeedCap.required, true, 'otherDevHash 对 singerA 同样触发人机校验')
+    const otherDevCookie = signPopularityDeviceCookie(testSecret, otherDevId)
+    const otherTicket = issuePopularityPageTicket(testSecret, event.id, otherDevHash, 0, Date.now() - 2500)
+    const wrongScopeVote = await fetch(`${baseUrl}/api/public/competition/popularity/vote`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'origin': 'https://yx.huiliyill.cn',
+        'user-agent': roamUa,
+        'x-forwarded-for': '219.144.88.218',
+        'cookie': `yeu_popularity_device=${otherDevCookie}`,
+        'sec-fetch-mode': 'cors',
+        'sec-fetch-dest': 'empty'
+      },
+      body: JSON.stringify({
+        singerId: singerA.id,
+        revision: 0,
+        pageTicket: otherTicket,
+        pow: solvePopularityVotePow(otherTicket, singerA.id),
+        captchaId: knownCap.captchaId,
+        captchaCode: 'K7M2P'
+      })
+    })
+    assert.equal(wrongScopeVote.status, 403, '不同设备 Cookie 盗用他人验证码必须被拒绝')
+
+    const capTicket = issuePopularityPageTicket(testSecret, event.id, capDevHash, 0, Date.now() - 2500)
+    const crossIpVote = await fetch(`${baseUrl}/api/public/competition/popularity/vote`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'origin': 'https://yx.huiliyill.cn',
+        'user-agent': roamUa,
+        'x-forwarded-for': '219.144.88.218',
+        'cookie': `yeu_popularity_device=${capCookie}`,
+        'sec-fetch-mode': 'cors',
+        'sec-fetch-dest': 'empty'
+      },
+      body: JSON.stringify({
+        singerId: singerA.id,
+        revision: 0,
+        pageTicket: capTicket,
+        pow: solvePopularityVotePow(capTicket, singerA.id),
+        captchaId: knownCap.captchaId,
+        captchaCode: 'K7M2P'
+      })
+    })
+    assert.equal(crossIpVote.status, 200, '同设备 Cookie 即使校园网 IP 从 .197 漂移到 .218 也应验码通过')
+
+    // 8) 对照验证：若缺少 clientFp（真实脚本不发 fp），同 envHash 聚集依然必须触发重罚与回溯抬分
+    const botEnv = hashOpaqueToken(testSecret, 'competition-popularity-env', 'bot-missing-fp')
+    const botIp = popularityIpHash(testSecret, '198.51.100.77')
+    for (let i = 0; i < 4; i += 1) {
+      recordPopularityBallot(client, event.id, `bot-nofp-${i}`, singers[1]!.id, 0, botIp, {
+        uaSummary: 'iOS/WeChat',
+        envHash: botEnv,
+        clientFp: null,
+        dwellMs: 4500,
+        cookiePresent: true,
+        noPageVisit: false,
+        now: now + 20_000 + i * 1000
+      })
+    }
+    const botBallot = client.sqlite.prepare(
+      "SELECT suspicion_score AS score, suspicion_reasons_json AS reasons FROM competition_popularity_ballots WHERE device_hash = 'bot-nofp-3'"
+    ).get() as { score: number, reasons: string }
+    assert.ok(botBallot.score >= 80, `缺少 clientFp 时同 env 切号仍应重罚，实际=${botBallot.score} (${botBallot.reasons})`)
+
+    // 9) 同校园网 IP 下 10 台互异指纹真手机 1 分钟内连投同一选手：聚集(40)+爆发(<=15) 最高 55，不踩 60 高危线
+    const natIp = popularityIpHash(testSecret, '219.144.88.222')
+    const burstOffsets = [0, 1200, 3800, 5100, 8900, 11_400, 15_200, 18_500, 24_100, 29_700]
+    for (let i = 0; i < 10; i += 1) {
+      recordPopularityBallot(client, event.id, `nat-burst-${i}`, singers[1]!.id, 0, natIp, {
+        uaSummary: 'Android/WeChat',
+        envHash: hashOpaqueToken(testSecret, 'competition-popularity-env', `nat-env-${i % 3}`),
+        clientFp: `fp-nat-burst-${i}`,
+        dwellMs: 4200 + (i % 4) * 900,
+        cookiePresent: true,
+        noPageVisit: false,
+        now: now + 60_000 + burstOffsets[i]!
+      })
+    }
+    const tenthBurst = client.sqlite.prepare(
+      "SELECT suspicion_score AS score, suspicion_reasons_json AS reasons, quarantined FROM competition_popularity_ballots WHERE device_hash = 'nat-burst-9'"
+    ).get() as { score: number, reasons: string, quarantined: number }
+    assert.ok(
+      tenthBurst.score < 60 && tenthBurst.score <= 55,
+      `纯聚集+同选手爆发应压在 55 分(<60)以下，实际=${tenthBurst.score} (${tenthBurst.reasons})`
+    )
+    assert.equal(tenthBurst.quarantined, 0)
+  } finally {
+    if (server) {
+      await new Promise<void>(resolve => server!.close(() => resolve()))
+    }
+    g.useRuntimeConfig = prevRuntimeConfig
+    g.getHeader = prevGetHeader
+    g.getMethod = prevGetMethod
+    g.getRequestURL = prevGetRequestURL
+    g.readRawBody = prevReadRawBody
+    g.setHeader = prevSetHeader
+    g.createError = prevCreateError
+    if (prevDbPath === undefined) delete process.env.NUXT_DATABASE_PATH
+    else process.env.NUXT_DATABASE_PATH = prevDbPath
+    if (prevSecret === undefined) delete process.env.NUXT_ADMIN_SESSION_SECRET
+    else process.env.NUXT_ADMIN_SESSION_SECRET = prevSecret
+    if (prevSiteUrl === undefined) delete process.env.NUXT_PUBLIC_SITE_URL
+    else process.env.NUXT_PUBLIC_SITE_URL = prevSiteUrl
+    if (prevTrustProxy === undefined) delete process.env.NUXT_TRUST_PROXY
+    else process.env.NUXT_TRUST_PROXY = prevTrustProxy
     cleanup(client, path)
   }
 })

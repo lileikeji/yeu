@@ -1343,6 +1343,98 @@ test('数据库：去极值可以按轮次单独开关，不受赛事级设置�
   closeDatabase(':memory:')
 })
 
+test('数据库：CSV 导出遵循轮次级去极值开关（含决赛与决赛第二轮），不误读赛事级配置', async () => {
+  const client = getDatabase(':memory:')
+  runMigrations(client)
+  try {
+    const musicId = randomUUID()
+    client.db.insert(contents).values({
+      id: musicId,
+      kind: 'club',
+      slug: 'music-association',
+      title: '音乐协会',
+      summary: 'test',
+      status: 'published'
+    }).run()
+
+    let event = ensureCompetitionEventPinned(client, musicId)
+    const singer = createSinger(client, event.id, { name: '甲一', song: '晴天' })
+    checkInEntries(client, musicId, 'prelim')
+
+    // 快速推进到决赛第一轮、决赛第二轮。
+    const prelim = getRoundByKey(client, event.id, 'prelim')
+    updateRound(client, prelim, { status: 'open', judgeCount: 1, advanceCount: 1 })
+    const [prelimJudge] = await createJudgeAccounts(client, prelim, 1)
+    submitJudgeScore(client, { ...prelimJudge!, eventId: event.id, roundId: prelim.id }, singer.id, { scores: scoresForAll(8) })
+    updateRound(client, getRoundByKey(client, event.id, 'prelim'), { status: 'closed', advanceCount: 1 })
+    confirmAdvanceRoster(client, getRoundByKey(client, event.id, 'prelim'))
+    checkInEntries(client, musicId, 'semi')
+
+    const semi = getRoundByKey(client, event.id, 'semi')
+    updateRound(client, semi, { status: 'open', judgeCount: 1, advanceCount: 1 })
+    const [semiJudge] = await createJudgeAccounts(client, semi, 1)
+    submitJudgeScore(client, { ...semiJudge!, eventId: event.id, roundId: semi.id }, singer.id, { scores: scoresForAll(8) })
+    updateRound(client, getRoundByKey(client, event.id, 'semi'), { status: 'closed', advanceCount: 1 })
+    confirmAdvanceRoster(client, getRoundByKey(client, event.id, 'semi'))
+    checkInEntries(client, musicId, 'final')
+
+    // 方向 A：赛事级关闭去极值，仅决赛第一轮单独开启去极值。
+    event = updateCompetitionEvent(client, event, {
+      title: event.title,
+      edition: event.edition,
+      registrationOpen: true,
+      dimensions: DEFAULT_COMPETITION_DIMENSIONS,
+      trimExtremes: false
+    })
+    const finalRound = getRoundByKey(client, event.id, 'final')
+    updateRound(client, finalRound, { status: 'open', judgeCount: 3, advanceCount: 1, trimExtremes: true })
+    const finalJudges = await createJudgeAccounts(client, finalRound, 3)
+    for (const [index, score] of [4, 6, 10].entries()) {
+      submitJudgeScore(client, { ...finalJudges[index]!, eventId: event.id, roundId: finalRound.id }, singer.id, { scores: scoresForAll(score) })
+    }
+    updateRound(client, getRoundByKey(client, event.id, 'final'), { status: 'closed', advanceCount: 1 })
+
+    const finalView = roundView(getAdminCompetitionPayload(client, musicId), 'final')
+    assert.equal(finalView.trimExtremes, true)
+    assert.equal(finalView.entries[0]!.average, 30)
+
+    const readAverageFromCsv = (csv: string) => {
+      const [header, ...lines] = csv.split('\r\n')
+      const cols = header!.split(',')
+      const avgIdx = cols.indexOf('平均分')
+      return lines[0]!.split(',')[avgIdx]
+    }
+    assert.equal(readAverageFromCsv(buildCompetitionExport(client, getRoundByKey(client, event.id, 'final'), 'summary').csv), '30.00')
+    assert.equal(readAverageFromCsv(buildCompetitionExport(client, getRoundByKey(client, event.id, 'final'), 'advancing').csv), '30.00')
+
+    // 推进到决赛第二轮，测试方向 B：赛事级开启去极值，仅决赛第二轮单独关闭去极值。
+    confirmAdvanceRoster(client, getRoundByKey(client, event.id, 'final'))
+    const final2Round = getRoundByKey(client, event.id, 'final2')
+    for (const entry of roundView(getAdminCompetitionPayload(client, musicId), 'final2').entries) {
+      setEntryCheckIn(client, final2Round, entry.id, true)
+    }
+    event = updateCompetitionEvent(client, event, {
+      title: event.title,
+      edition: event.edition,
+      registrationOpen: true,
+      dimensions: DEFAULT_COMPETITION_DIMENSIONS,
+      trimExtremes: true
+    })
+    updateRound(client, getRoundByKey(client, event.id, 'final2'), { status: 'open', judgeCount: 3, trimExtremes: false })
+    const final2Judges = await createJudgeAccounts(client, getRoundByKey(client, event.id, 'final2'), 3)
+    for (const [index, score] of [4, 6, 10].entries()) {
+      submitJudgeScore(client, { ...final2Judges[index]!, eventId: event.id, roundId: final2Round.id }, singer.id, { scores: scoresForAll(score) })
+    }
+
+    const final2View = roundView(getAdminCompetitionPayload(client, musicId), 'final2')
+    assert.equal(final2View.trimExtremes, false)
+    assert.equal(final2View.entries[0]!.average, 33.33)
+    assert.equal(readAverageFromCsv(buildCompetitionExport(client, getRoundByKey(client, event.id, 'final2'), 'summary').csv), '33.33')
+  } finally {
+    closeDatabase(':memory:')
+  }
+})
+
 test('数据库：维度满分要么全填要么都不填，全填后本轮满分按各维相加', async () => {
   const client = getDatabase(':memory:')
   runMigrations(client)

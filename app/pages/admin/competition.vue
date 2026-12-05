@@ -118,7 +118,7 @@ function syncDimensionDraft(): void {
   trimExtremesDraft.value = round?.trimExtremes === true
 }
 
-watch([dimensionRoundKey, () => payload.value?.event.updatedAt], syncDimensionDraft, { immediate: true })
+watch([dimensionRoundKey, () => payload.value?.event.updatedAt, () => dimensionRound.value?.updatedAt], syncDimensionDraft, { immediate: true })
 
 function addRoundDimension(): void {
   dimensionRoundDraft.value.push({ key: `dimension-${Date.now()}`, label: '', weight: 20 })
@@ -157,6 +157,7 @@ async function saveRoundTrimExtremes(): Promise<void> {
     payload.value = data
     toast.add({ title: `${round.title}${trimExtremesDraft.value ? '已开启' : '已关闭'}去极值`, color: 'success' })
   } catch (error) {
+    syncDimensionDraft()
     toast.add({ title: '保存失败', description: apiErrorMessage(error, '请重试。'), color: 'warning' })
   } finally {
     savingTrimExtremes.value = false
