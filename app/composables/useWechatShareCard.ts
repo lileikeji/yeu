@@ -62,6 +62,33 @@ const timelinePermitted = ref<WechatSharePermissionState>('unknown')
 const reportedDiagnostics = new Set<string>()
 
 const SDK_READY_TIMEOUT_MS = 8_000
+const SIGNATURE_CACHE_TTL_MS = 10 * 60_000
+const cachedSignatures = new Map<string, { value: WechatShareSignature, expiresAt: number }>()
+const inflightSignatureRequests = new Map<string, Promise<WechatShareSignature>>()
+
+function fetchWechatShareSignature(signedUrl: string): Promise<WechatShareSignature> {
+  const cached = cachedSignatures.get(signedUrl)
+  if (cached && Date.now() < cached.expiresAt) return Promise.resolve(cached.value)
+  const inflight = inflightSignatureRequests.get(signedUrl)
+  if (inflight) return inflight
+
+  const request = plainFetch<WechatShareSignature>('/api/public/wechat-share', {
+    query: { url: signedUrl }
+  }).then((signature) => {
+    cachedSignatures.set(signedUrl, {
+      value: signature,
+      expiresAt: Date.now() + SIGNATURE_CACHE_TTL_MS
+    })
+    return signature
+  }).finally(() => {
+    if (inflightSignatureRequests.get(signedUrl) === request) {
+      inflightSignatureRequests.delete(signedUrl)
+    }
+  })
+
+  inflightSignatureRequests.set(signedUrl, request)
+  return request
+}
 
 function describeWechatSdkError(error: unknown): Error {
   if (error instanceof Error) return error
@@ -91,6 +118,8 @@ function reportWechatShareDiagnostic(
   status: 'success' | 'error',
   error?: unknown
 ): void {
+  // 正常成功事件不再回源打点，避免开票高并发时产生数千次无意义诊断 POST。
+  if (status === 'success') return
   const message = error ? safeDiagnosticMessage(error) : ''
   const key = `${stage}:${status}:${message}`
   if (reportedDiagnostics.has(key)) return
@@ -282,6 +311,7 @@ function dispatchWechatShareHook(
 export function useWechatShareCard() {
   async function configureWechatShare(input: WechatShareCardInput): Promise<boolean> {
     if (!import.meta.client || !isWechatUserAgent(navigator.userAgent)) return false
+    if (appMessagePermitted.value === 'denied' && timelinePermitted.value === 'denied') return false
 
     const shareVersion = ++latestShareDataVersion
     const signedUrl = signingPageUrl(navigator.userAgent)
@@ -289,9 +319,7 @@ export function useWechatShareCard() {
     const imageUrl = normalizeShareIconUrl(input.imageUrl, window.location.origin)
 
     try {
-      const signaturePromise = plainFetch<WechatShareSignature>('/api/public/wechat-share', {
-        query: { url: signedUrl }
-      }).catch((error) => {
+      const signaturePromise = fetchWechatShareSignature(signedUrl).catch((error) => {
         reportWechatShareDiagnostic('signature', 'error', error)
         throw error
       })

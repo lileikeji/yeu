@@ -755,7 +755,14 @@
                         "idx":  107,
                         "version":  "6",
                         "when":  1798500000000,
-                        "tag":  "0107_competition_revival_pick",
+                        "tag":  "0107_popularity_scale_indexes",
+                        "breakpoints":  true
+                    },
+                    {
+                        "idx":  108,
+                        "version":  "6",
+                        "when":  1798600000000,
+                        "tag":  "0108_competition_revival_pick",
                         "breakpoints":  true
                     }
                 ]

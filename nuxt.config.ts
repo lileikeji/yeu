@@ -247,8 +247,6 @@ export default defineNuxtConfig({
     },
     '/singer/popularity': {
       headers: {
-        'Cache-Control': 'private, no-store',
-        'CDN-Cache-Control': 'no-store',
         'X-Robots-Tag': 'noindex, nofollow'
       }
     },
