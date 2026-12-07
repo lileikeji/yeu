@@ -68,16 +68,45 @@ test('WebGPU 引擎保留为可选实现，Shell 仍只走 CSS/flat 兜底', () 
   assert.match(shell, /level\.value = 'flat'/)
 })
 
-test('CSS 兜底实现同一接口：backdrop-filter + 强玻璃参数常量', () => {
+test('CSS 兜底实现同一接口：backdrop-filter + -webkit-backdrop-filter + 强玻璃参数常量', async () => {
   assert.match(cssImpl, /export class CssGlassSurface implements GlassSurface/)
   assert.match(cssImpl, /const dark = this\.params\.fillTop <= 50/)
   assert.match(cssImpl, /const saturation = dark \? 150 : 180/)
   assert.match(cssImpl, /const brightness = dark \? 0\.92 : 1\.06/)
-  assert.match(cssImpl, /backdropFilter = `blur\(\$\{this\.params\.blur\}px\) saturate\(\$\{saturation\}%\) brightness\(\$\{brightness\}\)`/)
+  assert.match(cssImpl, /const filter = `blur\(\$\{this\.params\.blur\}px\) saturate\(\$\{saturation\}%\) brightness\(\$\{brightness\}\)`/)
+  assert.match(cssImpl, /this\.host\.style\.backdropFilter = filter/)
+  assert.match(cssImpl, /this\.host\.style\.setProperty\('-webkit-backdrop-filter', filter\)/)
+  assert.match(cssImpl, /this\.host\.style\.removeProperty\('-webkit-backdrop-filter'\)/)
   assert.match(cssImpl, /fillTop: 74/)
   assert.match(cssImpl, /fillBottom: 54/)
   assert.doesNotMatch(cssImpl, /GLASS_DOCK_PARAMS_DARK/)
   assert.match(cssImpl, /setFrozen\(_paused: boolean\): void/)
+
+  // 运行期回归：mount / setParams 必须同步写入标准与 WebKit 前缀，destroy 时一并清理。
+  const { CssGlassSurface } = await import('../app/gpu/glass/css')
+  const props = new Map<string, string>()
+  const hostStyle = {
+    backdropFilter: '',
+    setProperty(name: string, value: string) {
+      props.set(name, value)
+    },
+    removeProperty(name: string) {
+      props.delete(name)
+      if (name === 'backdrop-filter') this.backdropFilter = ''
+      return ''
+    }
+  }
+  const fakeCanvas = { parentElement: { style: hostStyle } } as unknown as HTMLCanvasElement
+  const surfaceImpl = new CssGlassSurface()
+  surfaceImpl.mount(fakeCanvas)
+  assert.equal(hostStyle.backdropFilter, 'blur(18px) saturate(180%) brightness(1.06)')
+  assert.equal(props.get('-webkit-backdrop-filter'), 'blur(18px) saturate(180%) brightness(1.06)')
+  surfaceImpl.setParams({ fillTop: 38, blur: 22 })
+  assert.equal(hostStyle.backdropFilter, 'blur(22px) saturate(150%) brightness(0.92)')
+  assert.equal(props.get('-webkit-backdrop-filter'), 'blur(22px) saturate(150%) brightness(0.92)')
+  surfaceImpl.destroy()
+  assert.equal(hostStyle.backdropFilter, '')
+  assert.equal(props.has('-webkit-backdrop-filter'), false)
 })
 
 test('device 只有一块共享实例，lost 后重置缓存', () => {
@@ -101,6 +130,7 @@ test('ShellDock 悬浮态才挂玻璃；sheet 两态与 detached 保持原不透
   assert.match(detached, /background: var\(--surface\);/)
   assert.doesNotMatch(detached, /background: transparent/)
   assert.match(dock, /\.dock-glass \{\s*background: transparent;/)
+  assert.match(dock, /\.shell-dock-root\.dock-glass \{[\s\S]{0,120}?contain: none;/, '非地图悬浮玻璃态必须解除 contain: layout 的 Backdrop Root 阻断')
 })
 
 test('GlassShell 实例材质落在 glass.md §1.1 区间：填充 74→54 / 34→22、rim、边框、兜底模糊', () => {

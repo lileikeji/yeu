@@ -96,9 +96,9 @@ test('地图页玻璃段只认 dev 的显式 ?glass，缺省自动择优', () =>
   // 目标参数按液态玻璃均衡通透口径注册，含双浮钮与底栏互斥 target。
   assert.match(page, /push\('dock', glassChipsElement\.value, 0\.5, 2, 0\.25\)/)
   assert.match(page, /push\('sheet', mobileSheetElement\.value, 0\.008, 3, 0\.72, 0\.55, 'top', 26, 24, 0\.85, getSheetGlassRect\)/)
-  assert.match(page, /push\('float-left', floatLeftElement\.value, 0\.5, 2\.2, 0\.28, 0\.72, 'all', 22, 0, 0\.9\)/)
-  assert.match(page, /push\('float-right', floatRightElement\.value, 0\.5, 2\.2, 0\.28, 0\.72, 'all', 22, 0, 0\.9\)/)
-  assert.match(page, /push\('map-dock', panelElement\('map-dock'\), 0\.24, 2\.2, 0\.65, 0\.55, 'all', 24, 0, 0\.8\)/)
+  assert.match(page, /push\('float-left', floatLeftElement\.value, 0\.5, 2\.2, 0\.62, 0\.72, 'all', 22, 0, 0\.88\)/)
+  assert.match(page, /push\('float-right', floatRightElement\.value, 0\.5, 2\.2, 0\.62, 0\.72, 'all', 22, 0, 0\.88\)/)
+  assert.match(page, /push\('map-dock', panelElement\('map-dock'\), 0\.24, 2\.2, 0\.74, 0\.55, 'all', 24, 0, 0\.8\)/)
   assert.match(page, /push\('pin', pinPopoverElement\.value\?\.rootElement \?\? null, 0\.055, 2\.2, 0\.16, 1, 'all', 14\)/)
   assert.match(page, /push\('display-settings', panelElement\('display-settings'\), 0\.1, 1\.4, 0\.72, 0\.55, 'top', 8, 24, 0\.85\)/)
   assert.match(read('app/components/map/DisplaySettingsPanel.vue'), /data-glass-target="display-settings"/)
@@ -603,6 +603,9 @@ test('双 GPU 引擎对齐 13-tap 采样核、1/6 midSoft、135° 菲涅耳、�
     assert.match(src, /-0\.65,\s*0\.76/, `${label} 缺少 135° 虚拟光源方向`)
     assert.match(src, /dirSpecular/, `${label} 缺少方向性切光计算`)
     assert.match(src, /adaptiveBoost/, `${label} 缺少非对称背景对比度自适应保护`)
+    assert.match(src, /clamp\(\(bgLuma - 0\.30\) \/ 0\.55, 0\.0, 1\.0\) \* 0\.20/, `${label} 缺少升级后的暗色护航参数（0.30 阈值 / 0.20 增益）`)
+    assert.match(src, /clamp\(balancedBase \+ adaptiveBoost, 0\.0, 0\.92\)/, `${label} 缺少 0.92 暗色护航封顶`)
+    assert.match(src, /rimAlpha/, `${label} 缺少高雾化 refractRim 透明防漏算式`)
     assert.match(src, /MutationObserver/, `${label} 缺少根节点色板变更监听`)
     assert.match(src, /attributeFilter:\s*\['class',\s*'data-palette'\]/, `${label} 缺少 class 与 data-palette 监听`)
   }

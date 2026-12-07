@@ -54,7 +54,7 @@ const displayToggleItems: Array<{ key: DisplayToggleKey, label: string, icon: st
     aria-label="地图显示设置"
   >
     <div class="flex items-center justify-between gap-3">
-      <h2 class="text-sm font-bold text-zinc-950 dark:text-zinc-100">
+      <h2 class="text-sm font-bold text-[var(--ink)]">
         地图显示设置
       </h2>
       <UButton
@@ -76,7 +76,7 @@ const displayToggleItems: Array<{ key: DisplayToggleKey, label: string, icon: st
         :key="style.value"
         type="button"
         class="flex min-h-11 items-center justify-center gap-2 px-2 text-xs font-medium"
-        :class="props.baseStyle === style.value ? 'bg-green-600 text-white' : 'map-display-option text-zinc-800 dark:text-zinc-100'"
+        :class="props.baseStyle === style.value ? 'bg-[var(--ink)] text-[var(--surface)]' : 'map-display-option text-[var(--ink)]'"
         :aria-pressed="props.baseStyle === style.value"
         @click="emit('setBaseStyle', style.value)"
       >
@@ -97,7 +97,7 @@ const displayToggleItems: Array<{ key: DisplayToggleKey, label: string, icon: st
         :key="item.key"
         type="button"
         class="flex min-h-16 flex-col items-center justify-center gap-1 rounded-md border px-2 text-xs font-medium transition"
-        :class="props.displayOptions[item.key] ? 'map-display-option--active border-green-200 dark:border-green-900 text-green-800 dark:text-green-200' : 'map-display-option border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-200'"
+        :class="props.displayOptions[item.key] ? 'map-display-option--active border-[color-mix(in_srgb,var(--ink)_38%,transparent)] text-[var(--ink)] font-semibold' : 'map-display-option border-[var(--line)] text-[var(--glass-muted-ink,var(--muted-ink))]'"
         :aria-pressed="props.displayOptions[item.key]"
         @click="emit('toggleOption', item.key)"
       >
@@ -109,7 +109,7 @@ const displayToggleItems: Array<{ key: DisplayToggleKey, label: string, icon: st
       </button>
       <button
         type="button"
-        class="map-display-option--disabled flex min-h-16 cursor-not-allowed flex-col items-center justify-center gap-1 rounded-md border border-zinc-200 dark:border-zinc-800 px-2 text-xs font-medium text-zinc-500 dark:text-zinc-400"
+        class="map-display-option--disabled flex min-h-16 cursor-not-allowed flex-col items-center justify-center gap-1 rounded-md border border-dashed border-[var(--line)] px-2 text-xs font-medium text-[var(--glass-muted-ink,var(--muted-ink))]"
         disabled
         title="校园分区暂时没有可确认的范围"
       >
@@ -131,7 +131,7 @@ const displayToggleItems: Array<{ key: DisplayToggleKey, label: string, icon: st
           :key="size.value"
           type="button"
           class="min-h-10 px-2 text-xs font-medium"
-          :class="props.displayOptions.labelSize === size.value ? 'bg-green-600 text-white' : 'map-display-option text-zinc-800 dark:text-zinc-100'"
+          :class="props.displayOptions.labelSize === size.value ? 'bg-[var(--ink)] text-[var(--surface)]' : 'map-display-option text-[var(--ink)]'"
           :aria-pressed="props.displayOptions.labelSize === size.value"
           @click="emit('setLabelSize', size.value)"
         >
@@ -174,18 +174,18 @@ const displayToggleItems: Array<{ key: DisplayToggleKey, label: string, icon: st
 }
 
 .map-display-option {
-  background: color-mix(in srgb, var(--surface) 58%, transparent);
+  background: color-mix(in srgb, var(--surface) 68%, transparent);
 }
 
 .map-display-option:hover {
-  background: color-mix(in srgb, var(--surface) 74%, transparent);
+  background: color-mix(in srgb, var(--surface) 82%, transparent);
 }
 
 .map-display-option--active {
-  background: color-mix(in srgb, var(--color-green-600) 14%, color-mix(in srgb, var(--surface) 58%, transparent));
+  background: color-mix(in srgb, var(--ink) 10%, color-mix(in srgb, var(--surface) 72%, transparent));
 }
 
 .map-display-option--disabled {
-  background: color-mix(in srgb, var(--surface) 42%, transparent);
+  background: color-mix(in srgb, var(--surface) 58%, transparent);
 }
 </style>

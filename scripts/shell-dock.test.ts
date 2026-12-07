@@ -125,7 +125,7 @@ test('R2 收窄与不透明底色：块左右各 10px 内衬、dock 底色不透
   // 地图页折叠态与浮卡态底栏接入主画布液态玻璃，且与 sheet 严格互斥。
   assert.match(dock, /:data-glass-target="mapDockGlassEligible \? 'map-dock' : undefined"/)
   assert.match(dock, /\.shell-dock-root\.shell-dock--map-glass[\s\S]{0,140}?backdrop-filter: none;/)
-  assert.match(mapPage, /push\('map-dock', panelElement\('map-dock'\), 0\.24, 2\.2, 0\.65, 0\.55, 'all', 24, 0, 0\.8\)/)
+  assert.match(mapPage, /push\('map-dock', panelElement\('map-dock'\), 0\.24, 2\.2, 0\.74, 0\.55, 'all', 24, 0, 0\.8\)/)
 })
 
 test('搜索行定位钮：只渲染不持逻辑，aria-pressed 跟共享态、点击发 locate 命令', () => {
@@ -219,6 +219,7 @@ test('液态玻璃：dock 悬浮态挂 GlassShell，填充取 --glass-fill-top�
   assert.match(dock, /const dockGlassOn = computed\(\(\) => !isMapDock\.value\)/)
   assert.match(dock, /<GlassShell\s+v-if="dockGlassOn"\s+class="dock-glass-layer"\s*\/>/)
   assert.match(dock, /\.shell-dock-root > \.dock-glass-layer\.glass-shell \{[^}]*height: 100%;/)
+  assert.match(dock, /\.shell-dock-root\.dock-glass \{[\s\S]{0,120}?contain: none;/)
   const top = Number.parseFloat(css.match(/--glass-fill-top:\s*([\d.]+)%/)?.[1] ?? '')
   const bottom = Number.parseFloat(css.match(/--glass-fill-bottom:\s*([\d.]+)%/)?.[1] ?? '')
   assert.equal(top, 74)

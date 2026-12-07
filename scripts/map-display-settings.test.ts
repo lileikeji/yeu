@@ -43,3 +43,10 @@ test('map display settings syncs shared open state between header trigger and ma
   assert.match(pageSource, /watch\(displaySettingsOpen,/)
   assert.match(pageSource, /onBeforeRouteLeave\(\(\) => \{\r?\n\s+displaySettingsOpen\.value = false\r?\n\s+sharedDisplaySettingsOpen\.value = false/)
 })
+
+test('map display settings keeps high-contrast tokens across light and dark palettes', () => {
+  assert.doesNotMatch(panelSource, /dark:text-green-200/, 'paper 暗色下 green-200 映射到深灰导致文字隐身')
+  assert.doesNotMatch(panelSource, /bg-green-600 text-white/, '浅色下 bg-green-600 + text-white 对比度不足 4.5:1')
+  assert.match(panelSource, /bg-\[var\(--ink\)\] text-\[var\(--surface\)\]/)
+  assert.match(panelSource, /map-display-option--active border-\[color-mix\(in_srgb,var\(--ink\)_38%,transparent\)\] text-\[var\(--ink\)\]/)
+})

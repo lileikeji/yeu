@@ -204,13 +204,13 @@ onMounted(() => {
         >
           <UIcon
             name="i-lucide-search"
-            class="size-[18px] shrink-0 text-zinc-500 dark:text-zinc-400"
+            class="size-[18px] shrink-0 text-[var(--glass-muted-ink,var(--muted-ink))]"
           />
           <input
             :value="searchQuery"
             type="search"
             enterkeyhint="search"
-            class="min-w-0 flex-1 appearance-none bg-transparent text-[15px] text-zinc-900 outline-none placeholder:text-zinc-500 dark:text-zinc-100 dark:placeholder:text-zinc-400"
+            class="min-w-0 flex-1 appearance-none bg-transparent text-[15px] text-[var(--ink)] outline-none placeholder:text-[var(--glass-muted-ink,var(--muted-ink))]"
             placeholder="搜索地点或附近商家"
             aria-label="搜索地点"
             @input="onSearchInput"
@@ -515,7 +515,7 @@ html.dark .shell-dock-root.shell-dock--map-glass {
   width: 1.375rem;
   height: 1.375rem;
   border-radius: 999px;
-  color: var(--muted-ink, #6f6f6f);
+  color: var(--glass-muted-ink, var(--muted-ink, #6f6f6f));
 }
 
 .shell-search-arrow {
@@ -531,7 +531,7 @@ html.dark .shell-dock-root.shell-dock--map-glass {
   width: 2rem;
   height: 2rem;
   border-radius: 999px;
-  color: var(--muted-ink, #6f6f6f);
+  color: var(--glass-muted-ink, var(--muted-ink, #6f6f6f));
   transition:
     background-color 160ms linear,
     color 160ms linear;
@@ -593,8 +593,15 @@ html.dark .shell-dock-root.shell-dock--map-glass {
   align-items: center;
   justify-content: center;
   gap: 0.125rem;
-  color: var(--muted-ink, #6f6f6f);
+  color: var(--glass-muted-ink, var(--muted-ink, #6f6f6f));
   transition: transform 140ms ease-out;
+}
+
+.shell-dock-root.dock-glass .shell-dock-slot,
+.shell-dock-root.shell-dock--map-glass .shell-dock-slot,
+.shell-dock-root.shell-dock--sheet-half .shell-dock-slot,
+.shell-dock-root.shell-dock--sheet-expanded .shell-dock-slot {
+  color: color-mix(in srgb, var(--ink) 78%, var(--surface));
 }
 
 .shell-dock-slot:active {
@@ -657,6 +664,32 @@ html.dark .shell-dock-root.shell-dock--map-glass {
 
 html.dark .dock-glass {
   background: transparent;
+}
+
+/* 解除祖先 contain: layout 产生的 W3C Backdrop Root，让 GlassShell 真实采样并折射下方滚动页面内容。 */
+.shell-dock-root.dock-glass {
+  contain: none;
+  --glass-fill-top: 56%;
+  --glass-fill-bottom: 38%;
+  --glass-rim: 86%;
+  --glass-border: color-mix(in oklab, var(--ink) 14%, transparent);
+  box-shadow:
+    0 10px 28px rgb(0 0 0 / 13%),
+    0 2px 8px rgb(0 0 0 / 7%),
+    inset 0 1px 0 color-mix(in srgb, white 88%, transparent),
+    inset 0 -1px 0 color-mix(in srgb, var(--ink) 6%, transparent);
+}
+
+html.dark .shell-dock-root.dock-glass {
+  --glass-fill-top: 38%;
+  --glass-fill-bottom: 24%;
+  --glass-rim: 36%;
+  --glass-border: color-mix(in oklab, var(--ink) 24%, transparent);
+  box-shadow:
+    0 12px 30px rgb(0 0 0 / 42%),
+    0 2px 8px rgb(0 0 0 / 26%),
+    inset 0 1px 0 color-mix(in srgb, white 26%, transparent),
+    inset 0 -1px 0 color-mix(in srgb, black 35%, transparent);
 }
 
 .shell-dock-body {

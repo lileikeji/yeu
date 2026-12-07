@@ -654,7 +654,7 @@ function resolveGlassTargets(): GlassTarget[] {
   }
   push('dock', glassChipsElement.value, 0.5, 2, 0.25)
   if (!displaySettingsOpen.value && mobileSheetState.value === 'collapsed') {
-    push('source', glassSourceElement.value, 0.5, 1.8, 0.28, 0.85, 'all', undefined, 0, 0.75)
+    push('source', glassSourceElement.value, 0.5, 1.8, 0.62, 0.85, 'all', undefined, 0, 0.75)
   }
   const panelElement = (id: string): HTMLElement | null =>
     typeof document === 'undefined'
@@ -673,12 +673,12 @@ function resolveGlassTargets(): GlassTarget[] {
   else push('sheet', mobileSheetElement.value, 0.008, 3, 0.72, 0.55, 'top', 26, 24, 0.85, getSheetGlassRect)
   // 折叠态双浮钮接入液态透镜（与抽屉互斥）。
   if (floatBandVisible.value) {
-    push('float-left', floatLeftElement.value, 0.5, 2.2, 0.28, 0.72, 'all', 22, 0, 0.9)
-    push('float-right', floatRightElement.value, 0.5, 2.2, 0.28, 0.72, 'all', 22, 0, 0.9)
+    push('float-left', floatLeftElement.value, 0.5, 2.2, 0.62, 0.72, 'all', 22, 0, 0.88)
+    push('float-right', floatRightElement.value, 0.5, 2.2, 0.62, 0.72, 'all', 22, 0, 0.88)
   }
   // 地图底栏仅在折叠态与独立浮卡态接入液态玻璃，进入 bloom/half/expanded（非浮卡）立即退出，严防双重折射台阶。
   if (mapDockGlassEligible.value) {
-    push('map-dock', panelElement('map-dock'), 0.24, 2.2, 0.65, 0.55, 'all', 24, 0, 0.8)
+    push('map-dock', panelElement('map-dock'), 0.24, 2.2, 0.74, 0.55, 'all', 24, 0, 0.8)
   }
   // 点位浮窗：14px 实传圆角，四边水切面。
   push('pin', pinPopoverElement.value?.rootElement ?? null, 0.055, 2.2, 0.16, 1, 'all', 14)
@@ -4033,15 +4033,15 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
               <div class="flex items-center justify-between">
                 <h2
                   id="map-sheet-favorites-title"
-                  class="text-[13px] font-medium text-zinc-500 dark:text-zinc-400"
+                  class="text-[13px] font-medium text-[var(--glass-muted-ink,var(--muted-ink))]"
                 >
                   收藏
                 </h2>
-                <span class="text-[11px] text-zinc-400 dark:text-zinc-500">{{ favorites.length }} 个</span>
+                <span class="text-[11px] text-[var(--glass-muted-ink,var(--muted-ink))]">{{ favorites.length }} 个</span>
               </div>
               <p
                 v-if="favoritePois.length === 0"
-                class="mt-2 text-xs leading-5 text-zinc-500 dark:text-zinc-400"
+                class="mt-2 text-xs leading-5 text-[var(--glass-muted-ink,var(--muted-ink))]"
               >
                 还没有收藏 · 在地点详情点 ★ 收藏
               </p>
@@ -4061,9 +4061,9 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
                   >
                     <UIcon
                       :name="categoryIcon(poi.category)"
-                      class="size-4 shrink-0 text-zinc-500 dark:text-zinc-400"
+                      class="size-4 shrink-0 text-[var(--glass-muted-ink,var(--muted-ink))]"
                     />
-                    <span class="min-w-0 truncate text-[13px] font-medium text-zinc-900 dark:text-zinc-100">{{ poi.name }}</span>
+                    <span class="min-w-0 truncate text-[13px] font-medium text-[var(--ink)]">{{ poi.name }}</span>
                   </button>
                 </li>
               </ul>
@@ -4077,14 +4077,14 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
               <div class="flex items-center justify-between">
                 <h2
                   id="map-sheet-recent-title"
-                  class="text-[13px] font-medium text-zinc-500 dark:text-zinc-400"
+                  class="text-[13px] font-medium text-[var(--glass-muted-ink,var(--muted-ink))]"
                 >
                   最近去过
                 </h2>
                 <button
                   v-if="recentPois.length > 0"
                   type="button"
-                  class="rounded-md px-1.5 py-1 text-[11px] text-zinc-400 active:bg-zinc-100 dark:text-zinc-500 dark:active:bg-zinc-800"
+                  class="rounded-md px-1.5 py-1 text-[11px] text-[var(--glass-muted-ink,var(--muted-ink))] active:bg-zinc-100 dark:active:bg-zinc-800"
                   aria-label="清空最近去过"
                   @click="clearRecent"
                 >
@@ -4093,7 +4093,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
               </div>
               <p
                 v-if="recentPois.length === 0"
-                class="mt-2 text-xs leading-5 text-zinc-500 dark:text-zinc-400"
+                class="mt-2 text-xs leading-5 text-[var(--glass-muted-ink,var(--muted-ink))]"
               >
                 还没有记录 · 打开任意地点就会出现在这里
               </p>
@@ -4113,11 +4113,11 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
                   >
                     <UIcon
                       :name="categoryIcon(poi.category)"
-                      class="size-4 shrink-0 text-zinc-500 dark:text-zinc-400"
+                      class="size-4 shrink-0 text-[var(--glass-muted-ink,var(--muted-ink))]"
                     />
                     <span class="min-w-0 flex-1">
-                      <span class="block truncate text-[13px] font-medium text-zinc-900 dark:text-zinc-100">{{ poi.name }}</span>
-                      <span class="block truncate text-[11px] text-zinc-500 dark:text-zinc-400">{{ categoryLabel(poi.category) }}</span>
+                      <span class="block truncate text-[13px] font-medium text-[var(--ink)]">{{ poi.name }}</span>
+                      <span class="block truncate text-[11px] text-[var(--glass-muted-ink,var(--muted-ink))]">{{ categoryLabel(poi.category) }}</span>
                     </span>
                   </button>
                 </li>
@@ -4154,7 +4154,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
               />
               返回
             </button>
-            <span class="text-[13px] text-zinc-500 dark:text-zinc-400">{{ filteredPois.length }} 个地点</span>
+            <span class="text-[13px] text-[var(--glass-muted-ink,var(--muted-ink))]">{{ filteredPois.length }} 个地点</span>
           </div>
 
           <div
@@ -4185,7 +4185,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
               </span>
               <span class="min-w-0 flex-1">
                 <span class="block truncate text-sm font-semibold text-zinc-900 dark:text-zinc-100">{{ poi.name }}</span>
-                <span class="mt-0.5 block text-xs text-zinc-500 dark:text-zinc-400">{{ categoryLabel(poi.category) }} · {{ poiStatusText(poi) }}</span>
+                <span class="mt-0.5 block text-xs text-[var(--glass-muted-ink,var(--muted-ink))]">{{ categoryLabel(poi.category) }} · {{ poiStatusText(poi) }}</span>
               </span>
               <UIcon
                 name="i-lucide-chevron-right"
@@ -4267,7 +4267,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
           >
             <div
               v-if="!filteredActivityHotspots.length"
-              class="grid min-h-24 place-items-center text-[12px] text-zinc-400 dark:text-zinc-500"
+              class="grid min-h-24 place-items-center text-[12px] text-[var(--glass-muted-ink,var(--muted-ink))]"
             >
               这个时间段没有活动
             </div>
@@ -4275,7 +4275,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
               v-for="group in activityGroups"
               :key="group.label"
             >
-              <h3 class="flex items-baseline justify-between px-1 pb-0.5 pt-1.5 text-[12px] font-medium text-zinc-500 dark:text-zinc-400">
+              <h3 class="flex items-baseline justify-between px-1 pb-0.5 pt-1.5 text-[12px] font-medium text-[var(--glass-muted-ink,var(--muted-ink))]">
                 <span>{{ group.label }}</span>
                 <span class="tabular-nums">{{ group.items.length }} 场</span>
               </h3>
@@ -4289,13 +4289,13 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
                 <span class="flex w-11 shrink-0 flex-col items-start">
                   <span
                     class="text-[13px] font-semibold tabular-nums"
-                    :class="hotspotDayDiff(hotspot.startsAt) <= 0 ? 'text-[var(--rose-600,#e11d48)]' : 'text-zinc-700 dark:text-zinc-200'"
+                    :class="hotspotDayDiff(hotspot.startsAt) <= 0 ? 'text-[var(--rose-600,#be123c)] dark:text-rose-300' : 'text-[var(--ink)]'"
                   >{{ hotspotTimeLabel(hotspot.startsAt) }}</span>
-                  <span class="text-[11px] text-zinc-500 dark:text-zinc-400">{{ hotspotDayLabel(hotspot.startsAt) }}</span>
+                  <span class="text-[11px] text-[var(--glass-muted-ink,var(--muted-ink))]">{{ hotspotDayLabel(hotspot.startsAt) }}</span>
                 </span>
                 <span class="min-w-0 flex-1">
-                  <span class="block truncate text-[13px] font-medium text-zinc-900 dark:text-zinc-100">{{ hotspot.title }}</span>
-                  <span class="mt-0.5 flex items-center gap-1 text-[11px] text-zinc-500 dark:text-zinc-400">
+                  <span class="block truncate text-[13px] font-medium text-[var(--ink)]">{{ hotspot.title }}</span>
+                  <span class="mt-0.5 flex items-center gap-1 text-[11px] text-[var(--glass-muted-ink,var(--muted-ink))]">
                     <span
                       class="h-[4.5px] w-[4.5px] shrink-0 rounded-full bg-rose-500"
                       aria-hidden="true"
@@ -4315,14 +4315,14 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
             </template>
             <p
               v-if="activityListTruncated"
-              class="px-1 py-2 text-center text-[11px] text-zinc-400 dark:text-zinc-500"
+              class="px-1 py-2 text-center text-[11px] text-[var(--glass-muted-ink,var(--muted-ink))]"
             >
               每个地点最多列出 6 场，共 {{ activityTotalCount }} 场在期活动
             </p>
           </div>
           <p
             v-if="mobileSheetState === 'expanded'"
-            class="shrink-0 border-t border-[var(--sheet-hairline)] px-3 py-2 text-center text-[11px] text-zinc-500 dark:text-zinc-400"
+            class="shrink-0 border-t border-[var(--sheet-hairline)] px-3 py-2 text-center text-[11px] text-[var(--glass-muted-ink,var(--muted-ink))]"
           >
             共 {{ activityTotalCount }} 个活动 · 点任意一条在地图上定位
           </p>
@@ -4500,7 +4500,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
           ref="floatLeftElement"
           data-glass-target="float-left"
           type="button"
-          class="map-float-pill map-float-pill--left pointer-events-auto inline-flex h-11 items-center gap-1.5 rounded-full border border-white/70 px-3.5 text-[13px] font-medium text-zinc-800 shadow-lg dark:border-white/10 dark:text-zinc-100"
+          class="map-float-pill map-float-pill--left pointer-events-auto inline-flex h-11 items-center gap-1.5 rounded-full border border-white/70 px-3.5 text-[13px] font-medium text-[var(--ink)] shadow-lg dark:border-white/15"
           :class="mapGlassActive ? 'map-float-pill--refracting' : 'map-float-pill--fallback'"
           aria-label="查看附近活动"
           @click="openActivitySheet"
@@ -4515,7 +4515,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
           ref="floatRightElement"
           data-glass-target="float-right"
           type="button"
-          class="map-float-pill map-float-pill--right pointer-events-auto ml-auto inline-flex h-11 items-center gap-1.5 rounded-full border border-[var(--bus-accent-line)] px-3.5 text-[13px] font-medium text-[color-mix(in_srgb,var(--bus-accent)_88%,black)] shadow-lg dark:text-[var(--bus-accent)]"
+          class="map-float-pill map-float-pill--right pointer-events-auto ml-auto inline-flex h-11 items-center gap-1.5 rounded-full border border-[var(--bus-accent-line)] px-3.5 text-[13px] font-medium text-[color-mix(in_srgb,var(--bus-accent)_72%,black)] shadow-lg dark:text-[color-mix(in_srgb,var(--bus-accent)_75%,white)]"
           :class="mapGlassActive ? 'map-float-pill--refracting map-float-pill--bus-refracting' : 'bg-[var(--bus-accent-soft)] backdrop-blur-[18px]'"
           aria-label="打开叮叮车"
           @click="openBusSheet"
@@ -4567,7 +4567,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
             class="flex h-[34px] min-h-0 shrink-0 items-center justify-center gap-1 rounded-[17px] px-0 text-[13px] font-medium transition-colors"
             :class="activeCategory === category.id
               ? 'bg-[var(--ink)] text-[var(--surface)]'
-              : 'text-zinc-700 dark:text-zinc-200'"
+              : 'text-[var(--ink)]'"
             :aria-pressed="activeCategory === category.id"
             @click="setCategory(category.id)"
           >
@@ -4583,7 +4583,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
         <div
           ref="glassSourceElement"
           data-glass-target="source"
-          class="map-glass-shell pointer-events-auto flex w-fit items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium text-zinc-700 dark:text-zinc-200"
+          class="map-glass-shell pointer-events-auto flex w-fit items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium text-[var(--ink)]"
           :class="mapGlassActive && !displaySettingsOpen && mobileSheetState === 'collapsed' ? 'map-glass-refracting' : 'map-glass-surface'"
         >
           <span
@@ -5204,8 +5204,35 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
  * 版权条与比例尺现在都在左下角容器里：竖排（版权在上、比例尺在下）。
  * 版权条留在右下角会与「N 人看过」统计重叠（实测 168×20）。
  */
+.map-workspace .maplibregl-ctrl-scale {
+  background: color-mix(in srgb, var(--surface) 84%, transparent);
+  color: var(--ink);
+  border-color: color-mix(in srgb, var(--ink) 45%, transparent);
+}
+
 .map-workspace .maplibregl-ctrl-attrib {
   margin: 0;
+  background: color-mix(in srgb, var(--surface) 82%, transparent);
+  color: var(--ink);
+}
+
+.map-workspace .maplibregl-ctrl-attrib a {
+  color: var(--ink);
+}
+
+html.dark .map-workspace .maplibregl-ctrl-scale {
+  background: color-mix(in srgb, var(--surface) 86%, transparent);
+  color: var(--ink);
+  border-color: color-mix(in srgb, var(--ink) 38%, transparent);
+}
+
+html.dark .map-workspace .maplibregl-ctrl-attrib {
+  background: color-mix(in srgb, var(--surface) 86%, transparent);
+  color: var(--ink);
+}
+
+html.dark .map-workspace .maplibregl-ctrl-attrib a {
+  color: var(--ink);
 }
 
 .map-workspace .maplibregl-ctrl-bottom-left {
@@ -5334,6 +5361,10 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
     backdrop-filter: none;
   }
 
+  html.dark .map-workspace .map-glass-shell.map-glass-refracting {
+    background: color-mix(in srgb, var(--surface) 74%, transparent);
+  }
+
   /* 底栏搜索框浮在地图上，占位文字要压得住底图（暗色尤其） */
   /* T-031 B3：高度过渡只有 320ms，站列底部渐隐的 mask 会在这段时间里对面积不断变化的
      整块面板重建合成层。过渡期先摘掉 mask，结束自动恢复；肉眼只差一条 24px 柔边。 */
@@ -5427,6 +5458,10 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
     background: color-mix(in srgb, var(--bus-accent) 14%, transparent);
   }
 
+  html.dark .map-workspace .map-float-pill--bus-refracting {
+    background: color-mix(in srgb, var(--bus-accent) 6%, color-mix(in srgb, var(--surface) 22%, transparent));
+  }
+
   /* 移动端半屏首屏新排布：情境主条 + 横向直达轨道 + 非对称双功能卡 + 原生横滑分类芯片带。 */
   .map-workspace .map-sheet-overview {
     display: flex;
@@ -5443,14 +5478,14 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
     gap: 0.625rem;
     border-radius: 18px;
     border: 1px solid var(--sheet-hairline);
-    background: color-mix(in srgb, var(--surface) 64%, transparent);
+    background: color-mix(in srgb, var(--surface) 72%, transparent);
     padding: 0.5rem 0.75rem;
     text-align: left;
   }
 
   .map-workspace .map-sheet-hero[data-tone='bus'] {
     border-color: var(--bus-accent-line);
-    background: color-mix(in srgb, var(--bus-accent) 10%, color-mix(in srgb, var(--surface) 64%, transparent));
+    background: color-mix(in srgb, var(--bus-accent) 10%, color-mix(in srgb, var(--surface) 72%, transparent));
   }
 
   .map-workspace .map-sheet-hero__icon {
@@ -5539,7 +5574,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
     gap: 0.375rem;
     border-radius: 999px;
     border: 1px solid var(--sheet-hairline);
-    background: color-mix(in srgb, var(--surface) 62%, transparent);
+    background: color-mix(in srgb, var(--surface) 72%, transparent);
     padding: 0 0.75rem;
     font-size: 12.5px;
     font-weight: 500;
@@ -5554,7 +5589,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
     gap: 0.5rem;
     border-radius: 12px;
     border: 1px solid var(--sheet-hairline);
-    background: color-mix(in srgb, var(--surface) 54%, transparent);
+    background: color-mix(in srgb, var(--surface) 72%, transparent);
     padding: 0 0.75rem;
     text-align: left;
     font-size: 12px;
@@ -5574,19 +5609,21 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
     gap: 0.5rem;
     border-radius: 16px;
     border: 1px solid var(--sheet-hairline);
-    background: color-mix(in srgb, var(--surface) 62%, transparent);
+    background: color-mix(in srgb, var(--surface) 72%, transparent);
     padding: 0.5rem 0.75rem;
     color: var(--ink);
   }
 
   .map-workspace .map-sheet-feature-card--transit {
-    border-color: color-mix(in srgb, #1a6cf5 35%, transparent);
-    background: color-mix(in srgb, #1a6cf5 10%, color-mix(in srgb, var(--surface) 62%, transparent));
-    color: #1a6cf5;
+    border-color: color-mix(in srgb, #1d4ed8 35%, transparent);
+    background: color-mix(in srgb, #1d4ed8 8%, color-mix(in srgb, var(--surface) 74%, transparent));
+    color: #1d4ed8;
   }
 
   html.dark .map-workspace .map-sheet-feature-card--transit {
-    color: #6ea8ff;
+    border-color: color-mix(in srgb, #93c5fd 35%, transparent);
+    background: color-mix(in srgb, #60a5fa 12%, color-mix(in srgb, var(--surface) 74%, transparent));
+    color: #93c5fd;
   }
 
   .map-workspace .map-sheet-feature-dot {
@@ -5616,7 +5653,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
     gap: 0.375rem;
     border-radius: 999px;
     border: 1px solid var(--sheet-hairline);
-    background: color-mix(in srgb, var(--surface) 62%, transparent);
+    background: color-mix(in srgb, var(--surface) 72%, transparent);
     padding: 0 0.75rem;
     font-size: 12.5px;
     font-weight: 500;
@@ -5625,7 +5662,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
 
   .map-workspace .map-sheet-cat-chip--hotspot {
     border-color: color-mix(in srgb, #e11d48 34%, transparent);
-    background: color-mix(in srgb, #e11d48 10%, color-mix(in srgb, var(--surface) 62%, transparent));
+    background: color-mix(in srgb, #e11d48 10%, color-mix(in srgb, var(--surface) 72%, transparent));
     color: #be123c;
   }
 
@@ -5766,21 +5803,22 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
 
 }
 
-  /* 浏览数：贴在搜索胶囊右下角，纯文字、无底色、不抢视线 */
+  /* 浏览数：贴在搜索胶囊右下角，加半透明可读胶囊底以兼顾亮/暗底图对比度 */
   .map-workspace .map-view-stats-mini {
     position: absolute;
     right: 0.875rem;
     bottom: 2px;
     left: auto;
     z-index: 41;
-    border: 0;
-    background: transparent;
+    border: 1px solid color-mix(in srgb, var(--ink) 14%, transparent);
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--surface) 84%, transparent);
     box-shadow: none;
     backdrop-filter: none;
-    padding: 0;
+    padding: 2px 6px;
     font-size: 9px;
-    line-height: 1;
-    color: var(--muted-ink);
+    line-height: 1.2;
+    color: var(--glass-muted-ink, var(--muted-ink));
     pointer-events: none;
     white-space: nowrap;
   }

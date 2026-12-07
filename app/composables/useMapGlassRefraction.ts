@@ -324,10 +324,10 @@ void main() {
   float legacyTint = frost * mix(0.73, 0.80, uDark) + smoothstep(0.92, 1.0, frost) * mix(0.23, 0.16, uDark);
   float bgLuma = luma(softCol);
   float lightBoost = clamp((0.45 - bgLuma) / 0.45, 0.0, 1.0) * 0.16;
-  float darkBoost = clamp((bgLuma - 0.55) / 0.45, 0.0, 1.0) * 0.12;
+  float darkBoost = clamp((bgLuma - 0.30) / 0.55, 0.0, 1.0) * 0.20;
   float adaptiveBoost = mix(lightBoost, darkBoost, uDark);
-  float balancedBase = mix(clamp(frost, 0.0, 0.88), clamp(frost * (0.76 / 0.72), 0.0, 0.88), uDark);
-  float balancedTint = clamp(balancedBase + adaptiveBoost, 0.0, 0.88);
+  float balancedBase = mix(clamp(frost, 0.0, 0.92), clamp(frost * (0.76 / 0.72), 0.0, 0.92), uDark);
+  float balancedTint = clamp(balancedBase + adaptiveBoost, 0.0, 0.92);
   float tintAmount = mix(legacyTint, balancedTint, rimActive);
   col = mix(col, frostTint, tintAmount * (1.0 - band * 0.25 * edgeOptics));
   // 高光同理：深色下白色 specular 会亮成一条灯带，压到 28%。
@@ -369,7 +369,9 @@ void main() {
   float thick = bottom * (1.0 - smoothstep(0.0, 10.0 * uDpr, -d));
   col *= 1.0 - thick * 0.16 * edgeOptics;
 
-  float alpha = inside * mix(0.32, 1.0, smoothstep(0.5, 0.75, frost));
+  float alphaFloor = mix(0.32, 1.0, smoothstep(0.5, 0.75, frost));
+  float rimAlpha = mix(alphaFloor, 1.0, rimActive * smoothstep(0.45, 0.60, frost));
+  float alpha = inside * rimAlpha;
   alpha += rimMasked * 0.25 * hiGain + topLit * clamp(vParams.w, 0.0, 1.0) * 0.12 * hiGain + gloss * 0.06 * hiGain * (1.0 - frost);
   alpha += (fresnelMasked * dirSpecular * 0.18 + gloss * 0.06 * fresnelExtra) * hiGain * rimActive;
   alpha = clamp(alpha, 0.0, 1.0);

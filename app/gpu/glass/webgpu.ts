@@ -243,10 +243,10 @@ fn fs_main(in: VertexOut) -> @location(0) vec4f {
   let legacyTint = frost * mix(0.73, 0.80, dark) + smoothstep(0.92, 1.0, frost) * mix(0.23, 0.16, dark);
   let bgLuma = luma(softCol);
   let lightBoost = clamp((0.45 - bgLuma) / 0.45, 0.0, 1.0) * 0.16;
-  let darkBoost = clamp((bgLuma - 0.55) / 0.45, 0.0, 1.0) * 0.12;
+  let darkBoost = clamp((bgLuma - 0.30) / 0.55, 0.0, 1.0) * 0.20;
   let adaptiveBoost = mix(lightBoost, darkBoost, dark);
-  let balancedBase = mix(clamp(frost, 0.0, 0.88), clamp(frost * (0.76 / 0.72), 0.0, 0.88), dark);
-  let balancedTint = clamp(balancedBase + adaptiveBoost, 0.0, 0.88);
+  let balancedBase = mix(clamp(frost, 0.0, 0.92), clamp(frost * (0.76 / 0.72), 0.0, 0.92), dark);
+  let balancedTint = clamp(balancedBase + adaptiveBoost, 0.0, 0.92);
   let tintAmount = mix(legacyTint, balancedTint, rimActive);
   col = mix(col, frostTint, tintAmount * (1.0 - band * 0.25 * edgeOptics));
 
@@ -283,7 +283,9 @@ fn fs_main(in: VertexOut) -> @location(0) vec4f {
   let thick = bottom * (1.0 - smoothstep(0.0, 10.0 * globals.full.z, -d));
   col = col * (1.0 - thick * 0.16 * edgeOptics);
 
-  var alpha = inside * mix(0.32, 1.0, smoothstep(0.5, 0.75, frost));
+  let alphaFloor = mix(0.32, 1.0, smoothstep(0.5, 0.75, frost));
+  let rimAlpha = mix(alphaFloor, 1.0, rimActive * smoothstep(0.45, 0.60, frost));
+  var alpha = inside * rimAlpha;
   alpha = alpha + rimMasked * 0.25 * hiGain
     + topLit * clamp(in.shape.w, 0.0, 1.0) * 0.12 * hiGain
     + glossMasked * 0.06 * hiGain * (1.0 - frost)
