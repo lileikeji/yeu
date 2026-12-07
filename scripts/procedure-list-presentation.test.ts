@@ -53,7 +53,12 @@ test('procedure quick entries cover the tasks freshmen most often look for', () 
   assert.match(pageSource, /aria-label="常找的办事入口"/)
   assert.match(pageSource, /const tiles = computed\(\(\) => procedureListQuickEntries\.slice\(0, 4\)\)/)
   assert.match(pageSource, /v-for="\(entry, index\) in tiles"/)
+  assert.match(pageSource, /\.mpro__tiles \{[\s\S]*?grid-template-columns: repeat\(3, minmax\(0, 1fr\)\)/)
   assert.match(pageSource, /\.mpro__tile \{[\s\S]*?height:\s*56px/)
+  assert.match(pageSource, /\.mpro__tile:first-child \{[\s\S]*?grid-column: 1 \/ -1;/)
+  assert.match(pageSource, /class="mpro__progress"/)
+  assert.match(pageSource, /workbenchProgress/)
+  assert.match(pageSource, /class="mpro__progress-next"/)
 })
 
 test('procedure introduction stays direct and balanced on narrow phones', () => {

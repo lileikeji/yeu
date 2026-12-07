@@ -124,6 +124,8 @@ const stageDoneLabel = computed(() => {
   return `${done}/${stageRows.value.length} 完成`
 })
 
+const checklistProgressPercent = computed(() => Math.min(100, Math.max(0, Math.round(checklistOverview.value.percent ?? 0))))
+
 const noticeLabel = computed(() => (
   noticeRows.value.length ? `${noticeRows.value.length} 条` : '更多'
 ))
@@ -227,13 +229,49 @@ const noticeRows = computed(() => {
             />
           </GlassShell>
 
-          <h1 class="mhome__title">
-            今天先办三件事
-          </h1>
-          <p class="mhome__meta">
-            <b>{{ checklistSummary.remainingCount }}</b> 项待办 ·
-            <b>{{ homeActivities.length }}</b> 场活动 · {{ currentCohortLabel }}
-          </p>
+          <div class="mhome__hero">
+            <div class="mhome__hero-main">
+              <h1 class="mhome__title">
+                今天先办三件事
+              </h1>
+              <p class="mhome__meta">
+                <b>{{ checklistSummary.remainingCount }}</b> 项待办 ·
+                <b>{{ homeActivities.length }}</b> 场活动 · {{ currentCohortLabel }}
+              </p>
+            </div>
+            <NuxtLink
+              to="/map"
+              class="mhome__pulse"
+              aria-label="进入校园地图查看实时叮叮车与定位"
+            >
+              <span class="mhome__pulse-top">
+                <UIcon
+                  name="i-lucide-compass"
+                  class="mhome__pulse-icon"
+                  aria-hidden="true"
+                />
+                <span class="mhome__pulse-k">校园脉搏</span>
+                <UIcon
+                  name="i-lucide-arrow-up-right"
+                  class="mhome__pulse-arrow"
+                  aria-hidden="true"
+                />
+              </span>
+              <span class="mhome__pulse-title">叮叮车 · 地图</span>
+              <span class="mhome__pulse-meta">
+                报到进度 <em>{{ checklistProgressPercent }}%</em>
+              </span>
+              <span
+                class="mhome__pulse-track"
+                aria-hidden="true"
+              >
+                <span
+                  class="mhome__pulse-fill"
+                  :style="{ width: `${checklistProgressPercent}%` }"
+                />
+              </span>
+            </NuxtLink>
+          </div>
 
           <NuxtLink
             class="mhome__lead"
@@ -282,18 +320,37 @@ const noticeRows = computed(() => {
             @action="navigateTo('/activities')"
           />
           <div class="mhome__rail">
-            <NuxtLink
-              v-for="item in homeActivities"
+            <article
+              v-for="(item, index) in homeActivities"
               :key="item.id"
               class="mhome__card"
-              :class="{ 'is-today': isActivityStartingToday(item.startsAt) }"
-              :to="`/activities/${item.slug}`"
+              :class="{
+                'is-today': isActivityStartingToday(item.startsAt),
+                'mhome__card--lead': index === 0
+              }"
             >
-              <span class="mhome__card-tag">{{ item.organization?.title ?? '校园活动' }}</span>
-              <span class="mhome__card-title">{{ item.title }}</span>
-              <span class="mhome__card-meta">{{ activityMeta(item) }}</span>
-              <span class="mhome__card-num">{{ activityTime(item.startsAt) }}</span>
-            </NuxtLink>
+              <NuxtLink
+                class="mhome__card-link"
+                :to="`/activities/${item.slug}`"
+              >
+                <span class="mhome__card-tag">{{ item.organization?.title ?? '校园活动' }}</span>
+                <span class="mhome__card-title">{{ item.title }}</span>
+                <span class="mhome__card-meta">{{ activityMeta(item) }}</span>
+                <span class="mhome__card-num">{{ activityTime(item.startsAt) }}</span>
+              </NuxtLink>
+              <NuxtLink
+                v-if="index === 0 && item.place"
+                class="mhome__card-map"
+                :to="`/map?place=${encodeURIComponent(item.place.slug)}`"
+              >
+                <UIcon
+                  name="i-lucide-map-pin"
+                  class="mhome__card-map-icon"
+                  aria-hidden="true"
+                />
+                <span>{{ item.place.name }} · 地图直达</span>
+              </NuxtLink>
+            </article>
             <p
               v-if="!homeActivities.length"
               class="mhome__empty"
@@ -403,6 +460,16 @@ const noticeRows = computed(() => {
   background: var(--press-bg);
 }
 
+.mhome__menu:focus-visible,
+.mhome__navlink:focus-visible,
+.mhome__lead:focus-visible,
+.mhome__pulse:focus-visible,
+.mhome__card-link:focus-visible,
+.mhome__card-map:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
 .mhome__nav {
   position: absolute;
   top: 88px;
@@ -503,12 +570,27 @@ const noticeRows = computed(() => {
   box-shadow: none;
 }
 
+.mhome__hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.32fr) minmax(0, 1fr);
+  gap: 10px;
+  align-items: stretch;
+  margin-top: 14px;
+}
+
+.mhome__hero-main {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+}
+
 .mhome__title {
-  margin: 14px 0 0;
-  font-size: 28px;
+  margin: 0;
+  font-size: 25px;
   font-weight: 700;
-  line-height: 34px;
-  letter-spacing: -0.9px;
+  line-height: 31px;
+  letter-spacing: -0.8px;
   animation: mhome-rise var(--motion-medium) var(--ease-standard) both;
 }
 
@@ -516,7 +598,7 @@ const noticeRows = computed(() => {
   margin: 6px 0 0;
   color: var(--muted-ink);
   font-size: 12px;
-  line-height: 16px;
+  line-height: 17px;
   animation: mhome-rise var(--motion-medium) var(--ease-standard) both;
   animation-delay: var(--stagger-1);
 }
@@ -524,6 +606,101 @@ const noticeRows = computed(() => {
 .mhome__meta b {
   color: var(--ink);
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.mhome__pulse {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 4px;
+  min-width: 0;
+  padding: 10px 11px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background:
+    radial-gradient(circle at 100% 0%, color-mix(in srgb, var(--bus-accent) 12%, transparent), transparent 64%),
+    var(--surface);
+  color: var(--ink);
+  text-decoration: none;
+  animation: mhome-rise var(--motion-medium) var(--ease-standard) var(--stagger-1) both;
+  transition:
+    background-color var(--motion-quick) var(--ease-standard),
+    transform var(--motion-quick) var(--ease-standard);
+}
+
+.mhome__pulse:active {
+  background: var(--press-bg);
+  transform: scale(var(--motion-press-scale));
+}
+
+.mhome__pulse-top {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted-ink);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.mhome__pulse-icon {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  color: var(--bus-accent);
+}
+
+.mhome__pulse-k {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mhome__pulse-arrow {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  margin-left: auto;
+  opacity: 0.6;
+}
+
+.mhome__pulse-title {
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: -0.2px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mhome__pulse-meta {
+  color: var(--muted-ink);
+  font-size: 11px;
+  line-height: 1.3;
+}
+
+.mhome__pulse-meta em {
+  color: var(--ink);
+  font-style: normal;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.mhome__pulse-track {
+  display: block;
+  height: 3px;
+  margin-top: 2px;
+  overflow: hidden;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--ink) 10%, transparent);
+}
+
+.mhome__pulse-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--color-green-500);
 }
 
 .mhome__lead {
@@ -709,9 +886,10 @@ const noticeRows = computed(() => {
   display: flex;
   gap: 10px;
   margin-right: -16px;
+  padding-right: 16px;
   padding-bottom: 2px;
   overflow-x: auto;
-  scroll-snap-type: x mandatory;
+  scroll-snap-type: x proximity;
   scrollbar-width: none;
 }
 
@@ -721,19 +899,34 @@ const noticeRows = computed(() => {
 
 .mhome__card {
   display: flex;
-  flex: 0 0 148px;
+  flex: 0 0 152px;
   flex-direction: column;
-  padding: 11px 12px;
   border: 1px solid var(--line);
   border-radius: 14px;
   background: var(--surface);
   color: var(--ink);
-  text-decoration: none;
   scroll-snap-align: start;
   animation: mhome-rise var(--motion-medium) var(--ease-standard) both;
   transition:
     background-color var(--motion-quick) var(--ease-standard),
     transform var(--motion-quick) var(--ease-standard);
+}
+
+.mhome__card--lead {
+  flex: 0 0 216px;
+  background:
+    radial-gradient(circle at 100% 0%, color-mix(in srgb, var(--accent-warm) 10%, transparent), transparent 62%),
+    var(--surface);
+}
+
+.mhome__card-link {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  padding: 11px 12px;
+  border-radius: 13px;
+  color: inherit;
+  text-decoration: none;
 }
 
 .mhome__card:nth-child(2) {
@@ -771,6 +964,10 @@ const noticeRows = computed(() => {
   -webkit-line-clamp: 2;
 }
 
+.mhome__card--lead .mhome__card-title {
+  font-size: 15px;
+}
+
 .mhome__card-meta {
   margin-top: 3px;
   overflow: hidden;
@@ -781,10 +978,49 @@ const noticeRows = computed(() => {
 }
 
 .mhome__card-num {
-  margin-top: 8px;
+  margin-top: auto;
+  padding-top: 8px;
   font-size: 18px;
   font-weight: 700;
+  font-variant-numeric: tabular-nums;
   letter-spacing: -0.4px;
+}
+
+.mhome__card--lead .mhome__card-num {
+  font-size: 22px;
+  letter-spacing: -0.6px;
+}
+
+.mhome__card-map {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0 10px 10px;
+  padding: 5px 8px;
+  border-radius: 9px;
+  background: var(--surface-sunken);
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: background-color var(--motion-quick) var(--ease-standard);
+}
+
+.mhome__card-map span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mhome__card-map:active {
+  background: var(--press-bg);
+}
+
+.mhome__card-map-icon {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  color: var(--accent-warm);
 }
 
 .mhome__card.is-today .mhome__card-tag {
@@ -834,6 +1070,7 @@ const noticeRows = computed(() => {
   .mhome__search,
   .mhome__title,
   .mhome__meta,
+  .mhome__pulse,
   .mhome__lead,
   .mhome__card,
   .mhome__steps {
