@@ -132,6 +132,6 @@ test('GlassShell 同步监听 data-palette，并具备斜向菲涅耳高光、�
   assert.match(shell, /class="glass-shell__sheen"/)
   assert.match(shell, /\.glass-shell__sheen \{[\s\S]*?linear-gradient\(\s*135deg,/)
   assert.match(shell, /\.glass-shell__rim \{[\s\S]*?inset 0 1px 0[\s\S]*?inset 0 -1px 0[\s\S]*?inset 0 0 0 1px var\(--glass-border\)/)
-  assert.match(shell, /@media \(prefers-reduced-transparency: reduce\) \{[\s\S]*?background: var\(--surface\);/)
+  assert.match(shell, /@media \(prefers-reduced-transparency: reduce\) \{[\s\S]*?background: var\(--surface\);[\s\S]*?\.glass-shell\[data-tone='medium'\] \.glass-shell__sheen[\s\S]*?opacity: 0;/)
   assert.match(shell, /@media \(prefers-reduced-motion: reduce\) \{[\s\S]*?transition: none;/)
 })

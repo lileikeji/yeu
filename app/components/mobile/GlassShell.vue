@@ -214,6 +214,7 @@ defineExpose({ level })
   }
 
   .glass-shell__sheen,
+  .glass-shell[data-tone='medium'] .glass-shell__sheen,
   .glass-shell__grain {
     opacity: 0;
   }

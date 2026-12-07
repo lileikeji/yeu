@@ -47,6 +47,9 @@ test('guide heading and introduction stay direct on narrow phones', () => {
 test('guide categories render as an editorial grid with horizontal jump chips and featured lead tiles', () => {
   assert.match(pageSource, /\.mgal__grid \{[^}]*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/)
   assert.match(pageSource, /class="mgal__jump"[\s\S]*?aria-label="按指南分组筛选"/)
+  assert.match(pageSource, /v-if="allGroups\.length > 1 \|\| activeCategory !== 'all'"/)
+  assert.match(pageSource, /const effectiveCategory = computed\(\(\) =>/)
+  assert.match(pageSource, /allGroups\.value\.some\(group => group\.id === activeCategory\.value\)/)
   assert.match(pageSource, /function selectCategory\(id: string\): void/)
   assert.match(pageSource, /v-for="group in groups"/)
   assert.match(pageSource, /class="mgal__group-label"/)

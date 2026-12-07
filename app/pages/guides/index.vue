@@ -79,14 +79,20 @@ const allGroups = computed(() => guideListCategories
   })
   .filter(group => group.count > 0))
 
+const effectiveCategory = computed(() => (
+  activeCategory.value !== 'all' && allGroups.value.some(group => group.id === activeCategory.value)
+    ? activeCategory.value
+    : 'all'
+))
+
 const groups = computed(() => (
-  activeCategory.value === 'all'
+  effectiveCategory.value === 'all'
     ? allGroups.value
-    : allGroups.value.filter(group => group.id === activeCategory.value)
+    : allGroups.value.filter(group => group.id === effectiveCategory.value)
 ))
 
 function selectCategory(id: string): void {
-  activeCategory.value = activeCategory.value === id && id !== 'all' ? 'all' : id
+  activeCategory.value = effectiveCategory.value === id && id !== 'all' ? 'all' : id
 }
 </script>
 
@@ -144,15 +150,15 @@ function selectCategory(id: string): void {
             </GlassShell>
 
             <nav
-              v-if="allGroups.length > 1"
+              v-if="allGroups.length > 1 || activeCategory !== 'all'"
               class="mgal__jump"
               aria-label="按指南分组筛选"
             >
               <button
                 type="button"
                 class="mgal__chip"
-                :class="{ 'is-active': activeCategory === 'all' }"
-                :aria-pressed="activeCategory === 'all'"
+                :class="{ 'is-active': effectiveCategory === 'all' }"
+                :aria-pressed="effectiveCategory === 'all'"
                 @click="selectCategory('all')"
               >
                 全部
@@ -162,8 +168,8 @@ function selectCategory(id: string): void {
                 :key="group.id"
                 type="button"
                 class="mgal__chip"
-                :class="{ 'is-active': activeCategory === group.id }"
-                :aria-pressed="activeCategory === group.id"
+                :class="{ 'is-active': effectiveCategory === group.id }"
+                :aria-pressed="effectiveCategory === group.id"
                 @click="selectCategory(group.id)"
               >
                 <UIcon

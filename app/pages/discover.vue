@@ -280,7 +280,8 @@ function toggleTaskPreview(): void {
 }
 
 .mdisc__hero-card:focus-visible,
-.mdisc__row:focus-visible {
+.mdisc__row:focus-visible,
+.mdisc__list :deep(.row-tile:focus-visible) {
   outline: 2px solid var(--ink);
   outline-offset: 2px;
 }
@@ -459,16 +460,28 @@ function toggleTaskPreview(): void {
     padding: 16px 18px;
   }
 
+  .mdisc__list {
+    border-top: 0;
+  }
+
   .mdisc__list--tasks {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     column-gap: 20px;
   }
 
+  .mdisc__list--tasks > li:nth-child(-n + 2) {
+    border-top: 1px solid var(--line);
+  }
+
   .mdisc__list--compact {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     column-gap: 20px;
+  }
+
+  .mdisc__list--compact > li:nth-child(-n + 3) {
+    border-top: 1px solid var(--line);
   }
 }
 </style>
