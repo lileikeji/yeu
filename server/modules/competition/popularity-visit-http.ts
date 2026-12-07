@@ -32,7 +32,7 @@ export async function handlePopularityVisit(event: H3Event, options: { requireBr
   const client = useAppDatabase(event)
   const input = await parseBody(event, competitionPopularityVisitSchema)
   const ip = getClientIpAddress(event)
-  assertRateLimit(event, `popularity-visit:${ip}`, 90, 60_000, client)
+  assertRateLimit(event, `popularity-visit:${ip}`, 1800, 60_000)
 
   const eventRow = currentEvent(client)
   const settings = getPopularitySettings(client, eventRow.id)

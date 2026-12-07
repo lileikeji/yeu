@@ -1471,6 +1471,16 @@ export const adminCompetitionScoreSchema = z.object({
   comment: z.string().trim().max(500).optional()
 }).strict()
 
+/** 现场收纸质评分：一位选手唱完，把他的全部评委分一次提交。 */
+export const adminCompetitionScoresBatchSchema = z.object({
+  rows: z.array(z.object({
+    singerId: z.string().min(1).max(64),
+    judgeId: z.string().min(1).max(64),
+    scores: z.record(z.string().max(64), z.number().min(0).max(100)),
+    comment: z.string().trim().max(500).optional()
+  }).strict()).min(1).max(400)
+}).strict()
+
 export const competitionExportKindSchema = z.enum(['detail', 'summary', 'advancing', 'confirmed', 'confirmed-plain', 'songs'])
 
 // 现场扫码登记：班级/姓名/学号/电话/邮箱必填，歌曲可待定；
@@ -1758,7 +1768,9 @@ export const competitionPopularityStateQuerySchema = z.object({
   t: z.string().trim().min(20).max(2000).optional(),
   vt: z.string().trim().min(20).max(2000).optional(),
   /** 本机签名设备令牌；可选，缺失时退回 cookie。 */
-  d: z.string().trim().min(20).max(2000).optional()
+  d: z.string().trim().min(20).max(2000).optional(),
+  /** SSR 首屏公共壳模式：只返回无状态榜单快照，不读写 cookie 或签发私人票据。 */
+  seed: z.enum(['1']).optional()
 }).strict()
 
 /** 后台手动补录第三方投票明细：现场代录、离线补票都走这里。 */

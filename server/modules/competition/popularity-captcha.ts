@@ -106,3 +106,57 @@ export function evaluatePopularityCaptchaNeed(
 
   return { required: reasons.length > 0, reasons }
 }
+
+/**
+ * 列出当前出口或全场票流已触发人机校验的选手 ID，供 GET /state 与撤回响应提前下发给前端，
+ * 让普通观众点击时直接弹出图形验证码，不必先盲打一次 403 CAPTCHA_REQUIRED。
+ */
+export function listPopularityCaptchaSingerIds(
+  client: DatabaseClient,
+  eventId: string,
+  input: { ipHash: string | null, now: number }
+): string[] {
+  const sqlite = client.sqlite
+  const singerIds = new Set<string>()
+
+  if (input.ipHash) {
+    const outletRows = sqlite.prepare(
+      `SELECT singer_id AS singerId
+       FROM competition_popularity_ballots
+       WHERE event_id = ? AND ip_hash = ? AND voided = 0 AND created_at >= ?
+       GROUP BY singer_id
+       HAVING count(*) >= ?`
+    ).all(
+      eventId,
+      input.ipHash,
+      input.now - POPULARITY_CAPTCHA_IP_SINGER_WINDOW_MS,
+      POPULARITY_CAPTCHA_IP_SINGER_LIMIT
+    ) as Array<{ singerId: string }>
+    for (const row of outletRows) {
+      if (row.singerId) singerIds.add(row.singerId)
+    }
+  }
+
+  const tideWindowStart = input.now - POPULARITY_CAPTCHA_TIDE_WINDOW_MS
+  const totalRow = sqlite.prepare(
+    `SELECT count(*) AS total FROM competition_popularity_ballots
+     WHERE event_id = ? AND created_at >= ?`
+  ).get(eventId, tideWindowStart) as { total: number } | undefined
+  const total = Number(totalRow?.total ?? 0)
+  if (total > 0) {
+    const singerRows = sqlite.prepare(
+      `SELECT singer_id AS singerId, count(*) AS focused
+       FROM competition_popularity_ballots
+       WHERE event_id = ? AND voided = 0 AND created_at >= ?
+       GROUP BY singer_id
+       HAVING count(*) >= ?`
+    ).all(eventId, tideWindowStart, POPULARITY_CAPTCHA_TIDE_MIN_VOTES) as Array<{ singerId: string, focused: number }>
+    for (const row of singerRows) {
+      if (row.singerId && Number(row.focused) / total >= POPULARITY_CAPTCHA_TIDE_SHARE) {
+        singerIds.add(row.singerId)
+      }
+    }
+  }
+
+  return Array.from(singerIds)
+}

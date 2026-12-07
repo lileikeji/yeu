@@ -1,6 +1,6 @@
 import { createCaptchaChallenge } from '../../../../utils/captcha'
 import { getClientIpAddress } from '../../../../utils/client-ip'
-import { popularityIpHash } from '../../../../utils/competition-popularity'
+import { resolvePopularityCaptchaScope } from '../../../../utils/competition-popularity'
 import { assertRateLimit } from '../../../../utils/rate-limit'
 import { assertTrustedOrigin, getSecurityConfig } from '../../../../utils/security'
 import { setHeader } from 'h3'
@@ -14,7 +14,7 @@ import { setHeader } from 'h3'
  * 单人一票只拉一张，实际占用远低于额度。
  *
  * 限流走进程内存（不传 client），验证码本身也不落库：全场两千人一起投票
- * 时这条路径完全不产生 SQLite 写入。绑定出口 ipHash，阻止跨出口池化打码。
+ * 时这条路径完全不产生 SQLite 写入。优先绑定签名设备 Cookie，避免校园网多 IP 漂移误杀。
  */
 export default defineEventHandler((event) => {
   setHeader(event, 'Cache-Control', 'no-store')
@@ -23,6 +23,6 @@ export default defineEventHandler((event) => {
   const ip = getClientIpAddress(event)
   assertRateLimit(event, `popularity-captcha-ip:${ip}`, 6000, 10 * 60 * 1000)
   const security = getSecurityConfig(event)
-  const scope = ip === 'unknown' ? undefined : popularityIpHash(security.secret, ip)
+  const scope = resolvePopularityCaptchaScope(event, security.secret, ip)
   return createCaptchaChallenge(scope ? { scope } : undefined)
 })

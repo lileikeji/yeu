@@ -245,6 +245,18 @@ export default defineNuxtConfig({
         'X-Robots-Tag': 'noindex, nofollow'
       }
     },
+    '/singer/popularity': {
+      headers: {
+        'X-Robots-Tag': 'noindex, nofollow'
+      }
+    },
+    '/singer/popularity-display': {
+      headers: {
+        'Cache-Control': 'private, no-store',
+        'CDN-Cache-Control': 'no-store',
+        'X-Robots-Tag': 'noindex, nofollow'
+      }
+    },
     // Admin UI and APIs must never be cached or indexed.
     '/admin/**': {
       headers: {
