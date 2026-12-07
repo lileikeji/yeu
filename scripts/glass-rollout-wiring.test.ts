@@ -99,7 +99,17 @@ test('pageerror 每会话上限 3 条，防 429 静默吞掉事故数据', () =>
 test('旧管线 start() 成功后才上报 old_glass_instantiated', () => {
   const start = legacy.slice(legacy.indexOf('function start(): void'), legacy.indexOf('function handleContextLost'))
   const raf = start.indexOf('globalThis.requestAnimationFrame(loop)')
-  const notify = start.indexOf('notifyLegacyGlassInstantiated()')
+  const notify = start.indexOf('notifyLegacyGlassInstantiated(options.deviceId)')
   assert.ok(raf > 0)
   assert.ok(notify > raf)
+})
+
+test('legacy 事件复用 exposure 已解析的 deviceId，storage 被禁时仍可 join', () => {
+  // 页面把灰度裁决得到的 deviceId 传进折射层，而不是让旧管线自己再解析一次。
+  assert.match(page, /deviceId: glassRollout\.deviceId/)
+  assert.match(legacy, /deviceId\?: string/)
+  assert.match(legacy, /notifyLegacyGlassInstantiated\(options\.deviceId\)/)
+  // notifier 只在调用方没给 id 时才回退独立解析。
+  const notifier = readFileSync(new URL('../app/gpu/glass/legacy-instantiated.ts', import.meta.url), 'utf8')
+  assert.match(notifier, /deviceId: deviceId \|\| resolveDeviceId\(\)/)
 })

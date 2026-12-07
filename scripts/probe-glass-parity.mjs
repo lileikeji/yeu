@@ -460,6 +460,19 @@ function isSignificantError(item) {
   return /webgpu|wgsl|shader|device[ _-]?lost|requestAdapter|navigator\.gpu/i.test(String(item.text))
 }
 
+export function comparisonProblems(comparison) {
+  if (!comparison) return ['缺少 old/new 对比结果']
+  const problems = []
+  if (!(comparison.mean >= COMPARISON_MIN_MEAN) || !(comparison.diffPercent >= COMPARISON_MIN_DIFF)) {
+    problems.push('old/new 截图没有可测差异，玻璃层可能未渲染')
+  }
+  // 只有下限时 mean=20 / diffPercent=30 也会被判过；主对比沿用面板口径的 3 / 1.5% 上限。
+  if (comparison.mean > G1_MAX_MEAN || comparison.diffPercent > G1_MAX_DIFF_PERCENT) {
+    problems.push(`old/new 差异超预算（mean=${comparison.mean} > ${G1_MAX_MEAN} 或 diffPercent=${comparison.diffPercent} > ${G1_MAX_DIFF_PERCENT}），玻璃层与基线不一致`)
+  }
+  return problems
+}
+
 export function checkParity(run) {
   const problems = []
   if (run.oldInfo.engine !== 'webgl2') problems.push(`old 档位应为 webgl2，实际 ${run.oldInfo.engine}`)
@@ -523,9 +536,7 @@ export function checkParity(run) {
   if (!run.negativeInfo?.scale || run.negativeInfo.scale !== run.newInfo.scale) {
     problems.push(`负控视图与 new 不一致（negative scale=${run.negativeInfo?.scale}, new scale=${run.newInfo.scale}），差异不可归因于 glassStrength`)
   }
-  if (!(run.comparison.mean >= COMPARISON_MIN_MEAN) || !(run.comparison.diffPercent >= COMPARISON_MIN_DIFF)) {
-    problems.push('old/new 截图没有可测差异，玻璃层可能未渲染')
-  }
+  problems.push(...comparisonProblems(run.comparison))
   if (!run.canvasContribution) {
     problems.push('未能隔离新画布，无法证明它是内容来源')
   } else if (!(run.canvasContribution.mean >= CANVAS_MIN_MEAN) || !(run.canvasContribution.diffPercent >= CANVAS_MIN_DIFF)) {
@@ -613,7 +624,12 @@ async function main() {
     mapCanvas: { old: run?.oldInfo?.mapCanvas ?? null, new: run?.newInfo?.mapCanvas ?? null },
     canvasThreshold: { mean: CANVAS_MIN_MEAN, diffPercent: CANVAS_MIN_DIFF },
     thresholds: {
-      comparison: { mean: COMPARISON_MIN_MEAN, diffPercent: COMPARISON_MIN_DIFF },
+      comparison: {
+        mean: COMPARISON_MIN_MEAN,
+        diffPercent: COMPARISON_MIN_DIFF,
+        maxMean: G1_MAX_MEAN,
+        maxDiffPercent: G1_MAX_DIFF_PERCENT
+      },
       negative: { mean: NEGATIVE_MIN_MEAN, diffPercent: NEGATIVE_MIN_DIFF },
       canvas: { mean: CANVAS_MIN_MEAN, diffPercent: CANVAS_MIN_DIFF },
       maxPageElapsedMs: MAX_PAGE_ELAPSED_MS
