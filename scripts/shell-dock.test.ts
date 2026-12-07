@@ -48,8 +48,8 @@ test('两态互斥且导航行零位移：M 态 bottom 少 0.5rem、padding 多 
   // N 态 padding 0 + bottom inset；M 态 padding 0.5rem + bottom (inset - 0.5rem)
   assert.match(dock, /bottom: calc\(var\(--mobile-dock-inset, 0\.625rem\) - 0\.25rem \+ env\(safe-area-inset-bottom\)\);/)
   assert.match(dock, /padding: 0\.25rem/)
-  // 导航行高度两态一致
-  assert.match(dock, /grid-template-columns: repeat\(5, minmax\(0, 1fr\)\);/)
+  // 导航行高度两态一致，4 槽等分
+  assert.match(dock, /grid-template-columns: repeat\(4, minmax\(0, 1fr\)\);/)
 })
 
 test('动效时长与曲线照 spec：进入 240ms、离开 180ms 延迟 60ms、收回 260ms 延迟 80ms', () => {
@@ -234,7 +234,7 @@ test('液态玻璃：dock 根不写 backdrop-filter，模糊只在 GlassShell �
   assert.match(cssImpl, /saturate\(\$\{saturation\}%\) brightness\(\$\{brightness\}\)/)
 })
 
-test('悬浮 dock 结构不动：mobileNavigation 仍是 5 项（首页/地图/办事/生活/我的），块 6 不碰 layouts', () => {
+test('移动端底栏为 4 项（首页/地图/办事/生活），我的入口由顶栏右上角承接', () => {
   const at = layout.indexOf('const mobileNavigation')
   const block = layout.slice(at, layout.indexOf('\n]', at) + 2)
   const items = [...block.matchAll(/\{ key: '([^']+)', label: '([^']+)', to: '([^']+)'/g)]
@@ -243,10 +243,11 @@ test('悬浮 dock 结构不动：mobileNavigation 仍是 5 项（首页/地图/�
     ['home', '首页', '/'],
     ['map', '地图', '/map'],
     ['procedures', '办事', '/procedures'],
-    ['life', '生活', '/guides'],
-    ['me', '我的', '/me']
+    ['life', '生活', '/guides']
   ])
   assert.doesNotMatch(dock, /mobileNavigation/)
+  assert.match(layout, /:to="isAuthenticated \? '\/me' : '\/login'"/)
+  assert.match(layout, /:aria-current="isMeSection \? 'page' : undefined"/)
 })
 
 test('F-40 面板从按钮原点放大：origin 取 --sheet-origin-x、首帧 scale(0.62) + opacity 0、340ms 放大（T-046 R2）', () => {

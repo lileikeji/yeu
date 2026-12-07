@@ -512,7 +512,7 @@ html.dark .shell-dock-root.shell-dock--sheet-detached {
 .shell-dock-nav {
   display: grid;
   flex: none;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   height: var(--mobile-nav-height, 3.25rem);
 }
 

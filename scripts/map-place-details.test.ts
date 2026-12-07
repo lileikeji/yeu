@@ -303,16 +303,16 @@ test('mobile dock search expands the sheet from the committed query and renders 
   assert.match(pageSource, /找到 \{\{ nativeSearchResults\.length \}\} 个地点/)
 })
 
-test('mobile sheet exposes the display settings entry', () => {
-  // CR-12：手机要有「地图显示设置」入口，开的是同一个面板。
-  // 手机入口用独立名字：桌面工具条的那个按钮同时存在于 DOM（只是 md 以下隐藏），
-  // 同名会让读屏与 Playwright 的 getByRole 都解析到两个控件。
-  assert.match(pageSource, /aria-label="打开地图显示设置"[\s\S]{0,120}?@click="toggleDisplaySettings\(\$event\)"/)
-  assert.doesNotMatch(
-    pageSource,
-    /aria-label="地图显示设置"[\s\S]{0,120}?toggleDisplaySettings[\s\S]{0,200}?打开地图显示设置/,
-    '手机入口与桌面工具条不应共用同一个可访问名'
-  )
+test('mobile map header exposes the display settings entry without duplicating it in the sheet', () => {
+  // 移动端显示设置入口外移到顶栏右侧，折叠态即可直达；半屏抽屉标题行不再保留重复按钮，
+  // 避免同一屏出现两个「打开地图显示设置」触发器。
+  assert.match(layoutSource, /aria-label="打开地图显示设置"[\s\S]{0,180}?@click="toggleMapDisplaySettings\(\$event\)"/)
+  assert.match(layoutSource, /:aria-expanded="mapDisplaySettingsOpen"/)
+  assert.match(layoutSource, /useState<boolean>\('map:display-settings-open', \(\) => false\)/)
+  assert.doesNotMatch(pageSource, /aria-label="打开地图显示设置"/, '半屏面板标题行不应再保留重复的移动端显示设置按钮')
+  assert.match(pageSource, /aria-label="地图显示设置"[\s\S]{0,140}?@click="toggleDisplaySettings\(\$event\)"/)
+  assert.match(pageSource, /useState<boolean>\('map:display-settings-open', \(\) => false\)/)
+  assert.match(pageSource, /\.map-workspace \.maplibregl-ctrl-top-right \.map-zoom-dock \{\s*margin-top: 3\.75rem;/)
 })
 
 test('page source keeps no multiple consecutive blank lines', () => {

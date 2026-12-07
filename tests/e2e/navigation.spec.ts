@@ -6,7 +6,7 @@ import { expect, test } from '@playwright/test'
  *
  * 断言三件事：
  * 1. 13 个页面族 → 一级项的映射与约定一致；
- * 2. 桌面 6 项 / 窄屏 5 项，窄屏缺「热点」时靠 sectionFallbacks 回落，底栏不会全灭；
+ * 2. 桌面 6 项 / 窄屏 4 项，窄屏缺「热点」时靠 sectionFallbacks 回落，「我的」族由顶栏右上角承接；
  * 3. 页头窄屏两行布局，分段器不再绝对定位居中（360px 重叠 34px 的根因）。
  */
 
@@ -91,29 +91,37 @@ test('选中判断实现与断言镜像一致', () => {
   expect(layoutSource).toContain('/\\/+$/')
 })
 
-test('一级项固定：桌面 6 项、窄屏 5 项，/transport 与 /discover 不在一级项里', () => {
+test('一级项固定：桌面 6 项、窄屏 4 项，/transport 与 /discover 不在一级项里', () => {
   expect(desktop.map(item => item.to)).toEqual(['/', '/map', '/procedures', '/guides', '/hot', '/me'])
-  expect(mobile.map(item => item.to)).toEqual(['/', '/map', '/procedures', '/guides', '/me'])
+  expect(mobile.map(item => item.to)).toEqual(['/', '/map', '/procedures', '/guides'])
   const desktopRoutes = desktop.map(item => item.to)
   const mobileRoutes = mobile.map(item => item.to)
-  // 桌面第五格是「热点」(/hot)，窄屏没有热点，靠 sectionFallbacks 回落到生活。
+  // 桌面保留「热点」(/hot) 与「我的」(/me)；窄屏底栏保留 4 项主流程，「我的」移至顶栏右上角。
   expect(desktopRoutes, '/hot 是桌面一级项').toContain('/hot')
   expect(mobileRoutes, '窄屏不放 /hot').not.toContain('/hot')
+  expect(mobileRoutes, '窄屏底栏不放 /me').not.toContain('/me')
   for (const route of ['/transport', '/discover', '/campus']) {
     expect(desktopRoutes, `${route} 不应是一级项`).not.toContain(route)
     expect(mobileRoutes, `${route} 不应是一级项`).not.toContain(route)
   }
 })
 
-test('窄屏页面族全部有选中项（校园→生活，学生手册→热点回落生活）', () => {
+test('窄屏页面族全部有选中承接（主流程落底栏，账号族落顶栏右上角）', () => {
   const mobileKeys = mobile.map(item => item.key)
+  const accountFamilies = new Set(['/me', '/feedback', '/sources'])
   const unresolved = Object.keys(EXPECTED_SECTION_KEYS)
+    .filter(family => !accountFamilies.has(family))
     .map(family => ({ family, key: resolveActiveKey(mobileKeys, family) }))
     .filter(entry => entry.key === null || !mobileKeys.includes(entry.key))
-  expect(unresolved, `窄屏没有选中项：${JSON.stringify(unresolved)}`).toEqual([])
+  expect(unresolved, `窄屏底栏没有选中项：${JSON.stringify(unresolved)}`).toEqual([])
   expect(resolveActiveKey(mobileKeys, '/campus')).toBe('life')
   expect(resolveActiveKey(mobileKeys, '/student-rules')).toBe('life')
   expect(resolveActiveKey(mobileKeys, '/hot')).toBe('life')
+  // 账号族页面不再误亮底栏，改由顶栏右上角「我的」按钮挂载 aria-current="page"
+  for (const route of ['/me', '/login', '/feedback', '/sources']) {
+    expect(resolveActiveKey(mobileKeys, route), `${route} 不应误亮底栏`).toBeNull()
+    expect(sections.find(entry => matchesSectionPath(route, entry.prefix))?.key, `${route} 应归属 me 页族`).toBe('me')
+  }
 })
 
 test('桌面页面族全部有选中项', () => {
@@ -149,13 +157,15 @@ test('导航 key 都在 NavigationKey 联合类型内', () => {
   for (const key of Object.keys(fallbacks)) expect(keys).toContain(key)
 })
 
-test('窄屏底栏 5 列，两处选中态都用 aria-current', () => {
-  // T-033：窄屏底栏换成全局 ShellDock，5 等分与两处选中态都落在它里面。
-  expect(dockSource.match(/grid-template-columns: repeat\(5, minmax\(0, 1fr\)\)/g)?.length).toBe(1)
+test('窄屏底栏 4 列，底栏与顶栏账号入口都用 aria-current', () => {
+  expect(dockSource.match(/grid-template-columns: repeat\(4, minmax\(0, 1fr\)\)/g)?.length).toBe(1)
   expect(dockSource.match(/:aria-current="/g)?.length).toBe(1)
   expect(layoutSource).toContain('v-for="item in desktopNavigation"')
   expect(layoutSource).toContain(':items="mobileNavigation"')
   expect(layoutSource).toContain('aria-label="移动端主导航"')
+  expect(layoutSource).toContain(':to="isAuthenticated ? \'/me\' : \'/login\'"')
+  expect(layoutSource).toContain(':aria-label="isAuthenticated ? \'我的（个人中心）\' : \'我的（登录）\'"')
+  expect(layoutSource).toContain(':aria-current="isMeSection ? \'page\' : undefined"')
 })
 
 test('360px 页头两行布局，分段器不再绝对定位居中', () => {

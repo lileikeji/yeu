@@ -215,13 +215,14 @@ test('地图 SDK 加载失败时保留地点列表和重试说明', async ({ pag
 
 test('地图显示设置可切换名称图层并关闭面板', async ({ page }) => {
   await page.goto('/map')
-  await ensureSheetExpanded(page)
 
-  // 桌面工具条叫「地图显示设置」，手机面板头叫「打开地图显示设置」；同名会让 getByRole 命中两个。
+  // 桌面工具条叫「地图显示设置」，手机顶栏右侧叫「打开地图显示设置」；移动端折叠态即可一步直达。
   const settingsTrigger = page
     .getByRole('button', { name: /^(?:打开)?地图显示设置$/, exact: true })
     .filter({ visible: true })
-  await settingsTrigger.first().click()
+  await expect(settingsTrigger).toHaveCount(1)
+  await settingsTrigger.click()
+  await expect(settingsTrigger).toHaveAttribute('aria-expanded', 'true')
   const settings = page.getByRole('region', { name: '地图显示设置' })
   await expect(settings).toBeVisible()
 
@@ -232,6 +233,7 @@ test('地图显示设置可切换名称图层并关闭面板', async ({ page }) 
 
   await settings.getByRole('button', { name: '关闭地图显示设置' }).click()
   await expect(settings).toBeHidden()
+  await expect(settingsTrigger).toHaveAttribute('aria-expanded', 'false')
 })
 
 test('PWA 清单有效且浏览器可完成 Service Worker 更新检查', async ({ page }) => {

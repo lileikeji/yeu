@@ -345,16 +345,34 @@ const sheetTransitioning = ref(false)
 const busEtaLayerElement = ref<HTMLElement | null>(null)
 const sidebarCollapsed = ref(false)
 const displaySettingsOpen = ref(false)
-// 2026-11-23：面板「从按钮长出来」需要按钮现场几何，所以在打开那一刻把 currentTarget 记下来。
+const sharedDisplaySettingsOpen = useState<boolean>('map:display-settings-open', () => false)
+const sharedDisplaySettingsOrigin = useState<{ x: number, y: number } | null>('map:display-settings-origin', () => null)
+// 面板「从按钮长出来」需要按钮现场几何，所以在打开那一刻把触发点坐标记下来。
 const displaySettingsTriggerPoint = shallowRef<{ x: number, y: number } | null>(null)
 
 function toggleDisplaySettings(event?: MouseEvent): void {
   const nextOpen = !displaySettingsOpen.value
-  // 齿轮按钮在面板标题行，面板一开面板就会收起，按钮跟着消失 —— 所以位移原点的坐标必须在这一刻量。
   if (nextOpen && event) displaySettingsTriggerPoint.value = readTriggerPoint(event.currentTarget as Element)
   displaySettingsOpen.value = nextOpen
   if (nextOpen) mobileSheetState.value = 'collapsed'
 }
+
+watch(sharedDisplaySettingsOpen, (open) => {
+  if (open && sharedDisplaySettingsOrigin.value) {
+    displaySettingsTriggerPoint.value = sharedDisplaySettingsOrigin.value
+  }
+  if (displaySettingsOpen.value !== open) {
+    displaySettingsOpen.value = open
+  }
+  if (open) mobileSheetState.value = 'collapsed'
+})
+
+watch(displaySettingsOpen, (open) => {
+  if (sharedDisplaySettingsOpen.value !== open) {
+    sharedDisplaySettingsOpen.value = open
+  }
+  if (!open) sharedDisplaySettingsOrigin.value = null
+})
 
 /** 显示设置面板的入场原点 = 刚才那个齿轮按钮。 */
 function applyDisplaySettingsOrigin(element: Element): void {
@@ -2509,6 +2527,9 @@ onBeforeUnmount(() => {
   document.removeEventListener('visibilitychange', handleActivityVisibility)
   window.removeEventListener('popstate', handleSheetPopState)
   window.removeEventListener('keydown', handleSheetKeydown)
+  displaySettingsOpen.value = false
+  sharedDisplaySettingsOpen.value = false
+  sharedDisplaySettingsOrigin.value = null
   sheetHistoryPushed = false
   suppressNextPop = false
 })
@@ -2793,6 +2814,9 @@ function handleSheetKeydown(event: KeyboardEvent): void {
 // 离开地图页时把守卫层标记作废：SPA 删不掉已压入的历史条目，但可以让它退化成一条普通记录，
 // 下次回到地图不会被当成「面板已经压过一层」，否则每来一次都会再压一条同 URL 的记录。
 onBeforeRouteLeave(() => {
+  displaySettingsOpen.value = false
+  sharedDisplaySettingsOpen.value = false
+  sharedDisplaySettingsOrigin.value = null
   if (!sheetHistoryPushed) return
   sheetHistoryPushed = false
   suppressNextPop = false
@@ -3116,18 +3140,6 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
             <p class="truncate text-[15px] font-semibold text-zinc-900 dark:text-zinc-100">
               我的地图
             </p>
-            <!-- CR-12：桌面端的显示设置入口在右侧工具条（hidden md:flex），手机这里补一个图标按钮，开的是同一个面板。 -->
-            <button
-              type="button"
-              class="flex size-8 shrink-0 items-center justify-center rounded-md text-zinc-500 dark:text-zinc-400"
-              aria-label="打开地图显示设置"
-              @click="toggleDisplaySettings($event)"
-            >
-              <UIcon
-                name="i-lucide-sliders-horizontal"
-                class="size-4"
-              />
-            </button>
           </div>
           <!-- 三态入口收成一个文字按钮：mockup（18-地图页-真折射手机.png）里只有「收起 / 展开」；
              三个 chevron 图标在 390px 宽下把标题挤掉，用户也分不清 minus 是三态里的哪个。 -->
@@ -4521,18 +4533,15 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
 
 @media (max-width: 767px) {
   /*
-   * 窄屏：工具栏占着右上角，控件挪到它正下方并右边缘对齐。
-   * 18.875rem(302px) = 工具栏 bottom(343) − ctrl 容器 top(49) + 8px 间隙。
-   * ⚠️ 该值耦合了「移动端工具栏 = 7 个 40px 按钮 + 2px 边框」这一事实：
-   * 工具栏按钮增减、或 .maplibregl-ctrl button 的移动端 40px 再调整，
-   * 都需要重新量算这个 margin-top，否则控件会静默错位。
+   * 窄屏：右侧已无 7 键垂直工具栏，缩放控件贴合画布内分类 chips（8px 上边距 + 42px 高）下方 10px 处；
+   * 44px 顶栏在 main.map-page 外部不叠加，因此 margin-top 取 3.75rem（60px）。
    */
   .map-workspace .maplibregl-ctrl-top-right .map-zoom-dock {
-    margin-top: 18.875rem;
+    margin-top: 3.75rem;
     margin-right: 0.75rem;
   }
 
-  /* 覆盖后面 44px 的全局规则，与移动端工具栏 button（size-10）一致。 */
+  /* 覆盖后面 44px 的全局规则，保持移动端紧凑 40px 触控尺寸。 */
   .map-workspace .maplibregl-ctrl-top-right .map-zoom-dock button {
     width: 40px;
     height: 40px;
