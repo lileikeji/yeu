@@ -10,6 +10,41 @@ const source = ref<'' | 'wechat' | 'direct' | 'miniapp'>('')
 const keyword = ref('')
 const page = ref(1)
 
+interface WechatFansAccount {
+  slot: 'primary' | 'alt'
+  appIdHint: string
+  configured: boolean
+  total: number | null
+  fetchedAt: number | null
+  error: string | null
+  wechatErrorCode: number | null
+}
+
+const fansAccounts = ref<WechatFansAccount[]>([])
+const fansLoading = ref(false)
+
+function fansStatusLabel(account: WechatFansAccount): string {
+  if (account.total !== null) return ''
+  if (!account.configured) return '未配置'
+  // 48001：公众号未开通「用户管理」接口权限，微信侧直接拒绝，不是站点故障。
+  if (account.wechatErrorCode === 48001) return '接口未授权'
+  return '获取失败'
+}
+
+async function loadFans() {
+  fansLoading.value = true
+  try {
+    const data = await adminFetch<{ accounts: WechatFansAccount[] }>(
+      '/api/admin/competition/popularity/wechat-fans'
+    )
+    fansAccounts.value = data.accounts
+  } catch {
+    fansAccounts.value = []
+  } finally {
+    fansLoading.value = false
+  }
+}
+
 const summary = computed(() => report.value?.summary ?? null)
 
 const statCards = computed(() => {
@@ -65,7 +100,10 @@ function changePage(next: number) {
 }
 
 watch(source, () => changeRange(range.value))
-onMounted(load)
+onMounted(() => {
+  load()
+  void loadFans()
+})
 </script>
 
 <template>
@@ -149,6 +187,37 @@ onMounted(load)
           {{ card.hint }}
         </p>
       </div>
+    </div>
+
+    <div
+      v-if="fansAccounts.length"
+      class="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-zinc-200 px-3 py-2 text-xs dark:border-zinc-800"
+    >
+      <span class="font-medium text-zinc-500 dark:text-zinc-400">
+        公众号粉丝总数（微信后台口径）
+      </span>
+      <span
+        v-for="account in fansAccounts"
+        :key="account.slot"
+        class="flex items-center gap-1 text-zinc-700 dark:text-zinc-300"
+      >
+        <span class="text-zinc-400">{{ account.slot === 'primary' ? '主号' : '副号' }}</span>
+        <b v-if="account.total !== null" class="tabular-nums text-zinc-900 dark:text-zinc-100">{{ account.total }}</b>
+        <span
+          v-else
+          class="text-amber-600"
+          :title="account.error ?? ''"
+        >{{ fansStatusLabel(account) }}</span>
+        <span v-if="account.appIdHint" class="text-[11px] text-zinc-400">{{ account.appIdHint }}</span>
+      </span>
+      <button
+        type="button"
+        class="ml-auto text-[11px] text-zinc-500 underline-offset-2 hover:underline disabled:opacity-50"
+        :disabled="fansLoading"
+        @click="loadFans"
+      >
+        {{ fansLoading ? '刷新中…' : '刷新' }}
+      </button>
     </div>
 
     <p

@@ -35,19 +35,22 @@ export interface WechatJsSdkSignature {
   ]
 }
 
-let tokenCache: CachedCredential | null = null
-let ticketCache: CachedCredential | null = null
-let tokenPromise: Promise<string> | null = null
-let ticketPromise: Promise<string> | null = null
+// 一个进程可能同时服务多个公众号（主号 + 副号）：缓存必须按 appId 分槽，
+// 否则交替取 token 会互相覆盖，且微信侧旧 token 会在 5 分钟后失效。
+const tokenCache = new Map<string, CachedCredential>()
+const ticketCache = new Map<string, CachedCredential>()
+const tokenPromises = new Map<string, Promise<string>>()
+const ticketPromises = new Map<string, Promise<string>>()
 
 function credentialExpiresAt(expiresIn: number | undefined): number {
   const lifetimeSeconds = Math.max(60, Math.min(7200, Number(expiresIn) || 7200) - 300)
   return Date.now() + lifetimeSeconds * 1000
 }
 
-function cachedValue(cache: CachedCredential | null, appId: string): string | null {
-  if (!cache || cache.appId !== appId || cache.expiresAt <= Date.now()) return null
-  return cache.value
+function cachedValue(cache: Map<string, CachedCredential>, appId: string): string | null {
+  const entry = cache.get(appId)
+  if (!entry || entry.expiresAt <= Date.now()) return null
+  return entry.value
 }
 
 function wechatApiError(operation: string, payload: { errcode?: number, errmsg?: string }): Error {
@@ -88,57 +91,74 @@ async function requestWechatJson<T>(url: URL): Promise<T> {
   return await response.json() as T
 }
 
-async function fetchAccessToken(appId: string, appSecret: string): Promise<string> {
+/**
+ * 取公众号 access_token（进程内按 appId 缓存到过期前 5 分钟）。
+ * 关注/粉丝数等其他微信开放接口也必须走这里，重复自建获取会让旧 token 提前失效。
+ */
+export async function getWechatAccessToken(appId: string, appSecret: string): Promise<string> {
   const cached = cachedValue(tokenCache, appId)
   if (cached) return cached
-  if (tokenPromise) return await tokenPromise
+  const pending = tokenPromises.get(appId)
+  if (pending) return await pending
 
-  tokenPromise = (async () => {
+  const promise = (async () => {
     const url = new URL('https://api.weixin.qq.com/cgi-bin/token')
     url.searchParams.set('grant_type', 'client_credential')
     url.searchParams.set('appid', appId)
     url.searchParams.set('secret', appSecret)
     const payload = await requestWechatJson<WechatTokenResponse>(url)
     if (!payload.access_token || payload.errcode) throw wechatApiError('access_token', payload)
-    tokenCache = {
+    tokenCache.set(appId, {
       appId,
       value: payload.access_token,
       expiresAt: credentialExpiresAt(payload.expires_in)
-    }
+    })
     return payload.access_token
   })()
 
+  tokenPromises.set(appId, promise)
   try {
-    return await tokenPromise
+    return await promise
   } finally {
-    tokenPromise = null
+    tokenPromises.delete(appId)
   }
+}
+
+/** 微信侧报 token 失效（40001/42001）时丢掉本地缓存，下次调用重新获取。 */
+export function invalidateWechatAccessToken(appId?: string): void {
+  if (appId) {
+    tokenCache.delete(appId)
+    return
+  }
+  tokenCache.clear()
 }
 
 async function fetchJsApiTicket(appId: string, appSecret: string): Promise<string> {
   const cached = cachedValue(ticketCache, appId)
   if (cached) return cached
-  if (ticketPromise) return await ticketPromise
+  const pending = ticketPromises.get(appId)
+  if (pending) return await pending
 
-  ticketPromise = (async () => {
-    const accessToken = await fetchAccessToken(appId, appSecret)
+  const promise = (async () => {
+    const accessToken = await getWechatAccessToken(appId, appSecret)
     const url = new URL('https://api.weixin.qq.com/cgi-bin/ticket/getticket')
     url.searchParams.set('access_token', accessToken)
     url.searchParams.set('type', 'jsapi')
     const payload = await requestWechatJson<WechatTicketResponse>(url)
     if (!payload.ticket || payload.errcode) throw wechatApiError('jsapi_ticket', payload)
-    ticketCache = {
+    ticketCache.set(appId, {
       appId,
       value: payload.ticket,
       expiresAt: credentialExpiresAt(payload.expires_in)
-    }
+    })
     return payload.ticket
   })()
 
+  ticketPromises.set(appId, promise)
   try {
-    return await ticketPromise
+    return await promise
   } finally {
-    ticketPromise = null
+    ticketPromises.delete(appId)
   }
 }
 
@@ -203,8 +223,8 @@ export async function createWechatJsSdkSignature(input: {
 }
 
 export function clearWechatShareCachesForTests(): void {
-  tokenCache = null
-  ticketCache = null
-  tokenPromise = null
-  ticketPromise = null
+  tokenCache.clear()
+  ticketCache.clear()
+  tokenPromises.clear()
+  ticketPromises.clear()
 }
