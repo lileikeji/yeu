@@ -105,8 +105,8 @@ test('桌面浮层行为不变：overlay 分支与既有限高原样', () => {
 test('修正 01 F1+05：抽屉在 400 半屏内铺满，不再把面板顶到 548', () => {
   // 修正 02：transit 视图改走自己的高度助手（半屏 400 / 展开 548），不再和列表视图共用 326。
   assert.match(pageSource, /mapSheetView === 'transit'\s*\?\s*resolveTransitSheetHeightClass\(mobileSheetState\)/)
-  assert.match(presentationSource, /half: 'max-md:!h-\[400px\]'/)
-  assert.match(presentationSource, /expanded: 'max-md:!h-\[min\(548px,calc\(100%_-_0\.75rem\)\)\]'/)
+  assert.match(presentationSource, /half: 'max-md:!h-\[min\(400px,max\(0px,min\(548px,calc\(var\(--map-workspace-h,100dvh\)_-_0\.75rem\)\)\)\)\]'/)
+  assert.match(presentationSource, /expanded: 'max-md:!h-\[max\(0px,min\(548px,calc\(var\(--map-workspace-h,100dvh\)_-_0\.75rem\)\)\)\]'/)
   assert.match(pageSource, /function handleTransitDrawerChange\(open: boolean\): void \{/)
   assert.doesNotMatch(pageSource, /transitDrawerRaised\.value = true/)
   assert.match(pageSource, /@update:drawer-open="handleTransitDrawerChange\(\$event\)"/)

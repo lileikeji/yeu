@@ -1059,8 +1059,11 @@ function onToggle(event: Event): void {
   transition-behavior: allow-discrete;
 }
 
-.pin-popover:popover-open:where(:not([data-closing])),
-.pin-popover[data-placement='fallback']:not([hidden]):where(:not([data-closing])) {
+.pin-popover:popover-open:where(:not([data-closing])) {
+  opacity: 1;
+}
+
+.pin-popover:not([popover])[data-placement='fallback']:not([hidden]):where(:not([data-closing])) {
   opacity: 1;
 }
 
@@ -1076,8 +1079,13 @@ function onToggle(event: Event): void {
     scale: 0.94;
   }
 
-  .pin-popover:popover-open:where(:not([data-closing])),
-  .pin-popover[data-placement='fallback']:not([hidden]):where(:not([data-closing])) {
+  .pin-popover:popover-open:where(:not([data-closing])) {
+    opacity: 1;
+    translate: 0 0;
+    scale: 1;
+  }
+
+  .pin-popover:not([popover])[data-placement='fallback']:not([hidden]):where(:not([data-closing])) {
     opacity: 1;
     translate: 0 0;
     scale: 1;

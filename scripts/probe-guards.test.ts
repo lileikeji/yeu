@@ -12,7 +12,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { collectFpsProblems } from './probe-fps.mjs'
-import { comparisonProblems } from './probe-glass-parity.mjs'
+import { checkParity, comparisonProblems } from './probe-glass-parity.mjs'
 import { SCENARIOS, lineElements, selectScenarios } from './probe-overlay-parity.mjs'
 
 const SCENARIO_NAMES = ['half-static', 'half-drag', 'expanded-static', 'expanded-drag']
@@ -214,4 +214,61 @@ test('OVERLAY_SCENARIOS 正常过滤，缺省返回全部八场景', () => {
   assert.deepEqual(selectScenarios('pins200-near,line-far').map(item => item.label), ['pins200-near', 'line-far'])
   assert.equal(selectScenarios(null).length, SCENARIOS.length)
   assert.equal(SCENARIOS.length, 8)
+})
+
+test('checkParity 对旧 WebGL2 参考同步校验 target/quad 包含性与防双绘 backdropFilter', () => {
+  const rect = { left: 10, top: 120, width: 320, height: 240 }
+  const makePanel = (id: string, label: string, patch: Record<string, unknown> = {}) => ({
+    id,
+    label,
+    oldEngine: 'webgl2',
+    newEngine: 'webgpu',
+    cssEngine: 'css',
+    oldRect: rect,
+    newRect: rect,
+    cssRect: rect,
+    oldBackdropFilter: 'none',
+    newBackdropFilter: 'none',
+    cssBackdropFilter: 'blur(12px)',
+    cssGlassCanvasCount: 0,
+    cssInBounds: true,
+    oldTargets: id,
+    oldQuads: id,
+    newTargets: id,
+    newQuads: id,
+    dockRect: { left: 10, top: 60, width: 320, height: 44 },
+    rect,
+    comparison: { mean: 0.4, diffPercent: 0.2 },
+    oldFrames: 12,
+    newFrames: 12,
+    cssFrames: 12,
+    oldErrors: [],
+    newErrors: [],
+    cssErrors: [],
+    ...patch
+  })
+  const buildParityRun = (panelPatch: Record<string, unknown> = {}) => ({
+    oldInfo: { engine: 'webgl2', scale: '50 m', mapCanvas: { width: 780, height: 1688, clientWidth: 390, clientHeight: 844 } },
+    newInfo: { engine: 'webgpu', scale: '50 m', adapter: { fallback: false, software: false }, glassRect: rect, mapCanvas: { width: 780, height: 1688, clientWidth: 390, clientHeight: 844 } },
+    negativeInfo: { engine: 'css', scale: '50 m', glassRect: rect },
+    oldElapsedMs: 1200,
+    newElapsedMs: 1200,
+    negativeElapsedMs: 1200,
+    oldErrors: [],
+    newErrors: [],
+    negativeErrors: [],
+    comparison: { mean: 0.5, diffPercent: 0.3 },
+    negative: { mean: 1.5, diffPercent: 2.0 },
+    canvasContribution: { mean: 1.5, diffPercent: 2.0 },
+    panels: [
+      makePanel('display-settings', '显示设置', panelPatch),
+      makePanel('transit-panel', '校外公交'),
+      makePanel('bus-panel', '叮叮车')
+    ]
+  })
+
+  assert.deepEqual(checkParity(buildParityRun()), [])
+  assert.match(checkParity(buildParityRun({ oldTargets: '' })).join(' '), /未进入旧引擎 target 列表/)
+  assert.match(checkParity(buildParityRun({ oldQuads: '' })).join(' '), /未进入旧引擎实际 quad 列表/)
+  assert.match(checkParity(buildParityRun({ oldBackdropFilter: 'blur(12px)' })).join(' '), /旧引擎档仍叠 backdrop-filter/)
 })

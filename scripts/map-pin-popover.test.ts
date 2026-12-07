@@ -329,4 +329,12 @@ test('点位浮窗常驻并支持离散退场：独立 transition-behavior、dat
   assert.match(popoverSource, /data-closing/)
   assert.match(popoverSource, /@media \(prefers-reduced-motion: reduce\)/)
   assert.match(popoverSource, /function onToggle\(event: Event\): void \{[\s\S]{0,360}?el\.matches\(':popover-open'\)/, 'onToggle 处理 closed 时需检查当前 popover 状态防同帧关开竞态')
+  // :popover-open 与降级 fallback 选择器必须拆开书写，避免不支持 :popover-open 的老浏览器丢弃整条规则；
+  // 且降级规则限定在 :not([popover])，不干扰原生 popover 的离散退场。
+  assert.doesNotMatch(styleSection, /:popover-open[^;{]*,[^;{]*data-placement='fallback'/, ':popover-open 不得与 fallback 选择器合并在同一逗号列表')
+  assert.equal(
+    (styleSection.match(/\.pin-popover:not\(\[popover\]\)\[data-placement='fallback'\]:not\(\[hidden\]\):where\(:not\(\[data-closing\]\)\)/g) || []).length,
+    2,
+    '基础态与非 reduced-motion 态均应提供独立的 :not([popover]) fallback 可见性规则'
+  )
 })

@@ -30,7 +30,7 @@ test('map place details use compact mobile and desktop-only floating panels', ()
   assert.match(pageSource, /ref="mobileSheetElement"/)
   assert.match(pageSource, /@pointerdown="handleMobileSheetPointerDown"/)
   assert.match(pageSource, /@pointermove="handleMobileSheetPointerMove"/)
-  assert.match(pageSource, /@pointerup="finishMobileSheetDrag\(\$event\.pointerId\)"/)
+  assert.match(pageSource, /@pointerup="finishMobileSheetDrag\(\$event\.pointerId, \$event\.timeStamp\)"/)
   assert.match(pageSource, /data-sheet-drag-handle/)
   assert.match(pageSource, /上下拖动地点面板/)
   assert.match(pageSource, /explicitDragHandle/)
@@ -121,7 +121,7 @@ test('mobile sheet half height is pinned by the max-md breakpoint', () => {
     /mapSheetView !== 'bus' && mapSheetView !== 'transit' && mapSheetView !== 'activity' && sheetHydrated && !mobileSheetDragging && !sheetStageActive && mobileSheetState === 'half'\s*\?\s*SHEET_HALF_326\s*:\s*''/,
     '半屏高度必须挂在水合完成 + 非拖拽/非双相舞台 + half 的守卫上，无条件挂 max-md 会把 expanded 也压成 326'
   )
-  assert.equal((pageSource.match(/max-md:!h-\[326px\]/g) || []).length, 1, '半屏高度类只应出现一次')
+  assert.equal((pageSource.match(/max-md:!h-\[min\(326px,max\(0px,calc\(\(var\(--map-workspace-h,100dvh\)_-_12px\)_\*_0\.65\)\)\)\]/g) || []).length, 1, '半屏高度类只应出现一次')
 })
 
 test('mobile sheet collapsed state collapses via the max-md breakpoint', () => {

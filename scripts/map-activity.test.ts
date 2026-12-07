@@ -82,11 +82,11 @@ test('T-041 阶段4：活动面板锚点 326/548，不存在 84 残条', () => {
   assert.match(anchors, /collapsed: 0/)
   assert.match(anchors, /const half = Math\.min\(326, limit\)/)
   assert.match(anchors, /const limit = Math\.max\(0, Math\.min\(548, fallback\.expanded - 80\)\)/)
-  // 326 已抽成 SHEET_HALF_326 常量；活动分支再收一道容器上限，矮容器里不能压过锚点。
-  assert.match(index, /const SHEET_HALF_326 = 'max-md:!h-\[326px\]'/, '半屏 326 抽成常量')
-  assert.match(index, /const SHEET_ACTIVITY_HALF = 'max-md:!h-\[min\(326px,calc\(100%_-_5\.75rem\)\)\]'/, '活动半屏必须与展开同口径收容器上限')
+  // 半屏常量与活动半屏/展开类都由工作区变量 --map-workspace-h 派生，矮容器里不能压过锚点。
+  assert.match(index, /const SHEET_HALF_326 = 'max-md:!h-\[min\(326px,max\(0px,calc\(\(var\(--map-workspace-h,100dvh\)_-_12px\)_\*_0\.65\)\)\)\]'/, '半屏 326 抽成工作区派生常量')
+  assert.match(index, /const SHEET_ACTIVITY_HALF = 'max-md:!h-\[min\(326px,max\(0px,min\(548px,calc\(var\(--map-workspace-h,100dvh\)_-_5\.75rem\)\)\)\)\]'/, '活动半屏必须与展开同口径收工作区上限')
   assert.match(index, /mapSheetView === 'activity'[\s\S]{0,420}SHEET_ACTIVITY_HALF/)
-  assert.match(index, /mapSheetView === 'activity'[\s\S]{0,420}max-md:!h-\[min\(548px,calc\(100%_-_5\.75rem\)\)\]/)
+  assert.match(index, /mapSheetView === 'activity'[\s\S]{0,420}max-md:!h-\[max\(0px,min\(548px,calc\(var\(--map-workspace-h,100dvh\)_-_5\.75rem\)\)\)\]/)
 })
 
 test('T-041 阶段4：浮钮打开活动视图，行点击先收起再定位地点', () => {

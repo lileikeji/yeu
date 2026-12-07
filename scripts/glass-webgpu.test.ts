@@ -303,6 +303,8 @@ const panelFixture = (id: string) => ({
   cssBackdropFilter: 'blur(12px) saturate(1.15)',
   cssGlassCanvasCount: 0,
   cssInBounds: true,
+  oldTargets: `dock,${id}`,
+  oldQuads: `dock,${id}`,
   newTargets: `dock,${id}`,
   newQuads: `dock,${id}`,
   dockRect: id === 'display-settings' ? { left: 0, top: 52, width: 390, height: 42 } : null,
@@ -624,4 +626,79 @@ test('双 GPU 引擎对齐 13-tap 采样核、1/6 midSoft、135° 菲涅耳、�
   const fragEnd = glsl.indexOf('interface GlassPipeline')
   const shaderCode = glsl.slice(fragStart, fragEnd)
   assert.doesNotMatch(shaderCode, /\b(?:float|vec2|vec3|vec4)\s+half(?:2|X)?\b/, 'GLSL 不能使用保留字 half 作为变量名')
+})
+
+test('WebGPU 纹理上传冻结期间仍安装已 validation 通过的替换纹理，校验失败保留旧纹理', () => {
+  const wgsl = read('app/gpu/glass/webgpu.ts')
+  assert.match(wgsl, /private flushSettledUploads\(\): \{ sourceInstalled: boolean \}/)
+  // render() 必须在判定 due/uploadFrozen 之前先消费 settled 的替换纹理，避免过渡期滞留 1x1 占位
+  const renderSection = wgsl.slice(wgsl.indexOf('private render(): void'))
+  const flushIdx = renderSection.indexOf('this.flushSettledUploads()')
+  const dueIdx = renderSection.indexOf('const due =')
+  assert.ok(flushIdx > 0 && dueIdx > flushIdx, 'render() 应在检查 uploadFrozen/due 前调用 flushSettledUploads()')
+
+  const surface = new WebGpuGlassSurface() as unknown as {
+    midSoftTexture: { id: string, destroy: () => void }
+    midSoftTextureWidth: number
+    midSoftTextureHeight: number
+    pendingMidSoft: {
+      texture: { id: string, destroy: () => void }
+      width: number
+      height: number
+      captureWidth: number
+      captureHeight: number
+      previous: { id: string, destroy: () => void } | null
+      settled: boolean
+      error: GPUError | null
+    } | null
+    bindGroup: unknown
+    uploadFrozen: boolean
+    failures: { softTexture: number }
+    flushSettledUploads: () => { sourceInstalled: boolean }
+  }
+
+  let destroyedOld = false
+  let destroyedFailed = false
+  const oldTex = { id: 'old-mid', destroy: () => { destroyedOld = true } }
+  const goodTex = { id: 'new-mid', destroy: () => {} }
+  const badTex = { id: 'bad-mid', destroy: () => { destroyedFailed = true } }
+
+  // 冻结期间，已 settled 且无错的 midSoft 必须安装并销毁旧纹理
+  surface.uploadFrozen = true
+  surface.midSoftTexture = oldTex
+  surface.midSoftTextureWidth = 1
+  surface.midSoftTextureHeight = 1
+  surface.bindGroup = { existing: true }
+  surface.pendingMidSoft = {
+    texture: goodTex,
+    width: 130,
+    height: 267,
+    captureWidth: 130,
+    captureHeight: 267,
+    previous: oldTex,
+    settled: true,
+    error: null
+  }
+  surface.flushSettledUploads()
+  assert.equal(surface.midSoftTexture, goodTex)
+  assert.equal(surface.midSoftTextureWidth, 130)
+  assert.equal(surface.midSoftTextureHeight, 267)
+  assert.equal(surface.bindGroup, null)
+  assert.equal(destroyedOld, true)
+
+  // 校验失败时销毁新纹理并保留上一张有效纹理
+  surface.pendingMidSoft = {
+    texture: badTex,
+    width: 200,
+    height: 300,
+    captureWidth: 200,
+    captureHeight: 300,
+    previous: goodTex,
+    settled: true,
+    error: { message: 'validation failed' } as GPUError
+  }
+  surface.flushSettledUploads()
+  assert.equal(surface.midSoftTexture, goodTex)
+  assert.equal(destroyedFailed, true)
+  assert.equal(surface.failures.softTexture, 1)
 })

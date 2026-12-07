@@ -677,30 +677,75 @@ export class WebGpuGlassSurface implements GlassSurface {
     })
   }
 
-  private upload(capture: GlassCapture, bbox: GlassBBox): boolean {
-    const device = this.device
-    if (!device) return false
+  /** 安装已完成 validation 校验的待替换纹理：与是否冻结新采集解耦，避免过渡期间滞留 1x1 占位纹理。 */
+  private flushSettledUploads(): { sourceInstalled: boolean } {
+    let sourceInstalled = false
     const pending = this.pendingSource
-    if (pending) {
-      // 上一轮分配还在等 validation 结果：继续用旧纹理，校验通过才安装。
-      if (!pending.settled) return false
+    if (pending?.settled) {
       this.pendingSource = null
       if (pending.error) {
         pending.texture.destroy()
         this.failures.sourceTexture += 1
         this.canvas?.setAttribute('data-glass-error', 'source-upload: ' + pending.error.message)
-        return false
+      } else {
+        this.sourceTexture = pending.texture
+        this.textureWidth = pending.width
+        this.textureHeight = pending.height
+        this.captureWidth = pending.captureWidth
+        this.captureHeight = pending.captureHeight
+        if (pending.bbox) this.uploadedBBox = pending.bbox
+        this.bindGroup = null
+        this.textureUploaded = true
+        this.lastUploadAt = performance.now()
+        pending.previous?.destroy()
+        sourceInstalled = true
       }
-      this.sourceTexture = pending.texture
-      this.textureWidth = pending.width
-      this.textureHeight = pending.height
-      this.captureWidth = pending.captureWidth
-      this.captureHeight = pending.captureHeight
-      if (pending.bbox) this.uploadedBBox = pending.bbox
-      this.bindGroup = null
-      this.textureUploaded = true
-      this.lastUploadAt = performance.now()
-      pending.previous?.destroy()
+    }
+
+    const pendingMidSoft = this.pendingMidSoft
+    if (pendingMidSoft?.settled) {
+      this.pendingMidSoft = null
+      if (pendingMidSoft.error) {
+        pendingMidSoft.texture.destroy()
+        this.failures.softTexture += 1
+        this.canvas?.setAttribute('data-glass-error', 'mid-soft-upload: ' + pendingMidSoft.error.message)
+      } else {
+        this.midSoftTexture = pendingMidSoft.texture
+        this.midSoftTextureWidth = pendingMidSoft.width
+        this.midSoftTextureHeight = pendingMidSoft.height
+        this.bindGroup = null
+        pendingMidSoft.previous?.destroy()
+      }
+    }
+
+    const pendingSoft = this.pendingSoft
+    if (pendingSoft?.settled) {
+      this.pendingSoft = null
+      if (pendingSoft.error) {
+        pendingSoft.texture.destroy()
+        this.failures.softTexture += 1
+        this.canvas?.setAttribute('data-glass-error', 'soft-upload: ' + pendingSoft.error.message)
+      } else {
+        this.softTexture = pendingSoft.texture
+        this.softTextureWidth = pendingSoft.width
+        this.softTextureHeight = pendingSoft.height
+        this.bindGroup = null
+        pendingSoft.previous?.destroy()
+      }
+    }
+
+    return { sourceInstalled }
+  }
+
+  private upload(capture: GlassCapture, bbox: GlassBBox): boolean {
+    const device = this.device
+    if (!device) return false
+    const { sourceInstalled } = this.flushSettledUploads()
+    if (this.pendingSource) {
+      // 上一轮分配还在等 validation 结果：继续用旧纹理，校验通过才安装。
+      return false
+    }
+    if (sourceInstalled) {
       this.uploadMidSoft(capture)
       this.uploadSoft(capture)
       return true
@@ -799,23 +844,7 @@ export class WebGpuGlassSurface implements GlassSurface {
     const midSoft = capture.midSoft
     const width = midSoft.width
     const height = midSoft.height
-    const pending = this.pendingMidSoft
-    if (pending) {
-      if (!pending.settled) return
-      this.pendingMidSoft = null
-      if (pending.error) {
-        pending.texture.destroy()
-        this.failures.softTexture += 1
-        this.canvas?.setAttribute('data-glass-error', 'mid-soft-upload: ' + pending.error.message)
-        return
-      }
-      this.midSoftTexture = pending.texture
-      this.midSoftTextureWidth = pending.width
-      this.midSoftTextureHeight = pending.height
-      this.bindGroup = null
-      pending.previous?.destroy()
-      return
-    }
+    if (this.pendingMidSoft) return
     const texture = this.midSoftTexture
     if (!texture || this.midSoftTextureWidth !== width || this.midSoftTextureHeight !== height) {
       let created: GPUTexture
@@ -893,23 +922,7 @@ export class WebGpuGlassSurface implements GlassSurface {
     const soft = capture.soft
     const width = soft.width
     const height = soft.height
-    const pending = this.pendingSoft
-    if (pending) {
-      if (!pending.settled) return
-      this.pendingSoft = null
-      if (pending.error) {
-        pending.texture.destroy()
-        this.failures.softTexture += 1
-        this.canvas?.setAttribute('data-glass-error', 'soft-upload: ' + pending.error.message)
-        return
-      }
-      this.softTexture = pending.texture
-      this.softTextureWidth = pending.width
-      this.softTextureHeight = pending.height
-      this.bindGroup = null
-      pending.previous?.destroy()
-      return
-    }
+    if (this.pendingSoft) return
     const texture = this.softTexture
     if (!texture || this.softTextureWidth !== width || this.softTextureHeight !== height) {
       let created: GPUTexture
@@ -1029,6 +1042,7 @@ export class WebGpuGlassSurface implements GlassSurface {
       this.clear()
       return
     }
+    this.flushSettledUploads()
     const now = performance.now()
     const due = !this.textureUploaded || (!this.uploadFrozen && now - this.lastUploadAt >= GLASS_UPLOAD_INTERVAL_MS)
     if (due) {

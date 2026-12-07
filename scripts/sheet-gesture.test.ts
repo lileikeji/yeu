@@ -11,7 +11,7 @@ import {
   shouldHandoffScrollToSheetDrag,
   useSheetSpringGesture
 } from '../app/composables/useSheetSpringGesture'
-import { resolveMobileSheetAnchors } from '../app/utils/map-presentation'
+import { resolveBusSheetAnchors, resolveMobileSheetAnchors } from '../app/utils/map-presentation'
 
 test('3 点 EMA 速度估计：恒速保真、方向反转及时响应、异常时间戳与 NaN 防护', () => {
   const tracker = createVelocityTracker()
@@ -224,7 +224,7 @@ test('createSheetGestureController 与 composable 壳层在 SSR 环境下安全�
 
   gesture.moveDrag(360, anchors, 32)
   gesture.moveDrag(420, anchors, 48)
-  const snap = gesture.endDrag(anchors, 'expanded')
+  const snap = gesture.endDrag(anchors, 'expanded', 48)
   assert.equal(snap.state, 'collapsed')
   assert.equal(snap.instant, false)
   assert.equal(gesture.snapshot().dragging, false)
@@ -235,7 +235,7 @@ test('createSheetGestureController 与 composable 壳层在 SSR 环境下安全�
   gesture.startDrag(400, anchors.expanded, 100)
   const clamped = gesture.moveDrag(250, anchors, 116)
   assert.equal(clamped, anchors.expanded)
-  const reducedSnap = gesture.endDrag(anchors, 'expanded')
+  const reducedSnap = gesture.endDrag(anchors, 'expanded', 116)
   assert.equal(reducedSnap.instant, true)
   assert.equal(gesture.shouldHandoffScroll(0, 10), true)
   assert.equal(gesture.shouldHandoffScroll(12, 10), false)
@@ -260,7 +260,7 @@ test('createSheetGestureController 与 composable 壳层在 SSR 环境下安全�
   const nextHeight = composable.moveDrag(320, anchors, 16)
   assert.ok(nextHeight > anchors.half)
   assert.equal(composable.moved.value, true)
-  const decision = composable.endDrag(anchors, 'half')
+  const decision = composable.endDrag(anchors, 'half', 16)
   assert.equal(decision.state, 'expanded')
   assert.equal(composable.dragging.value, false)
   assert.equal(composable.dragHeight.value, null)
@@ -289,4 +289,40 @@ test('createSheetGestureController 与 composable 壳层在 SSR 环境下安全�
     if (prevWindow === undefined) delete g.window
     else g.window = prevWindow
   }
+})
+
+test('快滑后按住停顿超过 120ms 再松手应按最近锚点落位，及时松手仍保留 flick 折叠', () => {
+  const anchors = resolveMobileSheetAnchors(844, 844)
+  const gesture = createSheetGestureController({ reducedMotion: () => false })
+
+  // 快滑向下后按住 200ms（> VELOCITY_MAX_GAP_MS）再松手：速度应归零，316px 吸附到最近的 half（326）
+  gesture.startDrag(400, anchors.half, 0)
+  gesture.moveDrag(410, anchors, 10)
+  const afterHold = gesture.endDrag(anchors, 'half', 210)
+  assert.equal(afterHold.reason, 'nearest')
+  assert.equal(afterHold.state, 'half')
+
+  // 同样速度但在 16ms 内及时松手：保留 flick 速度直达折叠
+  gesture.startDrag(400, anchors.half, 300)
+  gesture.moveDrag(410, anchors, 310)
+  const promptRelease = gesture.endDrag(anchors, 'half', 318)
+  assert.equal(promptRelease.state, 'collapsed')
+})
+
+test('短屏与退化叮叮车锚点下向上 flick 不得把抽屉拉矮，正常屏保留 326→548 过渡', () => {
+  const normalBus = resolveBusSheetAnchors(resolveMobileSheetAnchors(800, 800))
+  assert.deepEqual(normalBus, { collapsed: 84, half: 326, expanded: 548 })
+  const upNormal = resolveSnapState(326, -0.8, normalBus, 'half')
+  assert.equal(upNormal.state, 'expanded')
+  assert.equal(upNormal.targetHeight, 548)
+
+  const shortBus = resolveBusSheetAnchors(resolveMobileSheetAnchors(300, 300))
+  assert.ok(shortBus.collapsed <= shortBus.half && shortBus.half <= shortBus.expanded)
+  const upShort = resolveSnapState(shortBus.half, -0.8, shortBus, 'half')
+  assert.ok(upShort.targetHeight >= shortBus.half)
+
+  // 即使收到外部退化锚点（expanded < half），向上 flick 也不得选出更矮目标
+  const inverted = resolveSnapState(326, -0.8, { collapsed: 84, half: 326, expanded: 288 }, 'half')
+  assert.equal(inverted.state, 'half')
+  assert.equal(inverted.targetHeight, 326)
 })

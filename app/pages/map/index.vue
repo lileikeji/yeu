@@ -164,6 +164,8 @@ const mobileSheetState = ref<MobileSheetState>(initialSelectedPoiId ? 'collapsed
 // 面板会先整个展开、等 hydration 完再收起（用户 2026-11-15 截图：地图还在转圈，面板已经张开）。
 // 这里用 sheetHydrated 把「挂载前的手机面板」按折叠态渲染，桌面 md+ 不受影响。
 const sheetHydrated = ref(false)
+const mapWorkspaceElement = ref<HTMLElement | null>(null)
+const mapWorkspaceHeightPx = ref<number | null>(null)
 const mobileSheetStageElement = ref<HTMLElement | null>(null)
 const mobileSheetElement = ref<HTMLElement | null>(null)
 const sheetGesture = useSheetSpringGesture()
@@ -479,19 +481,20 @@ function applyDisplaySettingsOrigin(element: Element): void {
 const mapBaseStyle = ref<MapBaseStyle>('standard')
 const mapDisplayOptions = ref<MapDisplayOptions>({ ...defaultMapDisplayOptions })
 const mobileSheetHeightClass = computed(() => resolveMobileSheetHeightClass(mobileSheetState.value))
-// 半屏固定 326：手机活动视图与普通半屏共用同一个类串，抽成常量避免两条分支各写一份
-// （守门会数这个字面量出现次数，必须为 1）。
-const SHEET_HALF_326 = 'max-md:!h-[326px]'
+// 半屏上限 326 且跟工作区可用高度同口径收口：矮屏下不压过锚点，抽成常量避免重复写。
+const SHEET_HALF_326 = 'max-md:!h-[min(326px,max(0px,calc((var(--map-workspace-h,100dvh)_-_12px)_*_0.65)))]'
 // 活动视图的半屏也要跟着展开上限收：横屏这类矮容器里 326 会压过锚点算出的 half/expanded，
 // 拖到半屏反而判成展开。上限与 resolveActivitySheetAnchors 的 80px 让位同源。
-const SHEET_ACTIVITY_HALF = 'max-md:!h-[min(326px,calc(100%_-_5.75rem))]'
+const SHEET_ACTIVITY_HALF = 'max-md:!h-[min(326px,max(0px,min(548px,calc(var(--map-workspace-h,100dvh)_-_5.75rem))))]'
 /** 动效原点写进 .map-workspace 的自定义属性，面板与底栏共用同一套坐标。 */
 const sheetOriginCss = computed(() => (sheetOriginX.value === null ? '50%' : `${sheetOriginX.value}px`))
 const sheetOriginYCss = computed(() => (sheetOriginY.value === null ? '100%' : `${sheetOriginY.value}px`))
 const sheetTranslateXCss = computed(() => `${sheetTranslateX.value}px`)
 const mobileSheetStageStyle = computed(() => {
   if (!sheetStageActive.value || sheetStageHeight.value === null) return undefined
-  const parentHeight = mobileSheetStageElement.value?.offsetParent?.clientHeight
+  const parentHeight = mapWorkspaceElement.value?.getBoundingClientRect().height
+    ?? mobileSheetStageElement.value?.parentElement?.getBoundingClientRect().height
+    ?? mapWorkspaceHeightPx.value
     ?? (typeof window !== 'undefined' ? window.innerHeight : 844)
   const headroom = Math.min(SHEET_STAGE_SKIRT_PX, Math.max(0, parentHeight - sheetStageHeight.value - 12))
   return {
@@ -580,6 +583,7 @@ let glassLowFpsSamples = 0
 let webGpuGlass: WebGpuGlassSurface | null = null
 let webGpuGlassCanvas: HTMLCanvasElement | null = null
 let webGpuGlassMounting = false
+let webGpuGlassRemountPending = false
 const WEBGPU_GLASS_MAX_RETRIES = 3
 const WEBGPU_GLASS_RETRY_DELAY_MS = 350
 let webGpuGlassRetries = 0
@@ -890,8 +894,12 @@ async function mountWebGpuGlass(layer: HTMLElement): Promise<void> {
     webGpuGlass.resize(layer.clientWidth || 1, layer.clientHeight || 1, window.devicePixelRatio || 1)
     return
   }
-  if (webGpuGlassMounting) return
+  if (webGpuGlassMounting) {
+    webGpuGlassRemountPending = true
+    return
+  }
   webGpuGlassMounting = true
+  webGpuGlassRemountPending = false
   try {
     // 新引擎按灰度裁决进入：动态 import，未命中的设备不背这段 chunk。
     const [{ WebGpuGlassSurface }, { resolveGlassLevel }] = await Promise.all([
@@ -957,6 +965,10 @@ async function mountWebGpuGlass(layer: HTMLElement): Promise<void> {
     webGpuGlassCanvas = canvas
     surface.mount(canvas)
     const ready = await withTimeout(surface.ready, 3000, false)
+    if (webGpuGlass !== surface) {
+      surface.destroy()
+      return
+    }
     if (!ready) {
       // 管线失败：撤掉空画布；旧 canvas 若还在就恢复显示并续画，否则重新 attach。
       destroyWebGpuGlass()
@@ -978,10 +990,24 @@ async function mountWebGpuGlass(layer: HTMLElement): Promise<void> {
     }
   } finally {
     webGpuGlassMounting = false
+    const shouldReplay = webGpuGlassRemountPending
+    webGpuGlassRemountPending = false
+    const currentLayer = glassLayerElement.value
+    if (
+      shouldReplay
+      && !webGpuGlass
+      && currentLayer
+      && !isGlassCssForced()
+      && isWebGpuGlassRequested()
+      && shouldMountWebGpuGlass(currentLayer)
+    ) {
+      void mountWebGpuGlass(currentLayer)
+    }
   }
 }
 
 onBeforeUnmount(() => {
+  webGpuGlassRemountPending = false
   destroyWebGpuGlass()
   resetWebGpuGlassRetry()
   stopMapGlass()
@@ -990,6 +1016,7 @@ onBeforeUnmount(() => {
 async function syncMapGlass(): Promise<void> {
   if (!import.meta.client) return
   if (isGlassCssForced()) {
+    webGpuGlassRemountPending = false
     detachMapGlass()
     destroyWebGpuGlass()
     resetWebGpuGlassRetry()
@@ -997,6 +1024,7 @@ async function syncMapGlass(): Promise<void> {
     return
   }
   if (prefersReducedTransparency.value || !glassEnabled.value || window.innerWidth >= 768) {
+    webGpuGlassRemountPending = false
     detachMapGlass()
     destroyWebGpuGlass()
     resetWebGpuGlassRetry()
@@ -1336,8 +1364,8 @@ function hideBusSheet(): void {
 }
 
 function mobileSheetAnchors() {
-  const sheet = mobileSheetElement.value
-  const containerHeight = sheet?.parentElement?.getBoundingClientRect().height ?? 0
+  const workspace = mapWorkspaceElement.value ?? mobileSheetStageElement.value?.parentElement
+  const containerHeight = workspace?.getBoundingClientRect().height ?? mapWorkspaceHeightPx.value ?? 0
   const viewportHeight = typeof window === 'undefined' ? containerHeight : window.innerHeight
   const anchors = resolveMobileSheetAnchors(containerHeight, viewportHeight)
   if (mapSheetView.value === 'bus') return resolveBusSheetAnchors(anchors)
@@ -1363,7 +1391,7 @@ function cancelMobileSheetDrag(pointerId?: number): void {
   finishSheetSettle()
 }
 
-function finishMobileSheetDrag(pointerId?: number): void {
+function finishMobileSheetDrag(pointerId?: number, timestamp?: number): void {
   const sheet = mobileSheetElement.value
   if (pointerId !== undefined && sheet?.hasPointerCapture(pointerId)) {
     sheet.releasePointerCapture(pointerId)
@@ -1378,15 +1406,20 @@ function finishMobileSheetDrag(pointerId?: number): void {
   const tappedHandle = !mobileSheetDragMoved.value
     && mobileSheetDragFromHandle.value
     && mobileSheetDragStartHeight.value > 120
-  const decision = sheetGesture.endDrag(anchors, mobileSheetState.value)
+  const decision = sheetGesture.endDrag(anchors, mobileSheetState.value, timestamp)
   if (tappedHandle) {
     sheetDragEndedAt = Date.now()
     mobileSheetDragging.value = false
     mobileSheetDragPointerId.value = null
     mobileSheetDragHeight.value = null
     mobileSheetDragFromHandle.value = false
-    finishSheetSettle()
-    toggleMobileSheetHeight()
+    if (!sheetHydrated.value) {
+      finishSheetSettle()
+      return
+    }
+    const nextState: MobileSheetState = mobileSheetState.value === 'half' ? 'expanded' : 'half'
+    mobileSheetState.value = nextState
+    startSheetStageTransition(currentVisibleHeight, anchors[nextState], false)
     return
   }
   const nextState = tappedCollapsedBar ? 'half' : decision.state
@@ -1593,11 +1626,11 @@ function onSheetTouchMove(event: TouchEvent): void {
   }
 }
 
-function onSheetTouchEnd(): void {
+function onSheetTouchEnd(event: TouchEvent): void {
   const handoff = sheetTouchHandoff
   sheetTouchHandoff = null
   if (handoff?.active && mobileSheetDragging.value) {
-    finishMobileSheetDrag()
+    finishMobileSheetDrag(undefined, event.timeStamp)
   }
 }
 
@@ -2970,14 +3003,27 @@ onMounted(() => {
   glassEnabled.value = readGlassPreference()
   void syncMapGlass()
   syncMobileSheetLiveHeight()
-  // 面板高度实时回流给浮动件基线（稳态由 ResizeObserver 兜底，拖拽与双相过渡由 liveHeight 直接派生）
-  if (typeof ResizeObserver !== 'undefined' && mobileSheetElement.value) {
+  // 面板与工作区高度实时回流：工作区高度供稳态 CSS 与锚点同源计算，面板高度回流给浮动件基线
+  if (mapWorkspaceElement.value) {
+    const initialWorkspaceHeight = mapWorkspaceElement.value.getBoundingClientRect().height
+    if (initialWorkspaceHeight > 0) mapWorkspaceHeightPx.value = Math.round(initialWorkspaceHeight)
+  }
+  if (typeof ResizeObserver !== 'undefined' && (mobileSheetElement.value || mapWorkspaceElement.value)) {
     mobileSheetResizeObserver = new ResizeObserver((entries) => {
-      if (sheetStageActive.value) return
-      const height = entries[0]?.contentRect.height ?? 0
-      mobileSheetLiveHeightPx.value = height
+      for (const entry of entries) {
+        if (entry.target === mapWorkspaceElement.value) {
+          const nextWorkspaceHeight = Math.round(entry.contentRect.height)
+          if (nextWorkspaceHeight > 0) mapWorkspaceHeightPx.value = nextWorkspaceHeight
+          continue
+        }
+        if (entry.target === mobileSheetElement.value && !sheetStageActive.value) {
+          const height = entry.contentRect.height
+          mobileSheetLiveHeightPx.value = height
+        }
+      }
     })
-    mobileSheetResizeObserver.observe(mobileSheetElement.value)
+    if (mobileSheetElement.value) mobileSheetResizeObserver.observe(mobileSheetElement.value)
+    if (mapWorkspaceElement.value) mobileSheetResizeObserver.observe(mapWorkspaceElement.value)
   }
   if (mobileSheetElement.value) {
     mobileSheetElement.value.addEventListener('touchstart', onSheetTouchStart, { passive: true, capture: true })
@@ -3624,6 +3670,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
 
 <template>
   <div
+    ref="mapWorkspaceElement"
     class="map-workspace relative h-full min-h-0 overflow-hidden bg-[var(--surface)] overscroll-none md:grid md:grid-rows-1"
     :class="sidebarCollapsed ? 'md:grid-cols-1' : 'md:grid-cols-[18rem_minmax(0,1fr)]'"
     :data-glass-ready="mapGlassActive ? 'on' : 'off'"
@@ -3635,7 +3682,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
     :data-sheet-bloom="sheetBlooming ? 'on' : 'off'"
     :data-sheet-collapse="sheetCollapsePhase"
     :data-detached-dock="mapSheetView === 'bus' || mapSheetView === 'activity' ? 'on' : 'off'"
-    :style="{ '--map-mobile-dock': `${mobileDockBottom}px`, '--sheet-origin-x': sheetOriginCss, '--sheet-origin-y': sheetOriginYCss, '--sheet-tx': sheetTranslateXCss, '--sheet-ty': `${SHEET_MOTION_DRIFT_Y}px`, '--sheet-scale': String(SHEET_MOTION_SCALE), '--sheet-scale-y': String(SHEET_MOTION_SCALE_Y), '--sheet-exit-scale': String(SHEET_EXIT_SCALE), '--sheet-exit-scale-y': String(SHEET_EXIT_SCALE_Y), '--sheet-collapse-h': sheetCollapseHeight ? `${sheetCollapseHeight}px` : '326px' }"
+    :style="{ '--map-workspace-h': mapWorkspaceHeightPx ? `${mapWorkspaceHeightPx}px` : undefined, '--map-mobile-dock': `${mobileDockBottom}px`, '--sheet-origin-x': sheetOriginCss, '--sheet-origin-y': sheetOriginYCss, '--sheet-tx': sheetTranslateXCss, '--sheet-ty': `${SHEET_MOTION_DRIFT_Y}px`, '--sheet-scale': String(SHEET_MOTION_SCALE), '--sheet-scale-y': String(SHEET_MOTION_SCALE_Y), '--sheet-exit-scale': String(SHEET_EXIT_SCALE), '--sheet-exit-scale-y': String(SHEET_EXIT_SCALE_Y), '--sheet-collapse-h': sheetCollapseHeight ? `${sheetCollapseHeight}px` : '326px' }"
   >
     <div
       ref="mobileSheetStageElement"
@@ -3659,7 +3706,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
                   ? (mobileSheetDragging
                     ? ''
                     : mobileSheetState === 'expanded'
-                      ? 'max-md:!h-[min(548px,calc(100%_-_5.75rem))]'
+                      ? 'max-md:!h-[max(0px,min(548px,calc(var(--map-workspace-h,100dvh)_-_5.75rem)))]'
                       : SHEET_ACTIVITY_HALF)
                   : mobileSheetHeightClass)
             : '',
@@ -3677,9 +3724,9 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
         @transitionend="handleSheetTransitionEnd"
         @transitioncancel="handleSheetTransitionEnd"
         @pointermove="handleMobileSheetPointerMove"
-        @pointerup="finishMobileSheetDrag($event.pointerId)"
+        @pointerup="finishMobileSheetDrag($event.pointerId, $event.timeStamp)"
         @pointercancel="cancelMobileSheetDrag($event.pointerId)"
-        @lostpointercapture="finishMobileSheetDrag()"
+        @lostpointercapture="finishMobileSheetDrag(undefined, $event.timeStamp)"
       >
         <template v-if="mapSheetView !== 'bus'">
           <div
@@ -3695,6 +3742,8 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
               class="absolute left-1/2 top-1 flex h-5 w-16 -translate-x-1/2 touch-none items-center justify-center rounded-md text-zinc-400 dark:text-zinc-500 active:bg-zinc-100 dark:active:bg-zinc-800 active:text-zinc-700 dark:active:text-zinc-200"
               aria-label="上下拖动地点面板"
               @pointerdown="handleMobileSheetPointerDown"
+              @keydown.enter.prevent="toggleMobileSheetHeight"
+              @keydown.space.prevent="toggleMobileSheetHeight"
             >
               <span
                 aria-hidden="true"
@@ -5125,6 +5174,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
 
 <style>
 .map-workspace {
+  --map-workspace-h: calc(100dvh - var(--header-height, 2.75rem));
   height: 100%;
   min-height: 0;
   overscroll-behavior: none;

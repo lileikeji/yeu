@@ -205,7 +205,16 @@ export function resolveSnapState(
     state = currentState === 'expanded' && anchors.half < anchors.expanded ? 'half' : 'collapsed'
     reason = 'flick-down'
   } else if (safeVy < -flickThreshold) {
-    state = currentState === 'collapsed' ? 'half' : 'expanded'
+    // 向上快滑时严禁选出比当前锚点更矮的目标；若短屏下多档共享高度，则停在同高或更高档位。
+    if (currentState === 'collapsed') {
+      state = anchors.half > anchors.collapsed
+        ? 'half'
+        : (anchors.expanded > anchors.collapsed ? 'expanded' : 'collapsed')
+    } else if (currentState === 'half') {
+      state = anchors.expanded >= anchors.half ? 'expanded' : 'half'
+    } else {
+      state = 'expanded'
+    }
     reason = 'flick-up'
   } else {
     state = resolveMobileSheetStateFromHeight(safeHeight, anchors)
@@ -256,6 +265,7 @@ export function createSheetGestureController(options: UseSheetSpringGestureOptio
   let moved = false
   let dragHeight: number | null = null
   let velocityY = 0
+  let lastSampleTimestamp: number | null = null
   let startY = 0
   let startHeight = 0
 
@@ -274,6 +284,7 @@ export function createSheetGestureController(options: UseSheetSpringGestureOptio
     moved = false
     dragHeight = initialHeight
     velocityY = 0
+    lastSampleTimestamp = null
     tracker.reset()
     tracker.pushSample(pointerY, timestamp)
     return snapshot()
@@ -291,6 +302,7 @@ export function createSheetGestureController(options: UseSheetSpringGestureOptio
       moved = true
     }
     velocityY = tracker.pushSample(pointerY, timestamp)
+    lastSampleTimestamp = timestamp
     const rawHeight = startHeight + (startY - pointerY)
     const nextHeight = applyRubberBand(
       rawHeight,
@@ -305,10 +317,16 @@ export function createSheetGestureController(options: UseSheetSpringGestureOptio
 
   function endDrag(
     anchors: MobileSheetAnchors,
-    currentState: MobileSheetState
+    currentState: MobileSheetState,
+    timestamp = nowMs()
   ): SheetSnapDecision {
     const height = dragHeight ?? startHeight
-    const decision = resolveSnapState(height, velocityY, anchors, currentState, {
+    const staleVelocity = lastSampleTimestamp === null
+      || !Number.isFinite(timestamp)
+      || timestamp < lastSampleTimestamp
+      || timestamp - lastSampleTimestamp > VELOCITY_MAX_GAP_MS
+    const effectiveVelocity = staleVelocity ? 0 : velocityY
+    const decision = resolveSnapState(height, effectiveVelocity, anchors, currentState, {
       reducedMotion: isReducedMotion(),
       flickThreshold: options.flickThreshold,
       fastCollapseThreshold: options.fastCollapseThreshold
@@ -316,6 +334,7 @@ export function createSheetGestureController(options: UseSheetSpringGestureOptio
     dragging = false
     dragHeight = null
     velocityY = 0
+    lastSampleTimestamp = null
     tracker.reset()
     return decision
   }
@@ -325,6 +344,7 @@ export function createSheetGestureController(options: UseSheetSpringGestureOptio
     moved = false
     dragHeight = null
     velocityY = 0
+    lastSampleTimestamp = null
     tracker.reset()
   }
 
@@ -425,9 +445,10 @@ export function useSheetSpringGesture(
 
   function endDrag(
     anchors: MobileSheetAnchors,
-    currentState: MobileSheetState
+    currentState: MobileSheetState,
+    timestamp?: number
   ): SheetSnapDecision {
-    const decision = controller.endDrag(anchors, currentState)
+    const decision = controller.endDrag(anchors, currentState, timestamp)
     syncState()
     return decision
   }

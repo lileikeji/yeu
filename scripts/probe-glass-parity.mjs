@@ -430,6 +430,8 @@ async function runOnce(browser, headless) {
         cssBackdropFilter: cssPanel.info.panelBackdropFilter,
         cssGlassCanvasCount: cssPanel.info.glassCanvasCount ?? 0,
         cssInBounds,
+        oldTargets: oldPanel.info.glassTargets,
+        oldQuads: oldPanel.info.glassQuads,
         newTargets: newPanel.info.glassTargets,
         newQuads: newPanel.info.glassQuads,
         dockRect: newPanel.info.dockRect,
@@ -506,6 +508,10 @@ export function checkParity(run) {
     // 轨 1：GPU Parity（old webgl2 vs new webgpu）
     if (panel.oldEngine !== 'webgl2') problems.push(`${name} 旧 GPU 基线应为 webgl2，实际 ${panel.oldEngine}`)
     if (panel.newEngine !== 'webgpu') problems.push(`${name} 新档位应为 webgpu，实际 ${panel.newEngine}`)
+    const oldRegistered = new Set(String(panel.oldTargets ?? '').split(',').filter(Boolean))
+    if (!oldRegistered.has(panel.id)) problems.push(`${name} 未进入旧引擎 target 列表（data-glass-targets=${panel.oldTargets ?? 'null'}）`)
+    const oldRendered = new Set(String(panel.oldQuads ?? '').split(',').filter(Boolean))
+    if (!oldRendered.has(panel.id)) problems.push(`${name} 未进入旧引擎实际 quad 列表（data-glass-quads=${panel.oldQuads ?? 'null'}）`)
     const registered = new Set(String(panel.newTargets ?? '').split(',').filter(Boolean))
     if (!registered.has(panel.id)) problems.push(`${name} 未进入新引擎 target 列表（data-glass-targets=${panel.newTargets ?? 'null'}）`)
     const rendered = new Set(String(panel.newQuads ?? '').split(',').filter(Boolean))
@@ -516,6 +522,9 @@ export function checkParity(run) {
     }
     if (!rectClose(panel.oldRect, panel.newRect)) {
       problems.push(`${name} webgl2/webgpu 面板矩形不一致，裁剪区域不可比`)
+    }
+    if (String(panel.oldBackdropFilter ?? 'none') !== 'none') {
+      problems.push(`${name} 旧引擎档仍叠 backdrop-filter（双绘）：${panel.oldBackdropFilter}`)
     }
     if (String(panel.newBackdropFilter ?? 'none') !== 'none') {
       problems.push(`${name} 引擎档仍叠 backdrop-filter（双绘）：${panel.newBackdropFilter}`)
