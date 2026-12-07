@@ -659,9 +659,19 @@ test('WebGPU 纹理上传冻结期间仍安装已 validation 通过的替换纹�
 
   let destroyedOld = false
   let destroyedFailed = false
-  const oldTex = { id: 'old-mid', destroy: () => { destroyedOld = true } }
+  const oldTex = {
+    id: 'old-mid',
+    destroy: () => {
+      destroyedOld = true
+    }
+  }
   const goodTex = { id: 'new-mid', destroy: () => {} }
-  const badTex = { id: 'bad-mid', destroy: () => { destroyedFailed = true } }
+  const badTex = {
+    id: 'bad-mid',
+    destroy: () => {
+      destroyedFailed = true
+    }
+  }
 
   // 冻结期间，已 settled 且无错的 midSoft 必须安装并销毁旧纹理
   surface.uploadFrozen = true
