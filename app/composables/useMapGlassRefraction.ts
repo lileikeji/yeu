@@ -66,6 +66,11 @@ export interface MapGlassOptions {
   targets: () => GlassTarget[]
   /** 全局折射强度，默认 26 */
   strength?: number
+  /**
+   * 灰度已解析的 deviceId，与 exposure 事件同源。
+   * storage 被禁时 legacy 侧二次解析会拿到新的随机 id，导致 old_glass_instantiated 无法 join。
+   */
+  deviceId?: string
 }
 
 /** 归一化后的玻璃矩形（原点在左下，和 WebGL 的纹理坐标一致）。 */
@@ -784,7 +789,8 @@ export function useMapGlassRefraction(options: MapGlassOptions): {
     textureUploaded = false
     rafId = globalThis.requestAnimationFrame(loop)
     // E6 回落率的分子：旧管线真的跑起来了才记一次，模块顶层不算。
-    notifyLegacyGlassInstantiated()
+    // 复用 exposure 已解析的 deviceId：storage 被禁时二次解析会换 id，两条事件就 join 不上。
+    notifyLegacyGlassInstantiated(options.deviceId)
   }
 
   function handleContextLost(event: Event): void {

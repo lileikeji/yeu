@@ -17,13 +17,19 @@
 
 生产构建里 `import.meta.dev` 为假，页面不会解析这些参数，也不会实例化新引擎。
 
-## 2. 局域网真机调试
+## 2. 局域网真机调试（可信 HTTPS）
+
+`window.isSecureContext` 只对可信来源为真。局域网 `http://<电脑局域网 IP>:3013` 不是安全上下文，`navigator.gpu` 会缺失，页面回落到 WebGL2 旧折射（旧渲染器可用时；只有关掉玻璃或旧渲染器不可用才落 `css`）——拿这种环境签 G1/G2 等于签了一份没跑过 WebGPU 的数据。真机签字必须走被手机信任的 HTTPS。
 
 1. 电脑与手机接同一 Wi-Fi；电脑防火墙放行 3013 端口。
-2. 启动：`npm run dev -- --host 0.0.0.0 --port 3013`（不改 `nuxt.config`）。
-3. 手机访问 `http://<电脑局域网 IP>:3013/map?glass=new&fps=1`。
-4. 左上看浮层：`<fps> fps · <engine>`。engine 不是 `webgpu` 时先查 `chrome://gpu` / Safari 功能开关，不要直接记 G1/G2。
-5. iOS 18+ 在「设置 → App → Safari → 高级 → 功能标志」；iOS 17 及更早在「设置 → Safari → 高级 → 功能标志」。确认 WebGPU 可用；不可用时本轮只记 `css` 回落，不签 G1/G2。
+2. 本机装一次 [mkcert](https://github.com/FiloSottile/mkcert) 并信任本地 CA：`mkcert -install`。
+3. 用电脑局域网 IP 签一张开发证书（`localhost` / `127.0.0.1` 一并写入，桌面自测也能用）：`mkcert -cert-file .tmp/dev-cert.pem -key-file .tmp/dev-key.pem localhost 127.0.0.1 <电脑局域网 IP>`。`.tmp/` 已被忽略，证书与私钥不入库。
+4. 把 `mkcert -CAROOT` 目录下的 `rootCA.pem` 传到手机并装成受信任根证书：iOS 在「设置 → 通用 → VPN 与设备管理」装描述文件，再到「通用 → 关于本机 → 证书信任设置」打开完全信任；Android 在「设置 → 安全 → 加密与凭据 → 安装证书 → CA 证书」。
+5. 启动：`npm run dev -- --host 0.0.0.0 --port 3013 --https.cert=.tmp/dev-cert.pem --https.key=.tmp/dev-key.pem`（不改 `nuxt.config`）。
+6. 手机访问 `https://<电脑局域网 IP>:3013/map?glass=new&fps=1`。地址栏必须是 `https`；被降级回 `http` 时后续数字一律无效。
+7. **签字前先验安全上下文**：手机浏览器控制台执行 `window.isSecureContext`，必须为 `true`；再执行 `Boolean(navigator.gpu)`，必须为 `true`。任一为假就停在这里先修证书信任，不要记 G1/G2。
+8. 左上看浮层：`<fps> fps · <engine>`。engine 不是 `webgpu` 时先查 `chrome://gpu` / Safari 功能开关，不要直接记 G1/G2。
+9. iOS 18+ 在「设置 → App → Safari → 高级 → 功能标志」；iOS 17 及更早在「设置 → Safari → 高级 → 功能标志」。确认 WebGPU 可用；不可用时本轮回落 WebGL2 旧折射（旧渲染器不可用才记 `css`），不签 G1/G2。
 
 ## 3. G1 视觉一致性（每个目标各一遍）
 
@@ -60,6 +66,8 @@ target **种类共 6 个**，同屏最多 4 个（`dock` + `sheet`/`transit-pane
 > 软纹理同源：新引擎的 `sampleSoft` 与旧档 `uBlurScene` 一样取**整帧地图**先 0.5×、再缩到 1/20，而不是对 bbox 裁切结果做缩略图。纹理生命周期同样按「先建新、成功后再销毁旧」处理：主纹理或软纹理创建失败时保留旧纹理、写 `data-glass-error` 并停止按已上传采样，避免后续帧引用已释放对象。bbox 的 CSS 坐标常带小数，先裁后缩会把亚像素相位带进双线性上采样，面板上表现为整片低频色块偏移（本机曾达 mean 4.75）。本机回归（390×844、DPR 2、Chrome 131、NVIDIA Blackwell）：显示设置 mean 0.91 / diffPercent 0.35（headless 单跑 0.04 / 0.06）；交通 0.562 / 0.07；叮叮车 0.546 / 0.09（宽窄两次 0.552–0.546 / 0.09–0.13），均低于阈值；基线 mean 0.04 / 0.06，负控 0.54 / 2.62。此前显示设置 diffPercent 2.79 的残差全部来自压在玻璃上的地图来源条（非 target 的 `.map-glass-shell`）；探针把它与面板子树一起隐藏后降到 0.06，不是玻璃公式差异。
 
 ### iOS Safari 签字
+
+签字前提：按第 2 节第 7 步确认 `window.isSecureContext === true` 且 `navigator.gpu` 存在；不满足的机型不填表。
 
 | 目标 | 系统版本 | mean | diffPercent | 截图/JSON | 结论 | 签字/日期 |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -102,6 +110,8 @@ FPS_BASE=http://127.0.0.1:3013 node scripts/probe-fps.mjs
 结果 JSON 关键字段：`baseline`、`ratios`、`g2`、`saturation.capped`、`errorsIgnoredByKind`、`serverErrors`、`problems`；每场景的 `frameCost.p95GapMs` 记录 95 分位帧间隔，`budget` 记录 `targetCount` / `quadCount` / `uploadPercent`（按 `data-glass-targets` 实测算上传面积），并输出 `missingTargets` / `hiddenTargets`（后者为匹配到但当前不可见的 target，不计入面积）。缺 `old` 基线或 `old` 引擎不是 `webgl2` 时脚本非零退出。`errorsIgnoredByKind` 按 warnings / network / dev500 计数；`serverErrors` 另外记录响应状态 ≥500 的 URL，供签字前核对被 dev500 白名单放过的请求。只有字体资源失败可按 URL 忽略，地图瓦片、纹理与脚本失败仍判红。本机（390×844、DPR 2、RTX 50 系）半屏/展开静止均 240.3–240.4 fps、p95 4.3 ms；展开态叠加显示设置后仍 240.4 fps / p95 4.3 ms，即 2 个 target 没有拉高帧耗（本机被 240 Hz 刷新率钳住，绝对值只作回归）。
 
 ### 真机 G2 签字
+
+签字前提：按第 2 节第 7 步确认 `window.isSecureContext === true` 且 `navigator.gpu` 存在；脚本与真机都必须是可信 HTTPS 页面。
 
 | 机型 | 系统版本 | 场景 | old fps | new fps | 比值 | 结论 | 签字/日期 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
