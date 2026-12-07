@@ -75,7 +75,7 @@ function sourceRoots(): string[] {
 
 function scriptSource(file: string, source: string): string {
   if (!file.endsWith('.vue')) return source
-  return [...source.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map((match) => match[1]).join('\n')
+  return [...source.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map(match => match[1]).join('\n')
 }
 
 function scanSources(sources: Map<string, string>) {
@@ -143,8 +143,8 @@ function scanWebgl2Comparisons(sources: Map<string, string>) {
         const left = node.right
         const right = node.left
         const compares = isEquality
-          && (literalValue(left) === 'webgl2' && (ts.isIdentifier(right) || ts.isPropertyAccessExpression(right))
-            || literalValue(right) === 'webgl2' && (ts.isIdentifier(left) || ts.isPropertyAccessExpression(left)))
+          && ((literalValue(left) === 'webgl2' && (ts.isIdentifier(right) || ts.isPropertyAccessExpression(right)))
+            || (literalValue(right) === 'webgl2' && (ts.isIdentifier(left) || ts.isPropertyAccessExpression(left))))
         if (compares) hits.push({ file, line: sf.getLineAndCharacterOfPosition(node.getStart()).line + 1 })
       }
       ts.forEachChild(node, visit)
@@ -159,8 +159,8 @@ test('WebGL2 上下文只允许出现在旧折射实现里', () => {
   for (const file of sourceRoots()) sources.set(rel(file), readFileSync(file, 'utf8'))
   const result = scanSources(sources)
   assert.deepEqual(result.unresolved, [], '存在无法解析的 getContext 参数，需先补规则')
-  assert.equal(result.webgl2.length, 2, `WebGL2 上下文调用应为 2 处，实际 ${result.webgl2.map((hit) => `${hit.file}:${hit.line}`).join(', ')}`)
-  assert.deepEqual([...new Set(result.webgl2.map((hit) => hit.file))], ['app/composables/useMapGlassRefraction.ts'])
+  assert.equal(result.webgl2.length, 2, `WebGL2 上下文调用应为 2 处，实际 ${result.webgl2.map(hit => `${hit.file}:${hit.line}`).join(', ')}`)
+  assert.deepEqual([...new Set(result.webgl2.map(hit => hit.file))], ['app/composables/useMapGlassRefraction.ts'])
 })
 
 test('WebGL2 字符串比较只允许出现在画布补丁插件、灰度选路与地图页意图判定里', () => {
@@ -168,20 +168,20 @@ test('WebGL2 字符串比较只允许出现在画布补丁插件、灰度选路�
   for (const file of sourceRoots()) sources.set(rel(file), readFileSync(file, 'utf8'))
   const hits = scanWebgl2Comparisons(sources)
   const allowed = new Set(['app/gpu/glass/intent.ts', 'app/gpu/glass/rollout.ts', 'app/pages/map/index.vue', 'app/plugins/map-glass-canvas.client.ts'])
-  assert.deepEqual([...new Set(hits.map((hit) => hit.file))].filter((file) => !allowed.has(file)), [])
+  assert.deepEqual([...new Set(hits.map(hit => hit.file))].filter(file => !allowed.has(file)), [])
 })
 
 test('WebGL2 扫描能解析字面量、模板、元素访问与同文件常量', () => {
   const result = scanSources(new Map([
-    ['a.ts', "const type = 'webgl2'; canvas.getContext(type)"],
+    ['a.ts', 'const type = \'webgl2\'; canvas.getContext(type)'],
     ['b.ts', 'canvas.getContext(`experimental-webgl2`)'],
-    ['c.ts', "const type = 'webgl2'; const alias = type; canvas.getContext(alias)"],
+    ['c.ts', 'const type = \'webgl2\'; const alias = type; canvas.getContext(alias)'],
     ['d.ts', 'canvas.getContext(type)'],
-    ['e.ts', "canvas['getContext']('webgl2')"],
-    ['f.ts', "const m = 'getContext'; canvas[m]('webgl2')"]
+    ['e.ts', 'canvas[\'getContext\'](\'webgl2\')'],
+    ['f.ts', 'const m = \'getContext\'; canvas[m](\'webgl2\')']
   ]))
-  assert.deepEqual(result.webgl2.map((hit) => hit.file), ['a.ts', 'b.ts', 'e.ts', 'f.ts'])
-  assert.deepEqual(result.unresolved.map((hit) => hit.file), ['c.ts', 'd.ts'])
+  assert.deepEqual(result.webgl2.map(hit => hit.file), ['a.ts', 'b.ts', 'e.ts', 'f.ts'])
+  assert.deepEqual(result.unresolved.map(hit => hit.file), ['c.ts', 'd.ts'])
 })
 
 test('地图页只创建并挂载一块 WebGPU 玻璃画布', () => {
@@ -193,8 +193,8 @@ test('地图页只创建并挂载一块 WebGPU 玻璃画布', () => {
   const body = page.slice(start, start + end)
   assert.equal((body.match(/document\.createElement\('canvas'\)/g) ?? []).length, 1)
   assert.equal((body.match(/layer\.append\(canvas\)/g) ?? []).length, 1)
-  assert.ok(body.includes("canvas.dataset.glassCanvas = 'webgpu'"))
-  assert.ok(body.includes("canvas.style.zIndex = '1'"))
+  assert.ok(body.includes('canvas.dataset.glassCanvas = \'webgpu\''))
+  assert.ok(body.includes('canvas.style.zIndex = \'1\''))
 })
 
 test('DOM 玻璃文件集合不越出白名单', () => {
@@ -218,7 +218,7 @@ test('DOM 玻璃文件集合不越出白名单', () => {
 
 test('FPS 浮层只在 dev 的 ?fps=1 下启用', () => {
   const page = readFileSync(resolve('app/pages/map/index.vue'), 'utf8')
-  assert.ok(page.includes("params.get('fps') === '1'"))
+  assert.ok(page.includes('params.get(\'fps\') === \'1\''))
   assert.ok(page.includes('data-glass-fps-overlay'))
   assert.ok(page.includes('{{ glassEngine }}'))
   assert.ok(page.includes('import.meta.dev'))
