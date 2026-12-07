@@ -318,3 +318,14 @@ test('T-037：light dismiss 只在真点空白时关，玻璃 rim 内外一致',
   // CR-7：radiusPx = 0 是合法圆角，不能当成缺省落到旧比例路径。
   assert.match(glassSource, /target\.radiusPx !== undefined && Number\.isFinite\(target\.radiusPx\)/)
 })
+
+test('点位浮窗常驻并支持离散退场：独立 transition-behavior、data-closing 兜底与 reduced-motion 收敛', () => {
+  assert.doesNotMatch(pageSource, /<MapPinPopover\s+v-if="pinCard"/, '点位浮窗不得用 v-if 瞬时卸载')
+  assert.match(pageSource, /:open="Boolean\(pinCard && pinAnchor\)"/)
+  assert.match(popoverSource, /data-glass-target="pin"/)
+  const styleSection = popoverSource.slice(popoverSource.indexOf('<style'))
+  assert.match(styleSection, /transition-behavior: allow-discrete;/)
+  assert.doesNotMatch(styleSection, /transition:[^;]*allow-discrete/, 'CSS 样式里 allow-discrete 不得写进 transition 简写')
+  assert.match(popoverSource, /data-closing/)
+  assert.match(popoverSource, /@media \(prefers-reduced-motion: reduce\)/)
+})

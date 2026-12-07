@@ -67,7 +67,7 @@ const displayToggleItems: Array<{ key: DisplayToggleKey, label: string, icon: st
       />
     </div>
 
-    <p class="mt-3 text-xs font-semibold text-zinc-500 dark:text-zinc-400">
+    <p class="map-display-label mt-3 text-xs font-semibold">
       地图样式
     </p>
     <div class="mt-2 grid grid-cols-2 overflow-hidden rounded-md border border-zinc-200 dark:border-zinc-800">
@@ -76,7 +76,7 @@ const displayToggleItems: Array<{ key: DisplayToggleKey, label: string, icon: st
         :key="style.value"
         type="button"
         class="flex min-h-11 items-center justify-center gap-2 px-2 text-xs font-medium"
-        :class="props.baseStyle === style.value ? 'bg-green-600 text-white' : 'bg-[var(--surface)] dark:bg-zinc-900 text-zinc-700 dark:text-zinc-200 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800/60'"
+        :class="props.baseStyle === style.value ? 'bg-green-600 text-white' : 'map-display-option text-zinc-800 dark:text-zinc-100'"
         :aria-pressed="props.baseStyle === style.value"
         @click="emit('setBaseStyle', style.value)"
       >
@@ -88,7 +88,7 @@ const displayToggleItems: Array<{ key: DisplayToggleKey, label: string, icon: st
       </button>
     </div>
 
-    <p class="mt-4 text-xs font-semibold text-zinc-500 dark:text-zinc-400">
+    <p class="map-display-label mt-4 text-xs font-semibold">
       显示内容
     </p>
     <div class="mt-2 grid grid-cols-3 gap-2">
@@ -97,7 +97,7 @@ const displayToggleItems: Array<{ key: DisplayToggleKey, label: string, icon: st
         :key="item.key"
         type="button"
         class="flex min-h-16 flex-col items-center justify-center gap-1 rounded-md border px-2 text-xs font-medium transition"
-        :class="props.displayOptions[item.key] ? 'border-green-200 dark:border-green-900 bg-green-50 dark:bg-green-950 text-green-700 dark:text-green-300' : 'border-zinc-200 dark:border-zinc-800 bg-[var(--surface)] dark:bg-zinc-900 dark:bg-zinc-900 text-zinc-500 dark:text-zinc-400'"
+        :class="props.displayOptions[item.key] ? 'map-display-option--active border-green-200 dark:border-green-900 text-green-800 dark:text-green-200' : 'map-display-option border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-200'"
         :aria-pressed="props.displayOptions[item.key]"
         @click="emit('toggleOption', item.key)"
       >
@@ -109,7 +109,7 @@ const displayToggleItems: Array<{ key: DisplayToggleKey, label: string, icon: st
       </button>
       <button
         type="button"
-        class="flex min-h-16 cursor-not-allowed flex-col items-center justify-center gap-1 rounded-md border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-800/60 px-2 text-xs font-medium text-zinc-400 dark:text-zinc-500"
+        class="map-display-option--disabled flex min-h-16 cursor-not-allowed flex-col items-center justify-center gap-1 rounded-md border border-zinc-200 dark:border-zinc-800 px-2 text-xs font-medium text-zinc-500 dark:text-zinc-400"
         disabled
         title="校园分区暂时没有可确认的范围"
       >
@@ -122,7 +122,7 @@ const displayToggleItems: Array<{ key: DisplayToggleKey, label: string, icon: st
     </div>
 
     <div class="mt-4">
-      <p class="text-xs font-semibold text-zinc-500 dark:text-zinc-400">
+      <p class="map-display-label text-xs font-semibold">
         文字大小
       </p>
       <div class="mt-2 grid grid-cols-4 overflow-hidden rounded-md border border-zinc-200 dark:border-zinc-800">
@@ -131,7 +131,7 @@ const displayToggleItems: Array<{ key: DisplayToggleKey, label: string, icon: st
           :key="size.value"
           type="button"
           class="min-h-10 px-2 text-xs font-medium"
-          :class="props.displayOptions.labelSize === size.value ? 'bg-green-600 text-white' : 'bg-[var(--surface)] dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800/60'"
+          :class="props.displayOptions.labelSize === size.value ? 'bg-green-600 text-white' : 'map-display-option text-zinc-800 dark:text-zinc-100'"
           :aria-pressed="props.displayOptions.labelSize === size.value"
           @click="emit('setLabelSize', size.value)"
         >
@@ -144,10 +144,10 @@ const displayToggleItems: Array<{ key: DisplayToggleKey, label: string, icon: st
          关掉后浮层退回 backdrop-filter blur，布局与可读性不变。 -->
     <div class="mt-4 flex items-start justify-between gap-3">
       <div class="min-w-0">
-        <p class="text-xs font-semibold text-zinc-500 dark:text-zinc-400">
+        <p class="map-display-label text-xs font-semibold">
           玻璃折射
         </p>
-        <p class="mt-0.5 text-[11px] leading-4 text-zinc-500 dark:text-zinc-400">
+        <p class="map-display-label mt-0.5 text-[11px] leading-4">
           手机关掉后改用普通模糊
         </p>
       </div>
@@ -167,3 +167,25 @@ const displayToggleItems: Array<{ key: DisplayToggleKey, label: string, icon: st
     </div>
   </section>
 </template>
+
+<style scoped>
+.map-display-label {
+  color: var(--glass-muted-ink, var(--muted-ink));
+}
+
+.map-display-option {
+  background: color-mix(in srgb, var(--surface) 58%, transparent);
+}
+
+.map-display-option:hover {
+  background: color-mix(in srgb, var(--surface) 74%, transparent);
+}
+
+.map-display-option--active {
+  background: color-mix(in srgb, var(--color-green-600) 14%, color-mix(in srgb, var(--surface) 58%, transparent));
+}
+
+.map-display-option--disabled {
+  background: color-mix(in srgb, var(--surface) 42%, transparent);
+}
+</style>

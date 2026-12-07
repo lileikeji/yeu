@@ -80,10 +80,18 @@ test('对数橡皮筋阻尼：范围内原样返回、越界对称且严格单�
   assert.equal(applyRubberBand(min - 80, min, max, 42, true), min)
   assert.equal(applyRubberBand(326, min, max, 42, true), 326)
 
-  // 极端输入防护（NaN / 反转上下界 / 非正阻力）
+  // 极端输入防护（NaN / Infinity / 反转上下界 / 非正阻力）
   assert.equal(applyRubberBand(Number.NaN, min, max), min)
   assert.equal(applyRubberBand(500, max, min), 500)
   assert.equal(applyRubberBand(max + 40, min, max, 0), max)
+  assert.equal(applyRubberBand(120, Number.NaN, 300), 120)
+  assert.equal(applyRubberBand(420, Number.NaN, 300), 300)
+  assert.equal(applyRubberBand(50, 100, Number.POSITIVE_INFINITY), 100)
+  assert.equal(applyRubberBand(120, 100, Number.POSITIVE_INFINITY), 120)
+  assert.equal(applyRubberBand(Number.NaN, Number.NaN, Number.NaN), 0)
+  // 大幅越界仍严格有限且递增
+  const hugeOver = applyRubberBand(max + 10_000, min, max, 42)
+  assert.ok(Number.isFinite(hugeOver) && hugeOver > over50 && hugeOver < max + 300)
 })
 
 test('速度惯性吸附判定：快速上下滑翻档、极速直落、低速最近锚点与 reducedMotion 瞬时标记', () => {
@@ -151,6 +159,24 @@ test('速度惯性吸附判定：快速上下滑翻档、极速直落、低速�
   const nanSnap = resolveSnapState(Number.NaN, Number.NaN, shortAnchors, 'half')
   assert.equal(nanSnap.state, 'half')
   assert.equal(nanSnap.targetHeight, shortAnchors.half)
+
+  // 非有限阈值（NaN / Infinity / <=0）回落默认值，不能穿透成全 false 或异常判定
+  const nanThresholdSnap = resolveSnapState(300, 0.6, anchors, 'half', {
+    flickThreshold: Number.NaN,
+    fastCollapseThreshold: Number.POSITIVE_INFINITY
+  })
+  assert.equal(nanThresholdSnap.state, 'collapsed')
+  assert.equal(nanThresholdSnap.reason, 'flick-down')
+
+  // 退化锚点（极矮视口 half >= expanded）：从 expanded 中速下划直接落到 collapsed
+  const degenerateAnchors = { collapsed: 0, half: 320, expanded: 320 }
+  const degenerateSnap = resolveSnapState(310, 0.6, degenerateAnchors, 'expanded')
+  assert.deepEqual(degenerateSnap, {
+    state: 'collapsed',
+    targetHeight: 0,
+    instant: false,
+    reason: 'flick-down'
+  })
 })
 
 test('起手 scrollTop <= 0 下拉接力助手：仅顶部向下拉接力，非顶部与上滑交还原生滚动', () => {
@@ -172,9 +198,11 @@ test('起手 scrollTop <= 0 下拉接力助手：仅顶部向下拉接力，非�
   assert.equal(shouldHandoffScrollToSheetDrag(0, 5, 0, 6), false)
   assert.equal(shouldHandoffScrollToSheetDrag(0, 7, 2, 6), true)
 
-  // 非有限数字防护
+  // 非有限数字防护（含 threshold 为 NaN / Infinity）
   assert.equal(shouldHandoffScrollToSheetDrag(Number.NaN, 10), false)
   assert.equal(shouldHandoffScrollToSheetDrag(0, Number.NaN), false)
+  assert.equal(shouldHandoffScrollToSheetDrag(0, 10, 0, Number.NaN), true)
+  assert.equal(shouldHandoffScrollToSheetDrag(0, 10, 0, Number.POSITIVE_INFINITY), true)
 })
 
 test('createSheetGestureController 与 composable 壳层在 SSR 环境下安全初始化并驱动完整拖拽生命周期', () => {
@@ -217,4 +245,48 @@ test('createSheetGestureController 与 composable 壳层在 SSR 环境下安全�
   gesture.cancelDrag()
   assert.equal(gesture.snapshot().dragging, false)
   assert.equal(gesture.snapshot().dragHeight, null)
+
+  // 纯 Node 直接调用 composable 包装层（验证响应式状态同步与 Safari <14 matchMedia.addListener 兼容）
+  const mountedCallbacks: Array<() => void> = []
+  const unmountCallbacks: Array<() => void> = []
+  const composable = useSheetSpringGesture({}, {
+    onMounted: fn => mountedCallbacks.push(fn),
+    onBeforeUnmount: fn => unmountCallbacks.push(fn)
+  })
+  assert.equal(composable.dragging.value, false)
+  assert.equal(composable.dragHeight.value, null)
+  composable.startDrag(400, anchors.half, 0)
+  assert.equal(composable.dragging.value, true)
+  const nextHeight = composable.moveDrag(320, anchors, 16)
+  assert.ok(nextHeight > anchors.half)
+  assert.equal(composable.moved.value, true)
+  const decision = composable.endDrag(anchors, 'half')
+  assert.equal(decision.state, 'expanded')
+  assert.equal(composable.dragging.value, false)
+  assert.equal(composable.dragHeight.value, null)
+
+  // Safari <14 matchMedia 仅暴露 addListener / removeListener 时不抛错且同步 reducedMotion
+  const g = globalThis as { window?: unknown }
+  const prevWindow = g.window
+  let registeredListener: ((event: MediaQueryListEvent) => void) | null = null
+  let removedListener: ((event: MediaQueryListEvent) => void) | null = null
+  g.window = {
+    matchMedia: () => ({
+      matches: false,
+      addListener: (fn: (event: MediaQueryListEvent) => void) => { registeredListener = fn },
+      removeListener: (fn: (event: MediaQueryListEvent) => void) => { removedListener = fn }
+    })
+  }
+  try {
+    for (const fn of mountedCallbacks) fn()
+    assert.ok(registeredListener, 'Safari <14 应回退注册 addListener')
+    assert.equal(composable.reducedMotion.value, false)
+    registeredListener!({ matches: true } as MediaQueryListEvent)
+    assert.equal(composable.reducedMotion.value, true)
+    for (const fn of unmountCallbacks) fn()
+    assert.equal(removedListener, registeredListener, '卸载应回退调用 removeListener')
+  } finally {
+    if (prevWindow === undefined) delete g.window
+    else g.window = prevWindow
+  }
 })

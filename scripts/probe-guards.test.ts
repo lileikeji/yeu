@@ -174,6 +174,37 @@ test('line 采样缺失＝缺证：visible 必须为 false 且打 sampleMissing'
   assert.equal('sampleMissing' in second, false)
 })
 
+test('fps 预算守卫：missingTargets 非空、半屏上传 >40% 或展开上传 >60% 均判失败', () => {
+  const withMissing = buildRun({
+    scenarios: scenariosOf({
+      'half-static': { budget: { missingTargets: ['map-dock'], uploadPercent: 18 } }
+    })
+  })
+  assert.match(collectFpsProblems(withMissing, buildBaseline(), buildSaturation()).join(' '), /未命中 DOM 的 glass target：map-dock/)
+
+  const halfOver = buildRun({
+    scenarios: scenariosOf({
+      'half-static': { budget: { missingTargets: [], uploadPercent: 41.2 } }
+    })
+  })
+  assert.match(collectFpsProblems(halfOver, buildBaseline(), buildSaturation()).join(' '), /半屏上传占比 41\.2% 超过 40% 上限/)
+
+  const expandedOver = buildRun({
+    scenarios: scenariosOf({
+      'expanded-static': { budget: { missingTargets: [], uploadPercent: 60.5 } }
+    })
+  })
+  assert.match(collectFpsProblems(expandedOver, buildBaseline(), buildSaturation()).join(' '), /展开上传占比 60\.5% 超过 60% 上限/)
+
+  const withinBudget = buildRun({
+    scenarios: scenariosOf({
+      'half-static': { budget: { missingTargets: [], uploadPercent: 24.5 } },
+      'expanded-static': { budget: { missingTargets: [], uploadPercent: 38.2 } }
+    })
+  })
+  assert.deepEqual(collectFpsProblems(withinBudget, buildBaseline(), buildSaturation()), [])
+})
+
 test('未知 OVERLAY_SCENARIOS 标签必须报错，不能静默跑空集', () => {
   assert.throws(() => selectScenarios('pins200-near,nope'), /未知标签 nope/)
   assert.throws(() => selectScenarios(' , '), /为空/)

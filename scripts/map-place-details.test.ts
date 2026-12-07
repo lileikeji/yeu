@@ -118,8 +118,8 @@ test('desktop place list keeps mouse and wheel control after mobile sheet collap
 test('mobile sheet half height is pinned by the max-md breakpoint', () => {
   assert.match(
     pageSource,
-    /mapSheetView !== 'bus' && mapSheetView !== 'transit' && mapSheetView !== 'activity' && sheetHydrated && !mobileSheetDragging && mobileSheetState === 'half'\s*\?\s*SHEET_HALF_326\s*:\s*''/,
-    '半屏高度必须挂在水合完成 + half 的守卫上，无条件挂 max-md 会把 expanded 也压成 326'
+    /mapSheetView !== 'bus' && mapSheetView !== 'transit' && mapSheetView !== 'activity' && sheetHydrated && !mobileSheetDragging && !sheetStageActive && mobileSheetState === 'half'\s*\?\s*SHEET_HALF_326\s*:\s*''/,
+    '半屏高度必须挂在水合完成 + 非拖拽/非双相舞台 + half 的守卫上，无条件挂 max-md 会把 expanded 也压成 326'
   )
   assert.equal((pageSource.match(/max-md:!h-\[326px\]/g) || []).length, 1, '半屏高度类只应出现一次')
 })
@@ -127,8 +127,8 @@ test('mobile sheet half height is pinned by the max-md breakpoint', () => {
 test('mobile sheet collapsed state collapses via the max-md breakpoint', () => {
   assert.match(
     pageSource,
-    /mapSheetView !== 'bus' && \(!sheetHydrated \|\| mobileSheetState === 'collapsed'\)\s*\?\s*'max-md:!h-0 max-md:border-t-0 max-md:shadow-none'\s*:\s*''/,
-    '折叠态收起与边框阴影应挂在「未水合或 collapsed」守卫上'
+    /mapSheetView !== 'bus' && !sheetStageActive && \(!sheetHydrated \|\| mobileSheetState === 'collapsed'\)\s*\?\s*'max-md:!h-0 max-md:border-t-0 max-md:shadow-none'\s*:\s*''/,
+    '折叠态收起与边框阴影应挂在「非舞台且未水合或 collapsed」守卫上'
   )
   assert.equal((pageSource.match(/max-md:!h-0/g) || []).length, 1, '折叠高度类只应出现一次')
 })
@@ -180,47 +180,43 @@ test('mobile sheet is registered as a glass refraction target', () => {
   assert.match(pageSource, /push\('sheet', mobileSheetElement\.value,/)
 })
 
-test('sheet fallback keeps the 96% veil when WebGL2 is unavailable', () => {
+test('sheet fallback keeps balanced 74% light / 78% dark veil when GPU glass is unavailable', () => {
   const rule = pageSource.match(/\.map-workspace \.map-glass-sheet \{([^}]*)\}/)
   assert.ok(rule, '应存在 .map-glass-sheet 基础规则')
   const body = rule[1] ?? ''
-  assert.match(body, /var\(--surface\) 96%/, '回落态（无 WebGL2 / 关开关）仍要靠 96% 白纱撑住可读性')
-  assert.match(body, /blur\(2px\) saturate\(1\.05\)/, '回落态 blur 应与折射态一致，不再发雾')
+  assert.match(body, /var\(--surface\) 74%/, '浅色回落态应校准为 74% 均衡通透档')
+  assert.match(body, /blur\(14px\) saturate\(1\.15\)/, '回落态应保持 14px 毛玻璃与 1.15 饱和度')
+  assert.match(pageSource, /html\.dark \.map-workspace \.map-glass-sheet \{[\s\S]{0,120}?var\(--surface\) 78%/, '深色回落态应校准为 78%')
 })
 
-test('sheet refracting state is painted by WebGL2 alone: no CSS veil, no CSS backdrop blur', () => {
+test('sheet refracting state is painted by GPU glass alone: no CSS veil, no CSS backdrop blur', () => {
   const rule = pageSource.match(/\.map-workspace \.map-glass-sheet\.map-glass-refracting \{([^}]*)\}/)
   assert.ok(rule, '应存在 .map-glass-sheet.map-glass-refracting 规则')
   const body = rule[1] ?? ''
-  // 2026-11-26 用户「我要把折射都改为 webgl2」：白纱与模糊搬进着色器（frost 0.9 + 步长随 frost 加粗），
-  // CSS 再叠 backdrop-filter 会把弯折后的底图糊回平色，折射等于白做。
-  assert.match(body, /background: transparent;/, '折射态背景必须透明，玻璃外观全部由 WebGL2 着色器画')
+  assert.match(body, /background: transparent;/, '折射态背景必须透明，玻璃外观全部由 GPU 着色器画')
   assert.match(body, /backdrop-filter: none;/, '折射态不能再叠 CSS blur')
   assert.doesNotMatch(body, /color-mix/, '折射态不再保留 CSS 白纱')
 })
 
-test('sheet height transition animates height only and keeps a 320ms soft ease', () => {
-  // T-024：只过渡 height。transition-all 会把圆角、阴影、边框一起插值，展开时抖动明显。
-  assert.match(pageSource, /transition-\[height\] duration-\[320ms\] ease-\[var\(--ease-sheet\)\]/)
+test('sheet stage animates transform and opacity on compositor without height or border-radius reflow', () => {
+  assert.match(pageSource, /class="map-sheet-stage md:contents"/)
+  assert.doesNotMatch(pageSource, /transition-\[height\]/, '抽屉不再用 height 过渡触发布局重排')
   assert.equal(pageSource.match(/transition-all/g), null, '页面里不应出现 transition-all')
-  // 面板内容隔离 layout：高度变化不再触发整块重排。
-  // 不能用 paint containment —— 它把元素背景/内容裁到 padding box 矩形、无视 border-radius，
-  // 26px 圆角会退化成直角（用户 2026-11-23「这四角根本就不是圆角，有异常」）。
   assert.match(pageSource, /\[contain:layout\]/)
   assert.doesNotMatch(pageSource, /\[contain:layout_paint\]/, '面板用了 paint containment，圆角会被裁成直角')
 })
 
-test('sheet transition keeps glass refracting and only freezes the texture upload', () => {
-  // 面板在动、底图没动：过渡期照常画折射，只冻结底图纹理上传。
-  // 停画会让面板当场换一层白纱、落定瞬间再切回来，收起时看得见闪一下。
+test('sheet motion unifies upload freezing across drag, bloom, collapse and settle', () => {
   assert.match(pageSource, /@transitionstart="handleSheetTransitionStart"/)
   assert.match(pageSource, /@transitionend="handleSheetTransitionEnd"/)
+  assert.match(pageSource, /const sheetMotionState = computed\(\(\) =>/)
+  assert.match(pageSource, /event\.propertyName !== 'transform'/)
   assert.doesNotMatch(pageSource, /setMapGlassPaused/, '过渡期不应暂停玻璃绘制')
   assert.doesNotMatch(pageSource, /glassTransitioning/, '折射类不应随过渡期切换')
   assert.match(pageSource, /mapGlassActive \? 'map-glass-refracting' : 'map-glass-surface'/)
   assert.match(pageSource, /setMapGlassUploadFrozen\(true\)/)
   assert.match(pageSource, /setMapGlassUploadFrozen\(false\)/)
-  assert.match(pageSource, /setTimeout\(endGlassTransition, 420\)/)
+  assert.match(pageSource, /\}, 480\)/)
   assert.match(glassSource, /let uploadFrozen = false/)
   assert.match(glassSource, /function setUploadFrozen\(value: boolean\): void/)
   assert.match(glassSource, /!uploadFrozen && now - lastUploadAt >= GLASS_UPLOAD_INTERVAL_MS/, '过渡期应跳过纹理上传')
@@ -240,8 +236,8 @@ test('sheet stays collapsed before hydration so mobile first paint never flashes
   // 用户手机反馈：地图还在转圈时面板已经展开，hydration 完才收起。
   assert.match(pageSource, /const sheetHydrated = ref\(false\)/)
   assert.match(pageSource, /sheetHydrated\.value = true/)
-  assert.ok(pageSource.includes('mapSheetView !== \'bus\' && mapSheetView !== \'transit\' && mapSheetView !== \'activity\' && sheetHydrated && !mobileSheetDragging && mobileSheetState === \'half\' ? SHEET_HALF_326 : \'\''))
-  assert.ok(pageSource.includes('mapSheetView !== \'bus\' && (!sheetHydrated || mobileSheetState === \'collapsed\') ? \'max-md:!h-0 max-md:border-t-0 max-md:shadow-none\' : \'\''))
+  assert.ok(pageSource.includes('mapSheetView !== \'bus\' && mapSheetView !== \'transit\' && mapSheetView !== \'activity\' && sheetHydrated && !mobileSheetDragging && !sheetStageActive && mobileSheetState === \'half\' ? SHEET_HALF_326 : \'\''))
+  assert.ok(pageSource.includes('mapSheetView !== \'bus\' && !sheetStageActive && (!sheetHydrated || mobileSheetState === \'collapsed\') ? \'max-md:!h-0 max-md:border-t-0 max-md:shadow-none\' : \'\''))
 })
 
 test('map chrome backdrop follows the palette instead of a fixed green grey', () => {
@@ -392,13 +388,10 @@ test('mobile bus pill is gone: no dock offset rules left to collide with the sea
   assert.match(pageSource, /\.map-workspace\[data-sheet-state='expanded'\] \.map-mobile-dock \{[\s\S]{0,80}?display: none/)
 })
 
-test('大面板关掉 rim 亮边：28px 圆角处不再出现一道白线', () => {
-  // 着色器那段 2px 亮边在小胶囊上是水切面，铺到 390×326 的面板上就只剩一条白线。
-  // 2026-11-23（用户「左上角右上角还有白色的亮条」）：面板 quad 的圆角要跟 CSS 的 26px 对齐，
-  // 否则方角从圆弧外露出来；frost 归 0，雾化在 96% 白纱下看不见，只会在圆角外缘叠白边。
-  assert.match(pageSource, /push\('transit-panel', mobileSheetElement\.value, 0\.008, 3, 1, 0, 'top', 26, 16\)/)
-  assert.match(pageSource, /push\('bus-panel', mobileSheetElement\.value, 0\.008, 3, 1, 0, 'top', 26, 16\)/)
-  assert.match(pageSource, /const push = \(id: string, element: HTMLElement \| null, radius: number, strengthMul: number, frost: number, rim = 1, bandEdges: 'all' \| 'top' = 'all', radiusPx\?: number, band = 0\): void => \{/)
+test('大面板升级均衡通透光学：72% 中心雾化 + 24px 上沿折射 + 135° 菲涅耳高光', () => {
+  assert.match(pageSource, /push\('transit-panel', mobileSheetElement\.value, 0\.008, 3, 0\.72, 0\.55, 'top', 26, 24, 0\.85, getSheetGlassRect\)/)
+  assert.match(pageSource, /push\('bus-panel', mobileSheetElement\.value, 0\.008, 3, 0\.72, 0\.55, 'top', 26, 24, 0\.85, getSheetGlassRect\)/)
+  assert.match(pageSource, /refractRim = 0,\r?\n\s*getRect\?: GlassRectGetter/)
   assert.match(glassSource, /float rim = \(1\.0 - smoothstep\(0\.0, 2\.0 \* uDpr, -d\)\) \* clamp\(vParams\.w, 0\.0, 2\.0\)/)
   assert.match(glassSource, /rim: clamp\(target\.rim \?\? 1, 0, 2\)/)
   assert.match(glassSource, /mount\.params\[base \+ 3\] = quad\.rim/)
@@ -417,7 +410,7 @@ test('F-39 深色面板上沿用浅色 hairline：那 1px 不再用 --line 画�
 test('手机面板手柄轻点在半屏与展开之间切换（搜索行隐藏后唯一入口）', () => {
   // 半屏起底栏搜索行整条隐藏，原来搜索框旁的上下箭头消失，改由拖拽手柄承担轻点切换。
   assert.match(pageSource, /const mobileSheetDragFromHandle = ref\(false\)/)
-  assert.match(pageSource, /mobileSheetDragFromHandle\.value = Boolean\(explicitDragHandle\)/)
+  assert.match(pageSource, /mobileSheetDragFromHandle\.value = fromHandle/)
   assert.match(pageSource, /const tappedHandle = !mobileSheetDragMoved\.value[\s\S]{0,120}?mobileSheetDragFromHandle\.value/)
   assert.match(pageSource, /function toggleMobileSheetHeight\(\)[\s\S]{0,220}?mobileSheetState\.value === 'half' \? 'expanded' : 'half'/)
   // 拖拽过就不该当成点击：判据是这一个指针周期有没有移动，而不是「松手后 N ms」。

@@ -42,19 +42,17 @@ test('T-040 阶段2：两家图钉都是纯红点，高德不留文字角标', (
   assert.match(maplibre, /rgba\(255, 255, 255, 0\.55\)/)
 })
 
-test('T-040 阶段3：分类 4×2、热点入口在网格里、叮叮车 chip 移出网格', () => {
-  const grid = sliceBetween(index, 'class="map-sheet-categories', '</section>')
-  assert.match(grid, /grid-cols-4/)
-  assert.match(grid, /v-for="entry in mapSheetCategoryEntries"/)
-  assert.doesNotMatch(grid, /打开叮叮车/)
+test('半屏分类改为横向滚动芯片带、热点入口保留且叮叮车浮钮仍在地图层', () => {
+  const strip = sliceBetween(index, 'class="map-sheet-categories"', '</section>')
+  assert.match(strip, /v-for="entry in mapSheetCategoryEntries"/)
+  assert.doesNotMatch(strip, /打开叮叮车/)
+  assert.match(index, /\.map-workspace \.map-sheet-categories \{[\s\S]{0,180}scroll-snap-type: x proximity;/)
   const entries = sliceBetween(index, 'const mapSheetCategoryEntries = [', '] as const')
   assert.match(entries, /'hotspot', label: '热点'/)
   assert.ok(entries.indexOf('\'全部地点\'') < entries.indexOf('\'热点\''), '热点必须排在全部地点之后、其余分类之前')
   assert.ok(entries.indexOf('\'热点\'') < entries.indexOf('\'教学\''), '热点必须紧挨全部地点')
   assert.doesNotMatch(index, /repeat\(6, minmax\(0, 1fr\)\)/)
-  // 2026-11-23 用户：「点最近活动就显示全部的地点，谁会想看这些」——
   // 热点必须进活动视图，只有一条活动都没有时才退回整表。
-  // openHotspotPlace 定义在 openMapSheetCategory 之前，结束锚点改到脚本末尾。
   const openCategory = sliceBetween(index, 'function openMapSheetCategory(', '</script>')
   assert.match(openCategory, /id === 'hotspot' && activityHotspots\.value\.length/, '热点入口又掉回全部地点整表了')
   assert.match(openCategory, /mapSheetView\.value = 'activity'/)

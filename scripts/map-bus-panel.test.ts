@@ -28,8 +28,8 @@ test('叮叮车是面板第三视图：枚举含 bus、初值 sections、地图�
 test('折叠态 84px 是叮叮车专属，和地点列表的 h-0 互斥', () => {
   assert.match(presentationSource, /collapsed: 'max-md:!h-\[84px\]'/)
   assert.match(pageSource, /mapSheetView === 'bus'\s*\? resolveBusSheetHeightClass\(mobileSheetState\)\s*: mapSheetView === 'transit'/)
-  assert.match(pageSource, /mapSheetView !== 'bus' && \(!sheetHydrated \|\| mobileSheetState === 'collapsed'\) \? 'max-md:!h-0/)
-  assert.match(pageSource, /mapSheetView !== 'bus' && mapSheetView !== 'transit' && mapSheetView !== 'activity' && sheetHydrated && !mobileSheetDragging/)
+  assert.match(pageSource, /mapSheetView !== 'bus' && !sheetStageActive && \(!sheetHydrated \|\| mobileSheetState === 'collapsed'\) \? 'max-md:!h-0/)
+  assert.match(pageSource, /mapSheetView !== 'bus' && mapSheetView !== 'transit' && mapSheetView !== 'activity' && sheetHydrated && !mobileSheetDragging && !sheetStageActive/)
   assert.match(componentSource, /data-bus-collapsed-bar/)
   assert.match(componentSource, /aria-label="展开叮叮车"/)
   assert.match(componentSource, /emit\('sheet-raise'\)/)

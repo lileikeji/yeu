@@ -23,6 +23,8 @@ const SATURATION_MEASURE_MS = Number(process.env.FPS_SATURATION_MS || 4000)
 const SATURATION_DPR = 3
 const G2_MIN_FPS = 50
 const G2_RATIO = 0.95
+const HALF_UPLOAD_BUDGET_PERCENT = 40
+const EXPANDED_UPLOAD_BUDGET_PERCENT = 60
 const SETTLE_MS = 2600
 // 拖拽后 32×64 灰度网格的平均变化率下限；低于它说明指针没真的把地图扫动。
 const DRAG_MIN_SHIFT = 0.02
@@ -129,11 +131,15 @@ async function readUploadBudget(page) {
     const ids = (workspace?.getAttribute('data-glass-targets') ?? '').split(',').filter(Boolean)
     const selectors = {
       'dock': '[data-glass-target="dock"], .map-glass-shell[aria-label="地点分类"]',
-      'sheet': '.map-glass-sheet',
-      'pin': '.pin-popover',
+      'source': '[data-glass-target="source"]',
+      'sheet': '[data-glass-target="sheet"], .map-glass-sheet',
+      'pin': '[data-glass-target="pin"], .pin-popover',
       'display-settings': '[data-glass-target="display-settings"]',
-      'transit-panel': '.map-glass-sheet, [data-glass-target="transit-panel"]',
-      'bus-panel': '.map-glass-sheet, [data-glass-target="bus-panel"]'
+      'transit-panel': '[data-glass-target="transit-panel"], .map-glass-sheet',
+      'bus-panel': '[data-glass-target="bus-panel"], .map-glass-sheet',
+      'float-left': '[data-glass-target="float-left"]',
+      'float-right': '[data-glass-target="float-right"]',
+      'map-dock': '[data-glass-target="map-dock"]'
     }
     const viewportArea = innerWidth * innerHeight
     let cssArea = 0
@@ -636,6 +642,18 @@ export function collectFpsProblems(run, baseline = null, saturation = null) {
     else if (scenario.fps < G2_MIN_FPS) problems.push(`场景 ${name} 帧率 ${scenario.fps.toFixed(1)} 低于 ${G2_MIN_FPS}`)
     if (scenario?.frameCost && scenario.frameCost.maxGapMs > 250) {
       problems.push(`场景 ${name} 出现 ${scenario.frameCost.maxGapMs}ms 长帧`)
+    }
+    if (scenario?.budget) {
+      const missingTargets = Array.isArray(scenario.budget.missingTargets) ? scenario.budget.missingTargets : []
+      if (missingTargets.length > 0) {
+        problems.push(`场景 ${name} 存在未命中 DOM 的 glass target：${missingTargets.join(',')}`)
+      }
+      if (name === 'half-static' && typeof scenario.budget.uploadPercent === 'number' && scenario.budget.uploadPercent > HALF_UPLOAD_BUDGET_PERCENT) {
+        problems.push(`半屏上传占比 ${scenario.budget.uploadPercent}% 超过 ${HALF_UPLOAD_BUDGET_PERCENT}% 上限`)
+      }
+      if (name === 'expanded-static' && typeof scenario.budget.uploadPercent === 'number' && scenario.budget.uploadPercent > EXPANDED_UPLOAD_BUDGET_PERCENT) {
+        problems.push(`展开上传占比 ${scenario.budget.uploadPercent}% 超过 ${EXPANDED_UPLOAD_BUDGET_PERCENT}% 上限`)
+      }
     }
     flagEngineWindow(problems, `场景 ${name}`, scenario, 'webgpu')
   }

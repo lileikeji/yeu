@@ -158,12 +158,14 @@ async function readPageInfo(page, panelId = null) {
       adapter = { error: String(error) }
     }
     const workspace = document.querySelector('.map-workspace')
+    const glassCanvases = Array.from(document.querySelectorAll('canvas[data-glass-canvas]'))
     return {
       href: location.href,
       title: document.title,
       engine: workspace?.getAttribute('data-glass-engine') ?? null,
       ready: workspace?.getAttribute('data-glass-ready') ?? null,
       sheetState: workspace?.getAttribute('data-sheet-state') ?? null,
+      glassCanvasCount: glassCanvases.length,
       scale: document.querySelector('.maplibregl-ctrl-scale')?.textContent?.replace(/\s+/g, ' ').trim() ?? null,
       mapCanvas: (() => {
         const canvas = document.querySelector('.maplibregl-canvas')
@@ -262,9 +264,8 @@ async function capture(page, url, tag, panelId = null) {
     await page.waitForSelector(`[data-glass-target="${panelId}"]`, { timeout: 30000 })
     // 面板内容是实时数据（ETA/车辆位置），old/new 串行截图必然对不上；只比较玻璃底面，
     // 内容在两侧都隐藏，保留布局尺寸与面板自身的背景/描边。
-    // 其他玻璃 target 的子树也可能落进裁剪区（dock 的来源条会压在面板顶部），一并隐藏。
-    // dev 锚点 (data-anchor-id) 是面板之外的 8px 红块，会落进裁剪区，必须一起隐藏。
-    await page.addStyleTag({ content: `[data-glass-target="${panelId}"] *, [data-glass-target]:not([data-glass-target="${panelId}"]) *, .map-glass-shell:not([data-glass-target]), [data-anchor-id] { visibility: hidden !important; }` })
+    // 其他玻璃 target 的子树与非目标浮层一并隐藏，避免压入裁剪区污染比较。
+    await page.addStyleTag({ content: `[data-glass-target="${panelId}"] *, [data-glass-target]:not([data-glass-target="${panelId}"]), [data-glass-target]:not([data-glass-target="${panelId}"]) *, .map-glass-shell:not([data-glass-target]), [data-anchor-id] { visibility: hidden !important; }` })
     await page.waitForTimeout(120)
   }
   await page.waitForTimeout(SETTLE_MS)
@@ -396,32 +397,50 @@ async function runOnce(browser, headless) {
     const negativeRun = await capture(page, `${BASE}/map?glass=new&glassStrength=0${MAP_VIEW}`, 'negative')
     const comparison = await compare(page, oldRun.frames, newRun.frames, newRun.info.glassRect)
     const negative = await compare(page, newRun.frames, negativeRun.frames, newRun.info.glassRect)
-    // R2：每个面板 css/webgpu 各 12 帧，只比较面板自身矩形；css 是改造前的基线。
+    // 双轨 G1：
+    // 轨 1（GPU Parity）：old (WebGL2) vs new (WebGPU) 各 12 帧逐像素对比，严守 mean <= 3 且 diffPercent <= 1.5%；
+    // 轨 2（CSS 回落检查）：?glass=css 独立校验无 GPU 画布、backdrop-filter 生效且面板在视口内不越界。
     const panels = []
     for (const panel of ACTIVE_PANELS) {
-      const cssPanel = await capture(page, `${BASE}/map?glass=css&${panel.query}${MAP_VIEW}`, `css-${panel.id}`, panel.id)
+      const oldPanel = await capture(page, `${BASE}/map?glass=old&${panel.query}${MAP_VIEW}`, `old-${panel.id}`, panel.id)
       const newPanel = await capture(page, `${BASE}/map?glass=new&${panel.query}${MAP_VIEW}`, `new-${panel.id}`, panel.id)
-      const rect = intersectRect(cssPanel.info.panelRect, newPanel.info.panelRect)
-      const comparison = rect ? await compare(page, cssPanel.frames, newPanel.frames, rect) : null
+      const cssPanel = await capture(page, `${BASE}/map?glass=css&${panel.query}${MAP_VIEW}`, `css-${panel.id}`, panel.id)
+      const rect = intersectRect(oldPanel.info.panelRect, newPanel.info.panelRect)
+      const comparison = rect ? await compare(page, oldPanel.frames, newPanel.frames, rect) : null
+      const cssRect = cssPanel.info.panelRect
+      const cssInBounds = Boolean(
+        cssRect
+        && cssRect.left >= -1
+        && cssRect.top >= -1
+        && cssRect.left + cssRect.width <= 391
+        && cssRect.top + cssRect.height <= 845
+      )
       panels.push({
         id: panel.id,
         label: panel.label,
         query: panel.query,
-        cssEngine: cssPanel.info.engine,
+        oldEngine: oldPanel.info.engine,
         newEngine: newPanel.info.engine,
-        cssRect: cssPanel.info.panelRect,
+        cssEngine: cssPanel.info.engine,
+        oldRect: oldPanel.info.panelRect,
         newRect: newPanel.info.panelRect,
-        cssBackdropFilter: cssPanel.info.panelBackdropFilter,
+        cssRect,
+        oldBackdropFilter: oldPanel.info.panelBackdropFilter,
         newBackdropFilter: newPanel.info.panelBackdropFilter,
+        cssBackdropFilter: cssPanel.info.panelBackdropFilter,
+        cssGlassCanvasCount: cssPanel.info.glassCanvasCount ?? 0,
+        cssInBounds,
         newTargets: newPanel.info.glassTargets,
         newQuads: newPanel.info.glassQuads,
         dockRect: newPanel.info.dockRect,
         rect,
         comparison,
-        cssFrames: cssPanel.frames.length,
+        oldFrames: oldPanel.frames.length,
         newFrames: newPanel.frames.length,
-        cssErrors: cssPanel.errors,
-        newErrors: newPanel.errors
+        cssFrames: cssPanel.frames.length,
+        oldErrors: oldPanel.errors,
+        newErrors: newPanel.errors,
+        cssErrors: cssPanel.errors
       })
     }
     return {
@@ -484,24 +503,38 @@ export function checkParity(run) {
   }
   for (const panel of run.panels ?? []) {
     const name = panel.label ?? panel.id
-    if (panel.cssEngine !== 'css') problems.push(`${name} CSS 基线应为 css，实际 ${panel.cssEngine}`)
+    // 轨 1：GPU Parity（old webgl2 vs new webgpu）
+    if (panel.oldEngine !== 'webgl2') problems.push(`${name} 旧 GPU 基线应为 webgl2，实际 ${panel.oldEngine}`)
     if (panel.newEngine !== 'webgpu') problems.push(`${name} 新档位应为 webgpu，实际 ${panel.newEngine}`)
     const registered = new Set(String(panel.newTargets ?? '').split(',').filter(Boolean))
     if (!registered.has(panel.id)) problems.push(`${name} 未进入新引擎 target 列表（data-glass-targets=${panel.newTargets ?? 'null'}）`)
     const rendered = new Set(String(panel.newQuads ?? '').split(',').filter(Boolean))
     if (!rendered.has(panel.id)) problems.push(`${name} 未进入新引擎实际 quad 列表（data-glass-quads=${panel.newQuads ?? 'null'}）`)
-    if (!panel.cssRect || !panel.newRect) {
+    if (!panel.oldRect || !panel.newRect) {
       problems.push(`${name} 缺少 data-glass-target 矩形`)
       continue
     }
-    if (!rectClose(panel.cssRect, panel.newRect)) {
-      problems.push(`${name} css/webgpu 面板矩形不一致，裁剪区域不可比`)
+    if (!rectClose(panel.oldRect, panel.newRect)) {
+      problems.push(`${name} webgl2/webgpu 面板矩形不一致，裁剪区域不可比`)
     }
     if (String(panel.newBackdropFilter ?? 'none') !== 'none') {
       problems.push(`${name} 引擎档仍叠 backdrop-filter（双绘）：${panel.newBackdropFilter}`)
     }
+    // 轨 2：CSS 回落独立校验（无 GPU 画布、backdrop-filter 生效、矩形与 GPU 一致且不越界）
+    if (panel.cssEngine !== 'css') problems.push(`${name} CSS 回落应为 css，实际 ${panel.cssEngine}`)
+    if ((panel.cssGlassCanvasCount ?? 0) > 0) problems.push(`${name} CSS 回落仍挂着玻璃画布（count=${panel.cssGlassCanvasCount}）`)
     if (String(panel.cssBackdropFilter ?? 'none') === 'none') {
-      problems.push(`${name} CSS 档缺少 backdrop-filter，基线不是改造前玻璃`)
+      problems.push(`${name} CSS 档缺少 backdrop-filter，回落玻璃未生效`)
+    }
+    if (!panel.cssRect) {
+      problems.push(`${name} CSS 回落缺少面板矩形`)
+    } else {
+      if (!rectClose(panel.cssRect, panel.newRect)) {
+        problems.push(`${name} css/webgpu 面板矩形不一致，布局发生偏移`)
+      }
+      if (panel.cssInBounds === false) {
+        problems.push(`${name} CSS 回落面板越出视口边界`)
+      }
     }
     if (panel.id === 'display-settings') {
       if (!panel.dockRect || panel.dockRect.width <= 0 || panel.dockRect.height <= 0) problems.push(`${name} 缺少可见 dock 矩形，无法确认面板与分类 chips 不重叠`)
@@ -511,14 +544,14 @@ export function checkParity(run) {
       problems.push(`${name} 没有可比较的面板矩形`)
       continue
     }
-    if (panel.cssFrames !== FRAMES || panel.newFrames !== FRAMES) {
-      problems.push(`${name} 帧数不足（css=${panel.cssFrames} new=${panel.newFrames}，应为 ${FRAMES}）`)
+    if (panel.oldFrames !== FRAMES || panel.newFrames !== FRAMES) {
+      problems.push(`${name} 帧数不足（old=${panel.oldFrames} new=${panel.newFrames}，应为 ${FRAMES}）`)
     }
     const { mean, diffPercent } = panel.comparison
     if (mean > G1_MAX_MEAN || diffPercent > G1_MAX_DIFF_PERCENT) {
       problems.push(`${name} 面板差异超预算（mean=${mean} > ${G1_MAX_MEAN} 或 diffPercent=${diffPercent} > ${G1_MAX_DIFF_PERCENT}）`)
     }
-    for (const [side, errors] of [['css', panel.cssErrors], ['new', panel.newErrors]]) {
+    for (const [side, errors] of [['old', panel.oldErrors ?? []], ['new', panel.newErrors ?? []], ['css', panel.cssErrors ?? []]]) {
       const significant = errors.filter(isSignificantError)
       if (significant.length) problems.push(`${name} ${side} 页面错误：${significant.map(item => item.text).join(' | ').slice(0, 240)}`)
     }
@@ -608,7 +641,7 @@ async function main() {
     frameIntervalMs: FRAME_INTERVAL_MS,
     settleMs: SETTLE_MS,
     threshold: DIFF_THRESHOLD,
-    g1: { maxMean: G1_MAX_MEAN, maxDiffPercent: G1_MAX_DIFF_PERCENT, note: '脚本按 2/1 判红，签字表仍以 3/1.5 为上限' },
+    g1: { maxMean: G1_MAX_MEAN, maxDiffPercent: G1_MAX_DIFF_PERCENT, dualTrack: true, note: '双轨 G1：轨 1 校验 WebGL2 vs WebGPU (mean <= 3, diffPercent <= 1.5%)，轨 2 校验 CSS 回落与零双绘' },
     negativeThreshold: { mean: NEGATIVE_MIN_MEAN, diffPercent: NEGATIVE_MIN_DIFF },
     engine: { old: run?.oldInfo.engine ?? null, new: run?.newInfo.engine ?? null },
     adapter: run?.newInfo.adapter ?? null,
@@ -651,8 +684,16 @@ async function main() {
       label: panel.label,
       oldEngine: panel.oldEngine,
       newEngine: panel.newEngine,
+      cssEngine: panel.cssEngine,
       oldRect: panel.oldRect,
       newRect: panel.newRect,
+      cssRect: panel.cssRect,
+      cssFallback: {
+        engine: panel.cssEngine,
+        backdropFilter: panel.cssBackdropFilter,
+        glassCanvasCount: panel.cssGlassCanvasCount ?? 0,
+        inBounds: panel.cssInBounds ?? true
+      },
       newTargets: panel.newTargets,
       newQuads: panel.newQuads,
       dockRect: panel.dockRect,

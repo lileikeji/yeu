@@ -1,3 +1,4 @@
+import type { Ref } from 'vue'
 import {
   resolveMobileSheetStateFromHeight,
   type MobileSheetAnchors,
@@ -139,6 +140,16 @@ export function applyRubberBand(
   resistance = DEFAULT_RUBBER_BAND_RESISTANCE,
   reducedMotion = false
 ): number {
+  if (!Number.isFinite(min) || !Number.isFinite(max)) {
+    if (!Number.isFinite(value)) {
+      if (Number.isFinite(min)) return min
+      if (Number.isFinite(max)) return max
+      return 0
+    }
+    if (Number.isFinite(min)) return Math.max(min, value)
+    if (Number.isFinite(max)) return Math.min(max, value)
+    return value
+  }
   const low = Math.min(min, max)
   const high = Math.max(min, max)
   if (!Number.isFinite(value)) {
@@ -175,8 +186,12 @@ export function resolveSnapState(
 ): SheetSnapDecision {
   const safeVy = Number.isFinite(vy) ? vy : 0
   const safeHeight = Number.isFinite(currentHeight) ? currentHeight : anchors[currentState]
-  const flickThreshold = options.flickThreshold ?? FLICK_VELOCITY_THRESHOLD
-  const fastCollapseThreshold = options.fastCollapseThreshold ?? FAST_COLLAPSE_VELOCITY_THRESHOLD
+  const flickThreshold = Number.isFinite(options.flickThreshold) && (options.flickThreshold as number) > 0
+    ? (options.flickThreshold as number)
+    : FLICK_VELOCITY_THRESHOLD
+  const fastCollapseThreshold = Number.isFinite(options.fastCollapseThreshold) && (options.fastCollapseThreshold as number) > 0
+    ? (options.fastCollapseThreshold as number)
+    : FAST_COLLAPSE_VELOCITY_THRESHOLD
   const instant = Boolean(options.reducedMotion)
 
   let state: MobileSheetState
@@ -186,7 +201,8 @@ export function resolveSnapState(
     state = 'collapsed'
     reason = 'fast-collapse'
   } else if (safeVy > flickThreshold) {
-    state = currentState === 'expanded' ? 'half' : 'collapsed'
+    // 退化锚点（极矮视口 half >= expanded）中速下划直接落到 collapsed，避免停在同高档位。
+    state = currentState === 'expanded' && anchors.half < anchors.expanded ? 'half' : 'collapsed'
     reason = 'flick-down'
   } else if (safeVy < -flickThreshold) {
     state = currentState === 'collapsed' ? 'half' : 'expanded'
@@ -217,8 +233,9 @@ export function shouldHandoffScrollToSheetDrag(
   if (!Number.isFinite(scrollTop) || !Number.isFinite(deltaY) || !Number.isFinite(deltaX)) {
     return false
   }
+  const safeThreshold = Number.isFinite(threshold) ? Math.max(0, threshold) : 0
   if (scrollTop > 0) return false
-  if (deltaY <= Math.max(0, threshold)) return false
+  if (deltaY <= safeThreshold) return false
   return Math.abs(deltaY) > Math.abs(deltaX)
 }
 
@@ -321,16 +338,31 @@ export function createSheetGestureController(options: UseSheetSpringGestureOptio
   }
 }
 
+export interface SheetGestureLifecycleHooks {
+  onMounted?: (fn: () => void) => void
+  onBeforeUnmount?: (fn: () => void) => void
+}
+
 /**
- * 移动端抽屉弹簧手势 Composable（SSR 安全）：
+ * 移动端抽屉弹簧手势 Composable（SSR / 纯 Node 安全）：
  * 封装速度跟踪、对数橡皮筋拉伸、速度惯性吸附与 reduced-motion 适配。
+ * 遵循仓库 pnpm 严格依赖约束（Nuxt 运行期由 unimport 注入 vue 响应式原语，纯 Node 单测走轻量回落）。
  */
-export function useSheetSpringGesture(options: UseSheetSpringGestureOptions = {}) {
-  const dragging = ref(false)
-  const moved = ref(false)
-  const dragHeight = ref<number | null>(null)
-  const velocityY = ref(0)
-  const prefersReducedMotion = ref(false)
+export function useSheetSpringGesture(
+  options: UseSheetSpringGestureOptions = {},
+  hooks: SheetGestureLifecycleHooks = {}
+) {
+  const createRef = <T>(initial: T): Ref<T> => (
+    typeof ref === 'function' ? ref(initial) as Ref<T> : ({ value: initial } as Ref<T>)
+  )
+  const toReadonly = <T>(source: Ref<T>): Readonly<Ref<T>> => (
+    typeof readonly === 'function' ? readonly(source) as Readonly<Ref<T>> : source
+  )
+  const dragging = createRef(false)
+  const moved = createRef(false)
+  const dragHeight = createRef<number | null>(null)
+  const velocityY = createRef(0)
+  const prefersReducedMotion = createRef(false)
 
   let mediaQuery: MediaQueryList | null = null
 
@@ -351,16 +383,29 @@ export function useSheetSpringGesture(options: UseSheetSpringGestureOptions = {}
     velocityY.value = next.velocityY
   }
 
-  onMounted(() => {
+  const registerMounted = hooks.onMounted ?? (typeof onMounted === 'function' ? onMounted : null)
+  const registerBeforeUnmount = hooks.onBeforeUnmount ?? (typeof onBeforeUnmount === 'function' ? onBeforeUnmount : null)
+
+  registerMounted?.(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
     mediaQuery = window.matchMedia('(prefers-reduced-motion: reduce)')
     prefersReducedMotion.value = mediaQuery.matches
-    mediaQuery.addEventListener('change', handleMediaChange)
+    if (typeof mediaQuery.addEventListener === 'function') {
+      mediaQuery.addEventListener('change', handleMediaChange)
+    } else if (typeof mediaQuery.addListener === 'function') {
+      mediaQuery.addListener(handleMediaChange)
+    }
   })
 
-  onBeforeUnmount(() => {
-    mediaQuery?.removeEventListener('change', handleMediaChange)
-    mediaQuery = null
+  registerBeforeUnmount?.(() => {
+    if (mediaQuery) {
+      if (typeof mediaQuery.removeEventListener === 'function') {
+        mediaQuery.removeEventListener('change', handleMediaChange)
+      } else if (typeof mediaQuery.removeListener === 'function') {
+        mediaQuery.removeListener(handleMediaChange)
+      }
+      mediaQuery = null
+    }
   })
 
   function startDrag(pointerY: number, initialHeight: number, timestamp?: number): void {
@@ -393,11 +438,11 @@ export function useSheetSpringGesture(options: UseSheetSpringGestureOptions = {}
   }
 
   return {
-    dragging: readonly(dragging),
-    moved: readonly(moved),
-    dragHeight: readonly(dragHeight),
-    velocityY: readonly(velocityY),
-    reducedMotion: readonly(prefersReducedMotion),
+    dragging: toReadonly(dragging),
+    moved: toReadonly(moved),
+    dragHeight: toReadonly(dragHeight),
+    velocityY: toReadonly(velocityY),
+    reducedMotion: toReadonly(prefersReducedMotion),
     startDrag,
     moveDrag,
     endDrag,

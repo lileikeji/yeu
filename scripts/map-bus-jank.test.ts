@@ -23,11 +23,11 @@ test('T-031 B1：叮叮车折叠条允许起拖，其余视图折叠仍拒绝', 
   const barWindow = componentSource.slice(barAt - 120, barAt + 420)
   assert.match(barWindow, /data-sheet-drag-handle/, '折叠条要挂 data-sheet-drag-handle 才能绕过 button 拒拖')
   assert.match(barWindow, /@pointerdown="emit\('sheet-drag-start', \$event\)"/, '折叠条按下即交给面板拖拽')
-  // 轻点折叠条 = 抬到半屏：pointer capture 会吃掉后续 click，必须自己判「没移动」
+  // 轻点折叠条 = 抬到半屏：pointer capture 会吃掉后续 click，必须自己判「没移动」；拖动由弹簧手势按速度惯性吸附
   assert.match(pageSource, /const mobileSheetDragMoved = ref\(false\)/, '记录本次按下是否真的移动过')
-  assert.match(pageSource, /Math\.abs\(event\.clientY - mobileSheetDragStartY\.value\) > 6/, '位移超过 6px 才算拖动')
+  assert.match(pageSource, /useSheetSpringGesture\(\)/, '拖拽接入弹簧速度惯性与橡皮筋阻尼')
   assert.match(pageSource, /const tappedCollapsedBar = !mobileSheetDragMoved\.value && mobileSheetDragStartHeight\.value <= 120/, '折叠条轻点判定')
-  assert.match(pageSource, /\? 'half'\s*\n\s*: resolveMobileSheetStateFromHeight/, '轻点落半屏，拖动按锚点吸附')
+  assert.match(pageSource, /const nextState = tappedCollapsedBar \? 'half' : decision\.state/, '轻点落半屏，拖动按速度惯性与锚点吸附')
 })
 
 test('T-031 B2：当前站圆点与导轨同心，左缘不再被裁', () => {
@@ -51,7 +51,7 @@ test('T-031 B3：过渡期摘掉站列 mask，站列容器自带 containment', (
   assert.match(componentSource, /calc\(100% - 12px\), transparent/, '非过渡期渐隐仍在（T-034 起只在真溢出时生效）')
   assert.equal(countOf(pageSource, 'sheetTransitioning.value = true'), 1, '起过渡要置位')
   assert.equal(countOf(pageSource, 'sheetTransitioning.value = false'), 1, '结束过渡要复位')
-  assert.match(pageSource, /const sheetInteractionActive = computed\(\(\) => mobileSheetDragging\.value \|\| sheetTransitioning\.value\)/, '拖动与过渡共用同一个冻结开关')
+  assert.match(pageSource, /const sheetInteractionActive = computed\(\(\) => sheetMotionState\.value \|\| sheetTransitioning\.value\)/, '拖动与全部抽屉运动态共用同一个冻结开关')
   assert.match(pageSource, /frozen: sheetInteractionActive/, 'ETA 在拖动 / 过渡期冻结')
   assert.match(etaSource, /const geometryCache = new WeakMap/, '线路几何按线路缓存，不再每 150ms 重分配')
 })

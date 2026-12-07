@@ -336,6 +336,50 @@ function alignArrow(): void {
 }
 
 /**
+ * 探测离散 display 过渡与 top-layer overlay 支持：Firefox 会解析 allow-discrete 但不真正过渡 display，
+ * 缺失任一能力时走 data-closing 退场兜底，避免卡片瞬间消失。
+ */
+let cachedDisplayTransitionSupport: boolean | undefined
+function canTransitionDisplay(): boolean {
+  if (cachedDisplayTransitionSupport !== undefined) return cachedDisplayTransitionSupport
+  if (typeof window === 'undefined' || !window.CSS?.supports?.('transition-behavior', 'allow-discrete') || !document.body) {
+    return false
+  }
+  const probe = document.createElement('div')
+  probe.style.cssText = 'transition: display 1s allow-discrete !important; display: block;'
+  document.body.appendChild(probe)
+  void getComputedStyle(probe).display
+  probe.style.display = 'none'
+  cachedDisplayTransitionSupport = getComputedStyle(probe).display === 'block'
+  probe.remove()
+  return cachedDisplayTransitionSupport
+}
+
+function supportsTopLayerExit(): boolean {
+  return typeof window !== 'undefined' && Boolean(window.CSS?.supports?.('overlay', 'auto')) && canTransitionDisplay()
+}
+
+let closeExitSeq = 0
+async function hidePopoverWithExit(el: HTMLElement): Promise<void> {
+  const seq = ++closeExitSeq
+  if (!supportsTopLayerExit()) {
+    el.setAttribute('data-closing', '')
+    const animations = typeof el.getAnimations === 'function' ? el.getAnimations({ subtree: true }) : []
+    if (animations.length > 0) {
+      await Promise.race([
+        Promise.allSettled(animations.map(animation => animation.finished)),
+        new Promise<void>(resolve => setTimeout(resolve, 360))
+      ])
+    }
+    if (seq !== closeExitSeq || !el.hasAttribute('data-closing')) return
+    el.removeAttribute('data-closing')
+  }
+  if (seq !== closeExitSeq) return
+  if (el.matches(':popover-open')) el.hidePopover()
+  entered.value = false
+}
+
+/**
  * 上一次同步时卡片是否「该开着」。只有 false→true 才调 showPopover：
  * 拖动地图时锚点每帧都在变，watch 会反复触发 syncOpen，若无条件 showPopover
  * 就会把已经开着的卡片当成新开一次，@starting-style 跟着重播（用户看到的闪）。
@@ -351,6 +395,10 @@ function syncOpen(): void {
   // 没有原生 popover 时不碰 showPopover/hidePopover：显隐由模板上的 hidden 绑定接管。
   if (supportsPopover.value) {
     const visible = el.matches(':popover-open')
+    if (wantOpen && el.hasAttribute('data-closing')) {
+      closeExitSeq += 1
+      el.removeAttribute('data-closing')
+    }
     if (isOpening && !visible) {
       el.showPopover()
       // 入场只在首次打开播一次：等第一帧落定后再挂 data-entered，
@@ -361,8 +409,10 @@ function syncOpen(): void {
         })
       }
     } else if (!wantOpen && visible) {
-      el.hidePopover()
+      void hidePopoverWithExit(el)
     }
+  } else if (!wantOpen) {
+    entered.value = false
   }
   if (wantOpen) {
     requestAnimationFrame(() => {
@@ -401,7 +451,10 @@ onBeforeUnmount(() => {
 
 function onToggle(event: Event): void {
   const open = (event as ToggleEvent).newState === 'open'
-  if (!open) emit('close')
+  if (!open) {
+    entered.value = false
+    if (props.open) emit('close')
+  }
 }
 </script>
 
@@ -414,6 +467,7 @@ function onToggle(event: Event): void {
   />
   <div
     ref="popEl"
+    data-glass-target="pin"
     :popover="supportsPopover ? 'manual' : undefined"
     :hidden="!supportsPopover && !open"
     role="dialog"
@@ -986,20 +1040,54 @@ function onToggle(event: Event): void {
   cursor: pointer;
 }
 
+.pin-popover {
+  opacity: 0;
+  transition-property: opacity, display, overlay;
+  transition-duration: 180ms;
+  transition-timing-function: var(--ease-liquid-out, ease-out);
+  transition-behavior: allow-discrete;
+}
+
+.pin-popover:popover-open:where(:not([data-closing])),
+.pin-popover[data-placement='fallback']:not([hidden]):where(:not([data-closing])) {
+  opacity: 1;
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .pin-popover {
-    transition: opacity 140ms ease, translate 140ms ease, scale 140ms ease;
-    /* T-046：origin 由脚本按箭头位置写，卡片从 pin 一侧长出/收回。 */
+    transition-property: opacity, translate, scale, display, overlay;
+    transition-duration: var(--dur-spring-snappy, 320ms);
+    transition-timing-function: var(--ease-spring-snappy, ease);
+    transition-behavior: allow-discrete;
+    /* origin 由脚本按箭头位置写，卡片从 pin 一侧长出/收回。 */
     transform-origin: var(--pin-origin-x, 50%) var(--pin-origin-y, 100%);
+    translate: 0 4px;
+    scale: 0.94;
+  }
+
+  .pin-popover:popover-open:where(:not([data-closing])),
+  .pin-popover[data-placement='fallback']:not([hidden]):where(:not([data-closing])) {
+    opacity: 1;
+    translate: 0 0;
+    scale: 1;
   }
 
   @starting-style {
-    /* T-035：只在首次打开（还没挂 data-entered）时播入场，之后重开直接是终态。 */
+    /* 只在首次打开（还没挂 data-entered）时播入场，之后拖动重排不重播。 */
     .pin-popover:popover-open:not([data-entered]) {
       opacity: 0;
       translate: 0 4px;
       scale: 0.94;
     }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pin-popover {
+    transition-property: opacity, display, overlay;
+    transition-duration: 110ms;
+    transition-timing-function: linear;
+    transition-behavior: allow-discrete;
   }
 }
 
