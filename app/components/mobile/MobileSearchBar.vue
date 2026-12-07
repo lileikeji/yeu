@@ -88,11 +88,14 @@ function onSubmit() {
   gap: 8px;
   min-width: 0;
   height: 100%;
-  transition: border-color var(--motion-quick, 120ms) linear;
+  transition:
+    border-color var(--motion-quick, 120ms) linear,
+    box-shadow var(--motion-quick, 120ms) linear;
 }
 
 .mobile-search__body:focus-within {
-  border-color: color-mix(in oklab, var(--ink) 32%, transparent);
+  border-color: color-mix(in oklab, var(--ink) 45%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in oklab, var(--ink) 14%, transparent);
 }
 
 .mobile-search[data-variant='home'] {
@@ -100,6 +103,16 @@ function onSubmit() {
   padding: 0 12px;
   border-radius: 12px;
   background: var(--surface-sunken);
+  transition: box-shadow var(--motion-quick, 120ms) linear;
+}
+
+.mobile-search[data-variant='home']:focus-within {
+  box-shadow: 0 0 0 1.5px color-mix(in oklab, var(--ink) 38%, transparent);
+}
+
+.mobile-search[data-variant='home'] .mobile-search__body:focus-within {
+  border-color: transparent;
+  box-shadow: none;
 }
 
 .mobile-search[data-variant='procedures'] {
@@ -160,13 +173,6 @@ function onSubmit() {
   font: inherit;
   font-size: 13px;
   outline: none;
-}
-
-/* WCAG 2.4.7：键盘聚焦必须有可见指示；--ink 压 --surface / --surface-sunken 在四套 palette 与暗色下都远超 3:1。 */
-.mobile-search__input:focus-visible {
-  outline: 2px solid var(--ink);
-  outline-offset: 2px;
-  border-radius: 6px;
 }
 
 .mobile-search__input::placeholder {
