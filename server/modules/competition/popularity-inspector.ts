@@ -12,7 +12,12 @@ import type {
   CompetitionPopularityMemoryEntry
 } from '../../../shared/types'
 import { chatCompletionsUrl, insightConfigFromValues, type CompetitionInsightConfig } from './insight'
-import { computePopularityGuardReport, POPULARITY_AUTO_BATCH_SIZE, POPULARITY_FAST_INSPECTION_COOLDOWN_MS } from './popularity-guard'
+import {
+  computePopularityGuardReport,
+  invalidatePopularityGuardReportCache,
+  POPULARITY_AUTO_BATCH_SIZE,
+  POPULARITY_FAST_INSPECTION_COOLDOWN_MS
+} from './popularity-guard'
 import { ensurePopularityInspectionJob } from './popularity-inspection-jobs'
 import { ensurePopularitySettings } from './service'
 
@@ -163,8 +168,9 @@ export const POPULARITY_INSPECTOR_PROMPT = `你是仰恩大学歌手大赛人气
 5. batchDrift：本批内部的同出口同选手模式 —— 某出口在本批里对同一选手连投至少 8 条、相邻间隔变异系数不超过 0.25、设备与指纹全部互不相同，且每条停留都不超过 12 秒（中位数不超过 7 秒），系统才会把它列出来。这是「每票换一身新皮、还懒得在页面上停留」的硬签名。校园网下课集中扫码同样满足「同出口 + 同选手 + 设备全不同」，唯一挡下来的是停留时间——所以 batchDrift 为空不代表这批干净，只是还不足以硬判。
 
 你的职责（系统已开启自动执法，你的 flaggedSeqs 与 releaseSeqs 会直接执行数据库作废与放行）：
-- 结合 rollingMemory 与本批 logs 判断是否存在刷票（同 IP/同 env_xxx 切设备、等距节拍、缺少 Fetch 元数据、dwellMs 极短且无 cookie、同码段集中灌票、跨批次慢速注水）。
-- 校园网、礼堂 WiFi 会把整场观众 NAT 到极少数公网 IP：同一个 IP 下出现大量互不相同的 fp、不同 ua、自然起伏的间隔，属于现场观众正常投票，不得仅凭「同 IP 集中投同一人」判刷票；真正的刷票簇特征是同一 fp 或同一 env 反复出现、间隔等距、dwellMs 极短。
+- 结合 rollingMemory 与本批 logs 判断是否存在刷票（同 IP/同 fp 跨设备切号、fp 缺失且同 env_xxx 切设备、等距节拍、缺少 Fetch 元数据、dwellMs 极短且无 cookie、同码段集中灌票、跨批次慢速注水）。
+- 手机微信端同款机型（如 iPhone、华为/鸿蒙、主流安卓）的 env_xxx（Screen/UA/TZ）会大量碰撞：只要两条日志的 fp_xxx 非空且互不相同，就是不同真实手机，严禁仅凭 env_xxx 相同判刷票或写入 flaggedSeqs；只有同一 fp_xxx 跨设备反复出现，或 fp 缺失且同 env_xxx 切号，才算同机切号证据。
+- 校园网、礼堂 WiFi 会把整场观众 NAT 到极少数公网 IP：同一个 IP 下出现大量互不相同的 fp、不同 ua、自然起伏的间隔，属于现场观众正常投票，不得仅凭「同 IP 集中投同一人」判刷票；真正的刷票簇特征是同一 fp 反复出现、间隔等距、dwellMs 极短。
 - 开票瞬间几百人同投一位是正常的现场行为，logs 里的爆发类理由只算弱信号，不能单独作为作废依据。
 - 慢速注水看的是出口画像而不是单票：egress 里 windowLogs 很大、windowDistinctFps 也很大（每票都换指纹）、windowIntervalCv 小于 0.18（节奏机械）、windowTopSingerShare 接近 1，同时这条票自身 device/env/fp 都是新值时，属于「同一出口换着指纹喂同一个人」，应当填入 flaggedSeqs。校园网现场观众的 windowLogs 也会大，但他们的 windowIntervalCv 会明显更高、间隔忽长忽短，且 windowTopSingerShare 不会长期贴着 1。
 - batchDrift 非空说明系统已经确认「本批就是同一出口同一人的机械连投」，此时作废范围由系统按模式补齐，你不必也不可能逐条列全：只要 verdict 判 suspect 并说明该模式，引擎会把该出口该选手在本批里的日志全部作废。判 suspect 时不要为了「保守」而把整批写成 clean —— 那会让系统失去确定性执法的入口。
@@ -173,7 +179,7 @@ export const POPULARITY_INSPECTOR_PROMPT = `你是仰恩大学歌手大赛人气
 - 对本批处于 status='quarantined'（实时冻结待审）但核验为正常观众的选票（例如 wechatVerified=true 且停顿自然、无同环境重复切号），填入 releaseSeqs，系统将自动解除冻结放行计票。
 - status='cancelled' 表示用户主动撤回选票（voter_cancel），同一设备撤回后再次投票属于正常改选，不得仅因撤回重投而判刷票；blockCode='CAPTCHA_REQUIRED' 仅代表前置触发图形验证码，不构成独立刷票定罪证据。
 - 输出直白短句，写清 seq 序号、选手姓名、数字（票数、毫秒、IP 明文，必要时附 dev_/env_ 标签），禁用「闭环/赋能/全方位/深度/值得关注/综合来看/呈现出/彰显」等空话。
-- memoryNote 用 1-2 句（不超过 140 字）提炼本批可留给下一批巡检记住的关键线索。
+- memoryNote 用 1-2 句（不超过 140 字）提炼本批可留给下一批巡检记住的关键线索，只写客观观察事实（如某 IP/fp 出现频次与特征），禁止写入「已作废」「已冻结」等未确认的执法结论，避免误导后续批次。
 
 输出严格 JSON：
 {
@@ -344,7 +350,10 @@ export function preparePopularityInspection(
     .from(competitionEvents)
     .where(eq(competitionEvents.id, eventId))
     .get()
-  const report = computePopularityGuardReport(client, eventId, { limit: 20 })
+  const report = computePopularityGuardReport(client, eventId, {
+    limit: 20,
+    allowStaleMs: input.triggerSource === 'auto' ? 3_000 : 0
+  })
   const singerNameById = new Map(report.singerEstimates.map(s => [s.singerId, s.name]))
 
   let targetLogId: string | null = null
@@ -550,13 +559,18 @@ export function preparePopularityInspection(
 
   // 出口聚合：校园网会把整场观众 NAT 到少数几个公网 IP，
   // 同一个 ip 标签下出现大量互不相同的浏览器指纹才是「正常观众」，重复指纹才是刷票。
-  const ipStats = new Map<string, { logs: number, fps: Set<string> }>()
-  for (const log of digest.logs) {
-    if (!log.ip) continue
-    const entry = ipStats.get(log.ip) ?? { logs: 0, fps: new Set<string>() }
+  // 用原始 ipHash 对齐出口画像，避免 log.ip 为明文 IP 时与 shortLabel('ip', ipHash) 失配。
+  const digestLogBySeq = new Map(digest.logs.map(item => [item.seq, item]))
+  const ipStats = new Map<string, { displayIp: string, ipHash: string | null, logs: number, fps: Set<string> }>()
+  for (const row of selectedRows) {
+    const log = digestLogBySeq.get(Number(row.seq))
+    if (!log || !log.ip) continue
+    const ipHash = row.ipHash ? String(row.ipHash) : null
+    const groupKey = ipHash || log.ip
+    const entry = ipStats.get(groupKey) ?? { displayIp: log.ip, ipHash, logs: 0, fps: new Set<string>() }
     entry.logs += 1
     if (log.fp) entry.fps.add(log.fp)
-    ipStats.set(log.ip, entry)
+    ipStats.set(groupKey, entry)
   }
 
   // 出口全域画像：慢速脚本每票换一套设备/环境/指纹时，本批只有一两条，
@@ -598,13 +612,6 @@ export function preparePopularityInspection(
     profileByIp.set(key, entry)
   }
 
-  const labelByHash = new Map<string, string>()
-  for (const row of selectedRows) {
-    if (!row.ipHash) continue
-    const label = shortLabel('ip', row.ipHash)
-    if (label) labelByHash.set(String(row.ipHash), label)
-  }
-
   const computeIntervalCv = (times: number[]): number | null => {
     if (times.length < 4) return null
     const sorted = [...times].sort((a, b) => a - b)
@@ -620,10 +627,9 @@ export function preparePopularityInspection(
     return Number((Math.sqrt(variance) / mean).toFixed(4))
   }
 
-  digest.egress = Array.from(ipStats.entries())
-    .map(([ip, stat]) => {
-      const hash = Array.from(labelByHash.entries()).find(([, label]) => label === ip)?.[0]
-      const profile = hash ? profileByIp.get(hash) : undefined
+  digest.egress = Array.from(ipStats.values())
+    .map((stat) => {
+      const profile = stat.ipHash ? profileByIp.get(stat.ipHash) : undefined
       const intervalCv = profile ? computeIntervalCv(profile.times) : null
       const topSingerShare = profile && profile.logs > 0
         ? Math.max(...Array.from(profile.singerCount.values())) / profile.logs
@@ -635,7 +641,7 @@ export function preparePopularityInspection(
         && intervalCv <= POPULARITY_EGRESS_DRIFT_MAX_CV
         && topSingerShare >= POPULARITY_EGRESS_DRIFT_MIN_SINGER_SHARE
       return {
-        ip,
+        ip: stat.displayIp,
         logs: stat.logs,
         distinctFps: stat.fps.size,
         windowLogs: profile?.logs ?? stat.logs,
@@ -732,6 +738,7 @@ export function isPopularitySoloVoteSafe(
   batchLogs: PopularityInspectionDigest['logs'],
   egress?: PopularityInspectionDigest['egress']
 ): boolean {
+  if (log.wechatVerified && log.status !== 'quarantined' && log.score < 90) return true
   if (log.status === 'quarantined') return false
   if (log.score >= POPULARITY_SOLO_VOID_SCORE_FLOOR) return false
   // 「同一出口 60 秒内出现两票以上」在校园网几乎必然成立（整栋宿舍一个 NAT，下课十分钟
@@ -754,12 +761,18 @@ export function isPopularitySoloVoteSafe(
   const sameSingerBurst = effectiveBatchLogs.filter(item => item.singer === log.singer
     && Math.abs(item.atMs - log.atMs) <= POPULARITY_IP_BURST_WINDOW_MS)
   if (sameSingerBurst.length >= POPULARITY_SINGER_BURST_MIN_LOGS) {
-    const burstDwells = sameSingerBurst
-      .map(item => item.dwellMs)
-      .filter((value): value is number => typeof value === 'number' && value >= 0)
-      .sort((a, b) => a - b)
-    const burstMedian = burstDwells.length > 0 ? burstDwells[Math.floor(burstDwells.length / 2)]! : null
-    if (burstMedian == null || burstMedian <= POPULARITY_BATCH_MODE_MAX_MEDIAN_DWELL_MS) return false
+    const hasUniqueSlowHumanDwell = typeof log.dwellMs === 'number'
+      && log.dwellMs >= 10_000
+      && Boolean(log.fp)
+      && effectiveBatchLogs.filter(item => item.fp && item.fp === log.fp).length <= 1
+    if (!hasUniqueSlowHumanDwell) {
+      const burstDwells = sameSingerBurst
+        .map(item => item.dwellMs)
+        .filter((value): value is number => typeof value === 'number' && value >= 0)
+        .sort((a, b) => a - b)
+      const burstMedian = burstDwells.length > 0 ? burstDwells[Math.floor(burstDwells.length / 2)]! : null
+      if (burstMedian == null || burstMedian <= POPULARITY_BATCH_MODE_MAX_MEDIAN_DWELL_MS) return false
+    }
   }
 
   // 机器证据只认一种：同一台设备（device 哈希相同）在短时间内换了环境或指纹。
@@ -822,7 +835,8 @@ export function savePopularityInspectionResult(
       // （同设备/同环境/同指纹重复、已被实时冻结、分数硬到 SOLO_VOID_SCORE_FLOOR），
       // 才允许自动作废；否则记下来交人工。
       const soloSkipped: number[] = []
-      const voidableSeqs = (parsed.verdict === 'suspect' || parsed.confidence >= 65)
+      const aiSaysSuspect = parsed.verdict === 'suspect' || (parsed.verdict === 'watch' && parsed.confidence >= 65)
+      const voidableSeqs = aiSaysSuspect
         ? parsed.flaggedSeqs.filter((seq) => {
             const item = prepared.digest.logs.find(log => log.seq === seq)
             if (!item) return false
@@ -840,7 +854,6 @@ export function savePopularityInspectionResult(
       // 出口漂移与批级模式都是确定性证据，不依赖模型怎么逐条列举：同一出口在两小时窗口内
       // 等距换指纹灌同一个人（egress），或同一批里同出口同选手成串且设备/指纹全不同（batch），
       // 本批属于该组合的每一票都直接进作废集，防止模型偶发判轻、漏标几条就把整段放行。
-      const aiSaysSuspect = parsed.verdict === 'suspect' || parsed.confidence >= 65
       const driftSeqs: number[] = []
       if (aiSaysSuspect) {
         const egressDriftIps = new Set(
@@ -850,7 +863,7 @@ export function savePopularityInspectionResult(
           (prepared.digest.batchDrift ?? []).map(entry => `${entry.ip}\u0000${entry.singer}`)
         )
         for (const item of prepared.digest.logs) {
-          if (!item.ip) continue
+          if (!item.ip || item.wechatVerified) continue
           const hit = egressDriftIps.has(item.ip)
             || batchDriftKeys.has(`${item.ip}\u0000${item.singer}`)
           if (!hit) continue
@@ -938,6 +951,8 @@ export function savePopularityInspectionResult(
       createdAt: now
     }).run()
   })()
+
+  invalidatePopularityGuardReportCache(client, eventId)
 
   return {
     id,
@@ -1090,7 +1105,7 @@ export function maybeTriggerAutoPopularityInspection(
     ? POPULARITY_SWEEP_BATCH_SIZE
     : pendingCount
   const toSeq = Math.min(latestSeq, fromSeq + batchSize - 1)
-  const jobKey = `auto:${eventId}:${fromSeq}-${toSeq}`
+  const jobKey = `auto:${eventId}`
   const { promise } = ensurePopularityInspectionJob(eventId, jobKey, 'auto-batch', config.model, async () => {
     const result = await runPopularityInspectionNow(client, eventId, config, {
       mode: 'auto-batch',
@@ -1132,7 +1147,7 @@ export async function sweepPopularityInspectionBacklog(
     const fromSeq = backlog.lastToSeq + 1
     const toSeq = Math.min(backlog.latestSeq, fromSeq + POPULARITY_SWEEP_BATCH_SIZE - 1)
     const holder: { item: CompetitionPopularityInspectionItem | null } = { item: null }
-    const jobKey = `auto:${eventId}:${fromSeq}-${toSeq}`
+    const jobKey = `auto:${eventId}`
     const { promise, job } = ensurePopularityInspectionJob(eventId, jobKey, 'auto-batch', config.model, async () => {
       const item = await runPopularityInspectionNow(client, eventId, config, {
         mode: 'auto-batch',

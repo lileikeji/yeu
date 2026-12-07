@@ -44,6 +44,60 @@ export interface PopularityAuditQueryOptions {
   limit?: number
   aiConfigured?: boolean
   inspectionJob?: CompetitionPopularityInspectionJobView | null
+  /** 后台自动巡检等高频调用方允许直接复用指定毫秒内的缓存报告，避免开票并发期重复扫表阻塞事件循环。 */
+  allowStaleMs?: number
+}
+
+interface PopularityReportCacheEntry {
+  watermark: string
+  cachedAt: number
+  report: CompetitionPopularityAuditReport
+}
+
+const POPULARITY_REPORT_CACHE_MAX_ENTRIES = 16
+const popularityReportCacheByDb = new WeakMap<DatabaseClient, Map<string, PopularityReportCacheEntry>>()
+
+export function invalidatePopularityGuardReportCache(client: DatabaseClient, eventId?: string): void {
+  const dbCache = popularityReportCacheByDb.get(client)
+  if (!dbCache) return
+  if (!eventId) {
+    dbCache.clear()
+    return
+  }
+  const prefix = `${eventId}|`
+  for (const key of Array.from(dbCache.keys())) {
+    if (key.startsWith(prefix)) dbCache.delete(key)
+  }
+}
+
+function readPopularityReportWatermark(client: DatabaseClient, eventId: string): string {
+  const row = client.sqlite.prepare(
+    `SELECT
+       (SELECT count(*) FROM competition_popularity_ballots WHERE event_id = ?) AS ballotCount,
+       (SELECT coalesce(max(updated_at), 0) FROM competition_popularity_ballots WHERE event_id = ?) AS ballotUpdatedAt,
+       (SELECT coalesce(max(seq), 0) FROM competition_popularity_vote_logs WHERE event_id = ?) AS latestLogSeq,
+       (SELECT count(*) FROM competition_popularity_inspections WHERE event_id = ?) AS inspectionCount,
+       (SELECT coalesce(max(created_at), 0) FROM competition_popularity_inspections WHERE event_id = ?) AS latestInspectionAt`
+  ).get(eventId, eventId, eventId, eventId, eventId) as {
+    ballotCount: number
+    ballotUpdatedAt: number
+    latestLogSeq: number
+    inspectionCount: number
+    latestInspectionAt: number
+  } | undefined
+  if (!row) return '0:0:0:0:0'
+  return `${row.ballotCount}:${row.ballotUpdatedAt}:${row.latestLogSeq}:${row.inspectionCount}:${row.latestInspectionAt}`
+}
+
+function hydrateCachedPopularityReport(
+  cached: CompetitionPopularityAuditReport,
+  options: PopularityAuditQueryOptions
+): CompetitionPopularityAuditReport {
+  return {
+    ...cached,
+    aiConfigured: Boolean(options.aiConfigured),
+    inspectionJob: options.inspectionJob ?? null
+  }
 }
 
 function shortTag(prefix: string, hash: string | null | undefined): string {
@@ -121,10 +175,37 @@ function buildRetrospectiveBoosts(
 } {
   const ipDevices = new Map<string, Set<string>>()
   const envDevices = new Map<string, Set<string>>()
+  const envActorFps = new Map<string, Map<string, string | null>>()
   const fpDevices = new Map<string, Set<string>>()
   const ipEnvSingerActors = new Map<string, Set<string>>()
+  const ipEnvSingerFps = new Map<string, Map<string, string | null>>()
   const qrBallots = new Map<string, Set<string>>()
   const latestQrByBallot = new Map<string, string>()
+
+  const recordActorFp = (
+    map: Map<string, Map<string, string | null>>,
+    groupKey: string,
+    actor: string,
+    clientFp: string | null | undefined
+  ) => {
+    const group = map.get(groupKey) ?? new Map<string, string | null>()
+    const existingFp = group.get(actor)
+    const normalizedFp = clientFp?.trim() || null
+    if (existingFp === undefined || (!existingFp && normalizedFp)) {
+      group.set(actor, normalizedFp)
+    }
+    map.set(groupKey, group)
+  }
+
+  const groupAllActorsHaveDistinctFp = (actorFps: Map<string, string | null> | undefined): boolean => {
+    if (!actorFps || actorFps.size === 0) return false
+    const distinct = new Set<string>()
+    for (const fp of actorFps.values()) {
+      if (!fp) return false
+      distinct.add(fp)
+    }
+    return distinct.size >= actorFps.size
+  }
 
   for (const log of logs) {
     if (log.ballotId && log.qrNonce) {
@@ -143,15 +224,19 @@ function buildRetrospectiveBoosts(
     }
     if (ballot.envHash) {
       const envKey = ballot.ipHash ? `${ballot.ipHash}|${ballot.envHash}` : ballot.envHash
+      const actor = ballot.voterOpenidHash || ballot.deviceHash
       const set = envDevices.get(envKey) ?? new Set<string>()
-      set.add(ballot.voterOpenidHash || ballot.deviceHash)
+      set.add(actor)
       envDevices.set(envKey, set)
+      recordActorFp(envActorFps, envKey, actor, ballot.clientFp)
     }
     if (ballot.ipHash && ballot.envHash) {
       const key = `${ballot.ipHash}|${ballot.envHash}|${ballot.singerId}`
+      const actor = ballot.voterOpenidHash || ballot.deviceHash
       const actorSet = ipEnvSingerActors.get(key) ?? new Set<string>()
-      actorSet.add(ballot.voterOpenidHash || ballot.deviceHash)
+      actorSet.add(actor)
       ipEnvSingerActors.set(key, actorSet)
+      recordActorFp(ipEnvSingerFps, key, actor, ballot.clientFp)
     }
     if (ballot.clientFp) {
       const set = fpDevices.get(ballot.clientFp) ?? new Set<string>()
@@ -166,20 +251,22 @@ function buildRetrospectiveBoosts(
   for (const ballot of ballots) {
     let score = Number(ballot.suspicionScore ?? 0)
     const reasons = parseStringArray(ballot.suspicionReasonsJson)
+    const isWechatVerified = Boolean(ballot.voterOpenidHash)
     const ipCount = ballot.ipHash ? (ipDevices.get(ballot.ipHash)?.size ?? 0) : 0
     const envKey = ballot.envHash ? (ballot.ipHash ? `${ballot.ipHash}|${ballot.envHash}` : ballot.envHash) : ''
     const envCount = envKey ? (envDevices.get(envKey)?.size ?? 0) : 0
-    if (ipCount >= 5) {
+    if (!isWechatVerified && ipCount >= 5) {
       score = Math.max(score, 45)
       if (!reasons.some(r => r.includes('同IP'))) reasons.push(`同IP聚集(${ipCount}台设备)`)
     }
-    if (envCount >= 3) {
+    if (!isWechatVerified && envCount >= 3 && !groupAllActorsHaveDistinctFp(envActorFps.get(envKey))) {
       score = Math.max(score, 65)
       if (!reasons.some(r => r.includes('同设备环境'))) reasons.push(`同环境切换(${envCount}个身份)`)
     }
-    if (ballot.ipHash && ballot.envHash) {
-      const clusterSize = ipEnvSingerActors.get(`${ballot.ipHash}|${ballot.envHash}|${ballot.singerId}`)?.size ?? 0
-      if (clusterSize >= 3) {
+    if (!isWechatVerified && ballot.ipHash && ballot.envHash) {
+      const singerKey = `${ballot.ipHash}|${ballot.envHash}|${ballot.singerId}`
+      const clusterSize = ipEnvSingerActors.get(singerKey)?.size ?? 0
+      if (clusterSize >= 3 && !groupAllActorsHaveDistinctFp(ipEnvSingerFps.get(singerKey))) {
         score = Math.max(score, 80)
         reasons.push(`同IP+环境同投该选手(${clusterSize}个身份)`)
       }
@@ -271,33 +358,46 @@ export function moderatePopularityBallots(
 
   const now = Date.now()
   const reason = (input.reason || '').trim() || (input.mode === 'void' ? '后台风控作废' : null)
-  const result = input.mode === 'void'
-    ? client.db.update(competitionPopularityBallots).set({
-        voided: 1,
-        quarantined: 0,
-        quarantinedReason: null,
-        voidedReason: reason,
-        voidedAt: now,
-        voidedBy: adminId,
-        updatedAt: now
-      }).where(and(
-        eq(competitionPopularityBallots.eventId, eventId),
-        inArray(competitionPopularityBallots.id, uniqueIds)
-      )).run()
-    : client.db.update(competitionPopularityBallots).set({
-        voided: 0,
-        quarantined: 0,
-        quarantinedReason: null,
-        voidedReason: null,
-        voidedAt: null,
-        voidedBy: 'admin-restored',
-        updatedAt: now
-      }).where(and(
-        eq(competitionPopularityBallots.eventId, eventId),
-        inArray(competitionPopularityBallots.id, uniqueIds)
-      )).run()
+  if (input.mode === 'void') {
+    const result = client.db.update(competitionPopularityBallots).set({
+      voided: 1,
+      quarantined: 0,
+      quarantinedReason: null,
+      voidedReason: reason,
+      voidedAt: now,
+      voidedBy: adminId,
+      updatedAt: now
+    }).where(and(
+      eq(competitionPopularityBallots.eventId, eventId),
+      inArray(competitionPopularityBallots.id, uniqueIds)
+    )).run()
+    return { updatedCount: Number(result.changes ?? 0) }
+  }
 
-  return { updatedCount: Number(result.changes ?? 0) }
+  let updatedCount = 0
+  const restoreStmt = client.sqlite.prepare(
+    `UPDATE competition_popularity_ballots
+     SET voided = 0, quarantined = 0, quarantined_reason = NULL,
+         voided_reason = NULL, voided_at = NULL, voided_by = 'admin-restored', updated_at = ?
+     WHERE event_id = ? AND id = ? AND COALESCE(voided_reason, '') != 'voter_cancel'`
+  )
+  client.sqlite.transaction(() => {
+    for (const ballotId of uniqueIds) {
+      try {
+        const res = restoreStmt.run(now, eventId, ballotId)
+        updatedCount += Number(res.changes ?? 0)
+      } catch (error) {
+        const code = (error as { code?: string })?.code
+        const msg = error instanceof Error ? error.message : String(error)
+        if (code === 'SQLITE_CONSTRAINT_UNIQUE' || msg.includes('UNIQUE constraint failed')) {
+          continue
+        }
+        throw error
+      }
+    }
+  })()
+
+  return { updatedCount }
 }
 
 export function computePopularityGuardReport(
@@ -305,6 +405,28 @@ export function computePopularityGuardReport(
   eventId: string,
   options: PopularityAuditQueryOptions = {}
 ): CompetitionPopularityAuditReport {
+  const keyword = (options.q || '').trim().toLowerCase()
+  const filter = options.filter ?? 'all'
+  const limit = Math.min(500, Math.max(20, options.limit ?? 150))
+  const cacheKey = `${eventId}|${options.singerId ?? ''}|${filter}|${keyword}|${limit}`
+  let dbCache = popularityReportCacheByDb.get(client)
+  if (!dbCache) {
+    dbCache = new Map<string, PopularityReportCacheEntry>()
+    popularityReportCacheByDb.set(client, dbCache)
+  }
+
+  const cached = dbCache.get(cacheKey)
+  const allowStaleMs = Math.max(0, options.allowStaleMs ?? 0)
+  const now = Date.now()
+  if (cached && allowStaleMs > 0 && now - cached.cachedAt <= allowStaleMs) {
+    return hydrateCachedPopularityReport(cached.report, options)
+  }
+
+  const watermark = readPopularityReportWatermark(client, eventId)
+  if (cached && cached.watermark === watermark) {
+    return hydrateCachedPopularityReport(cached.report, options)
+  }
+
   const candidates = listPopularityCandidates(client, eventId)
   const candidateNameById = new Map(candidates.map(c => [c.singerId, c.name]))
   const ballots = client.db.select().from(competitionPopularityBallots)
@@ -530,10 +652,6 @@ export function computePopularityGuardReport(
   clusters.sort((a, b) => b.maxSuspicionScore - a.maxSuspicionScore || b.ballotCount - a.ballotCount || b.latestAt - a.latestAt)
 
   // 5. 流水日志投影与筛选
-  const keyword = (options.q || '').trim().toLowerCase()
-  const filter = options.filter ?? 'all'
-  const limit = Math.min(500, Math.max(20, options.limit ?? 150))
-
   const mappedLogsDesc: CompetitionPopularityVoteLogItem[] = []
   for (let idx = logsAsc.length - 1; idx >= 0; idx -= 1) {
     const log = logsAsc[idx]!
@@ -678,7 +796,8 @@ export function computePopularityGuardReport(
   const totalEstimatedBrush = Math.round(totalExpectedBrushActive) + quarantinedVotes + voidedVotes
   const totalDenominator = validVotes + quarantinedVotes + voidedVotes
 
-  return {
+  const generatedAt = Date.now()
+  const report: CompetitionPopularityAuditReport = {
     overview: {
       validVotes,
       quarantinedVotes,
@@ -707,6 +826,14 @@ export function computePopularityGuardReport(
     rollingMemory,
     aiConfigured: Boolean(options.aiConfigured),
     inspectionJob: options.inspectionJob ?? null,
-    generatedAt: Date.now()
+    generatedAt
   }
+
+  if (dbCache.size >= POPULARITY_REPORT_CACHE_MAX_ENTRIES && !dbCache.has(cacheKey)) {
+    const oldestKey = dbCache.keys().next().value
+    if (oldestKey !== undefined) dbCache.delete(oldestKey)
+  }
+  dbCache.set(cacheKey, { watermark, cachedAt: generatedAt, report })
+
+  return report
 }

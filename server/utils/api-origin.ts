@@ -97,8 +97,19 @@ function isDocumentRequest(event: H3Event): boolean {
     || (!destination && !accept.includes('application/json'))
 }
 
+export function shouldSkipPageContextCookie(pathname: string, search = ''): boolean {
+  const normalized = pathname.replace(/\/+$/, '') || '/'
+  if (normalized !== '/singer/popularity') return false
+  const params = new URLSearchParams(search.startsWith('?') ? search.slice(1) : search)
+  return !params.has('vt') && !params.has('t')
+}
+
 function prepareDocumentContext(event: H3Event): void {
   event.context[PAGE_CONTEXT_EVENT_KEY] = true
+
+  const requestUrl = getRequestURL(event)
+  // 无私人票据的投票页公共壳走 CDN 短缓存：保持 internalRender 放行 SSR 首屏预取，但不能种 Set-Cookie。
+  if (shouldSkipPageContextCookie(requestUrl.pathname, requestUrl.search)) return
 
   try {
     const security = getSecurityConfig(event)
