@@ -22,6 +22,7 @@ useHead({
 })
 
 const query = ref('')
+const activeCategory = ref<string>('all')
 const { data: publicGuideResponse, error: publicGuideError, refresh } = await usePublicGuideList()
 
 const allowStaticFallback = computed(() => !publicGuideError.value
@@ -46,7 +47,14 @@ const tileDelay = computed(() => {
   return delays
 })
 
-const groups = computed(() => guideListCategories
+const groupAccentMap: Record<string, 'neutral' | 'warm' | 'blue' | 'green'> = {
+  arrival: 'green',
+  campus: 'blue',
+  life: 'warm',
+  community: 'neutral'
+}
+
+const allGroups = computed(() => guideListCategories
   .filter(category => category.id !== 'all')
   .map((category) => {
     const items = filterGuideListItems(guides.value, {
@@ -56,6 +64,8 @@ const groups = computed(() => guideListCategories
     return {
       id: category.id,
       label: category.label,
+      icon: category.icon,
+      accent: groupAccentMap[category.id] ?? 'neutral',
       count: items.length,
       items: items.slice(0, 8).map(item => ({
         id: item.slug,
@@ -68,6 +78,16 @@ const groups = computed(() => guideListCategories
     }
   })
   .filter(group => group.count > 0))
+
+const groups = computed(() => (
+  activeCategory.value === 'all'
+    ? allGroups.value
+    : allGroups.value.filter(group => group.id === activeCategory.value)
+))
+
+function selectCategory(id: string): void {
+  activeCategory.value = activeCategory.value === id && id !== 'all' ? 'all' : id
+}
 </script>
 
 <template>
@@ -122,6 +142,39 @@ const groups = computed(() => guideListCategories
                 placeholder="搜索食堂、洗衣房、校车"
               />
             </GlassShell>
+
+            <nav
+              v-if="allGroups.length > 1"
+              class="mgal__jump"
+              aria-label="按指南分组筛选"
+            >
+              <button
+                type="button"
+                class="mgal__chip"
+                :class="{ 'is-active': activeCategory === 'all' }"
+                :aria-pressed="activeCategory === 'all'"
+                @click="selectCategory('all')"
+              >
+                全部
+              </button>
+              <button
+                v-for="group in allGroups"
+                :key="group.id"
+                type="button"
+                class="mgal__chip"
+                :class="{ 'is-active': activeCategory === group.id }"
+                :aria-pressed="activeCategory === group.id"
+                @click="selectCategory(group.id)"
+              >
+                <UIcon
+                  :name="group.icon"
+                  class="mgal__chip-icon"
+                  aria-hidden="true"
+                />
+                <span>{{ group.label }}</span>
+                <em>{{ group.count }}</em>
+              </button>
+            </nav>
           </div>
 
           <div
@@ -152,17 +205,22 @@ const groups = computed(() => guideListCategories
               v-for="group in groups"
               :key="group.id"
             >
-              <p class="mgal__group-label">
+              <p
+                :id="`guide-group-${group.id}`"
+                class="mgal__group-label"
+              >
                 <b>{{ group.label }}</b>
                 <i>{{ group.count }} 处</i>
               </p>
               <MobileGalleryTile
-                v-for="item in group.items"
+                v-for="(item, itemIndex) in group.items"
                 :key="item.slug"
                 :title="item.title"
                 :meta="item.meta"
                 :icon="item.icon"
                 :to="item.to"
+                :featured="itemIndex === 0"
+                :accent="group.accent"
                 :style="{ animationDelay: tileDelay.get(item.slug) }"
               />
             </template>
@@ -295,6 +353,74 @@ const groups = computed(() => guideListCategories
 /* 共用件 guides 阴影取 var(--ink)，暗色会成白晕；页面覆盖成黑 6%。 */
 .mgal__glass :deep(.mobile-search[data-variant='guides']) {
   box-shadow: 0 6px 16px rgb(0 0 0 / 6%);
+}
+
+.mgal__jump {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+  padding-bottom: 2px;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
+}
+
+.mgal__jump::-webkit-scrollbar {
+  display: none;
+}
+
+.mgal__chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  min-height: 34px;
+  padding: 0 11px;
+  border: 1px solid var(--line);
+  border-radius: 99px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  scroll-snap-align: start;
+  transition:
+    background-color var(--motion-quick, 120ms) linear,
+    transform var(--motion-quick, 120ms) var(--ease-standard, ease);
+}
+
+.mgal__chip em {
+  color: var(--muted-ink);
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.mgal__chip-icon {
+  width: 13px;
+  height: 13px;
+  opacity: 0.72;
+}
+
+.mgal__chip.is-active {
+  border-color: transparent;
+  background: var(--ink);
+  color: var(--surface);
+}
+
+.mgal__chip.is-active em {
+  color: color-mix(in srgb, var(--surface) 78%, transparent);
+}
+
+.mgal__chip:active {
+  transform: scale(var(--motion-press-scale, 0.995));
+}
+
+.mgal__chip:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
 }
 
 .mgal__grid {

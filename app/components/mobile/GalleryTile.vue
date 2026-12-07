@@ -9,12 +9,16 @@ withDefaults(defineProps<{
   icon?: string
   time?: string
   tone?: 'default' | 'bus'
+  featured?: boolean
+  accent?: 'neutral' | 'warm' | 'blue' | 'green'
 }>(), {
   meta: '',
   tag: '',
   icon: 'i-lucide-image',
   time: '',
-  tone: 'default'
+  tone: 'default',
+  featured: false,
+  accent: 'neutral'
 })
 </script>
 
@@ -22,7 +26,11 @@ withDefaults(defineProps<{
   <NuxtLink
     :to="to"
     class="gtile"
-    :class="{ 'gtile--bus': tone === 'bus' }"
+    :class="{
+      'gtile--bus': tone === 'bus',
+      'gtile--featured': featured && tone !== 'bus',
+      [`gtile--accent-${accent}`]: accent !== 'neutral' && tone !== 'bus'
+    }"
   >
     <span class="gtile__media">
       <span
@@ -46,6 +54,12 @@ withDefaults(defineProps<{
         class="gtile__meta"
       >{{ meta }}</span>
     </span>
+    <UIcon
+      v-if="featured && tone !== 'bus'"
+      name="i-lucide-chevron-right"
+      class="gtile__chevron"
+      aria-hidden="true"
+    />
   </NuxtLink>
 </template>
 
@@ -96,7 +110,12 @@ withDefaults(defineProps<{
   transform: scale(var(--motion-press-scale, 0.995));
 }
 
-/* 图位 96px：底纹用 45° 细斜纹，等真图接入后由 img 顶掉。 */
+.gtile:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+/* 图位 96px：柔和色板底替代单调机械斜纹，按分组语义微染。 */
 .gtile__media {
   position: relative;
   display: flex;
@@ -104,8 +123,26 @@ withDefaults(defineProps<{
   justify-content: center;
   height: 96px;
   background:
-    repeating-linear-gradient(135deg, color-mix(in oklab, var(--ink) 3%, transparent) 0 8px, transparent 8px 16px),
-    linear-gradient(160deg, color-mix(in oklab, var(--surface-sunken) 70%, var(--surface)), var(--surface-sunken));
+    radial-gradient(circle at 24% 20%, color-mix(in srgb, var(--surface) 74%, transparent), transparent 68%),
+    linear-gradient(155deg, color-mix(in oklab, var(--surface-sunken) 78%, var(--surface)), var(--surface-sunken));
+}
+
+.gtile--accent-green .gtile__media {
+  background:
+    radial-gradient(circle at 24% 20%, color-mix(in srgb, var(--surface) 72%, transparent), transparent 68%),
+    color-mix(in srgb, var(--color-green-500) 9%, var(--surface));
+}
+
+.gtile--accent-blue .gtile__media {
+  background:
+    radial-gradient(circle at 24% 20%, color-mix(in srgb, var(--surface) 72%, transparent), transparent 68%),
+    color-mix(in srgb, var(--accent-blue) 9%, var(--surface));
+}
+
+.gtile--accent-warm .gtile__media {
+  background:
+    radial-gradient(circle at 24% 20%, color-mix(in srgb, var(--surface) 72%, transparent), transparent 68%),
+    color-mix(in srgb, var(--accent-warm) 10%, var(--surface));
 }
 
 .gtile__tag {
@@ -125,7 +162,22 @@ withDefaults(defineProps<{
   width: 34px;
   height: 34px;
   color: var(--muted-ink);
-  opacity: 0.4;
+  opacity: 0.45;
+}
+
+.gtile--accent-green .gtile__icon {
+  color: color-mix(in srgb, var(--color-green-500) 68%, var(--ink));
+  opacity: 0.72;
+}
+
+.gtile--accent-blue .gtile__icon {
+  color: color-mix(in srgb, var(--accent-blue) 68%, var(--ink));
+  opacity: 0.72;
+}
+
+.gtile--accent-warm .gtile__icon {
+  color: color-mix(in srgb, var(--accent-warm) 70%, var(--ink));
+  opacity: 0.72;
 }
 
 .gtile__body {
@@ -152,6 +204,61 @@ withDefaults(defineProps<{
   line-height: 1.35;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* 精选横卡：跨两列横向编排，左侧紧凑徽章区 + 右侧标题与两行摘要。 */
+.gtile--featured {
+  grid-column: 1 / -1;
+  flex-direction: row;
+  align-items: stretch;
+}
+
+.gtile--featured .gtile__media {
+  flex: none;
+  width: 84px;
+  height: auto;
+  min-height: 82px;
+}
+
+.gtile--featured .gtile__icon {
+  width: 28px;
+  height: 28px;
+}
+
+.gtile--featured .gtile__body {
+  flex: 1;
+  min-width: 0;
+  justify-content: center;
+  gap: 4px;
+  padding: 11px 6px 11px 12px;
+}
+
+.gtile--featured .gtile__title {
+  font-size: 15px;
+  line-height: 1.35;
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.gtile--featured .gtile__meta {
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.gtile__chevron {
+  flex: none;
+  align-self: center;
+  width: 16px;
+  height: 16px;
+  margin-right: 10px;
+  color: var(--muted-ink);
+  opacity: 0.55;
 }
 
 /* 校车宽卡：跨两列、左侧暖橙 3px 边、时间 20px。 */

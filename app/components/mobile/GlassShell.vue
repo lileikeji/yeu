@@ -80,7 +80,7 @@ onMounted(() => {
   }
   if (typeof MutationObserver !== 'undefined') {
     themeObserver = new MutationObserver(syncParams)
-    themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] })
+    themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-palette'] })
   }
 })
 
@@ -112,6 +112,10 @@ defineExpose({ level })
       aria-hidden="true"
     />
     <span
+      class="glass-shell__sheen"
+      aria-hidden="true"
+    />
+    <span
       class="glass-shell__rim"
       aria-hidden="true"
     />
@@ -134,6 +138,7 @@ defineExpose({ level })
 
 .glass-shell__canvas,
 .glass-shell__fill,
+.glass-shell__sheen,
 .glass-shell__rim,
 .glass-shell__grain {
   position: absolute;
@@ -164,9 +169,25 @@ defineExpose({ level })
   );
 }
 
+.glass-shell__sheen {
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, white calc(var(--glass-rim) * 0.44), transparent) 0%,
+    transparent 38%,
+    transparent 68%,
+    color-mix(in srgb, var(--ink) 7%, transparent) 100%
+  );
+  transition: opacity var(--dur-spring-snappy, 320ms) var(--ease-spring-snappy, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+.glass-shell[data-tone='medium'] .glass-shell__sheen {
+  opacity: 0.72;
+}
+
 .glass-shell__rim {
   box-shadow:
     inset 0 1px 0 color-mix(in srgb, white var(--glass-rim), transparent),
+    inset 0 -1px 0 color-mix(in srgb, var(--ink) 8%, transparent),
     inset 0 0 0 1px var(--glass-border);
 }
 
@@ -184,5 +205,23 @@ defineExpose({ level })
   position: relative;
   z-index: 1;
   border-radius: inherit;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .glass-shell__fill,
+  .glass-shell[data-tone='medium'] .glass-shell__fill {
+    background: var(--surface);
+  }
+
+  .glass-shell__sheen,
+  .glass-shell__grain {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .glass-shell__sheen {
+    transition: none;
+  }
 }
 </style>

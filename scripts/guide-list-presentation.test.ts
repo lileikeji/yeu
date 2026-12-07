@@ -44,11 +44,13 @@ test('guide heading and introduction stay direct on narrow phones', () => {
   assert.doesNotMatch(pageSource, /从到校前到开学后的常用事项|从报到到开学后的常用事项/)
 })
 
-test('guide categories render as a two-column grid without horizontal overflow', () => {
+test('guide categories render as an editorial grid with horizontal jump chips and featured lead tiles', () => {
   assert.match(pageSource, /\.mgal__grid \{[^}]*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/)
+  assert.match(pageSource, /class="mgal__jump"[\s\S]*?aria-label="按指南分组筛选"/)
+  assert.match(pageSource, /function selectCategory\(id: string\): void/)
   assert.match(pageSource, /v-for="group in groups"/)
   assert.match(pageSource, /class="mgal__group-label"/)
-  assert.match(pageSource, /<MobileGalleryTile[\s\S]*?:to="item\.to"/)
+  assert.match(pageSource, /<MobileGalleryTile[\s\S]*?:to="item\.to"[\s\S]*?:featured="itemIndex === 0"[\s\S]*?:accent="group\.accent"/)
   assert.doesNotMatch(pageSource, /overflow-x-auto/)
 })
 

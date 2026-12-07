@@ -79,7 +79,7 @@ function onSubmit() {
   color: var(--ink);
 }
 
-/* 本体层：玻璃外壳（块 6 的 GlassShell）只包住 form，真正的输入底色与描边落在这里。
+/* 本体层：外层 GlassShell 提供液态折射与斜向高光，内层保持半透明透出壳层质感。
    --mobile-search-body-inset 由外壳按玻璃厚度改写，默认 0 与外层完全贴合。 */
 .mobile-search__body {
   display: flex;
@@ -88,6 +88,11 @@ function onSubmit() {
   gap: 8px;
   min-width: 0;
   height: 100%;
+  transition: border-color var(--motion-quick, 120ms) linear;
+}
+
+.mobile-search__body:focus-within {
+  border-color: color-mix(in oklab, var(--ink) 32%, transparent);
 }
 
 .mobile-search[data-variant='home'] {
@@ -111,7 +116,7 @@ function onSubmit() {
   padding: 0 0 0 14px;
   border: 1px solid color-mix(in oklab, var(--ink) 14%, transparent);
   border-radius: 14px;
-  background: var(--surface);
+  background: color-mix(in srgb, var(--surface) 48%, transparent);
 }
 
 .mobile-search[data-variant='guides'] {
@@ -128,7 +133,7 @@ function onSubmit() {
   padding: 0 14px;
   border: 1px solid color-mix(in oklab, var(--ink) 14%, transparent);
   border-radius: inherit;
-  background: var(--surface);
+  background: color-mix(in srgb, var(--surface) 48%, transparent);
 }
 
 .mobile-search.is-sticky {
@@ -141,7 +146,7 @@ function onSubmit() {
   flex: none;
   width: 16px;
   height: 16px;
-  color: var(--muted-ink);
+  color: var(--glass-muted-ink, var(--muted-ink));
 }
 
 .mobile-search__input {
@@ -165,7 +170,7 @@ function onSubmit() {
 }
 
 .mobile-search__input::placeholder {
-  color: var(--muted-ink);
+  color: var(--glass-muted-ink, var(--muted-ink));
 }
 
 .mobile-search__input::-webkit-search-cancel-button {
@@ -185,9 +190,36 @@ function onSubmit() {
   background: var(--ink);
   color: var(--surface);
   font-size: 18px;
+  cursor: pointer;
+  transition:
+    background-color var(--motion-quick, 120ms) linear,
+    transform var(--dur-spring-snappy, 320ms) var(--ease-spring-snappy, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
 .mobile-search__filter:active {
   background: color-mix(in oklab, var(--ink) 82%, var(--surface));
+  transform: scale(0.95);
+}
+
+.mobile-search__filter:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .mobile-search[data-variant='procedures'] .mobile-search__body,
+  .mobile-search[data-variant='guides'] .mobile-search__body {
+    background: var(--surface);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mobile-search__filter {
+    transition: background-color var(--motion-quick, 120ms) linear;
+  }
+
+  .mobile-search__filter:active {
+    transform: none;
+  }
 }
 </style>
