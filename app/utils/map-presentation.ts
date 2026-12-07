@@ -230,12 +230,15 @@ export function resolveSheetBackAction(input: {
  * mobile map. The container height is preferred over the viewport so nested
  * layouts and safe-area insets do not let the sheet run past the map.
  */
+export const MOBILE_SHEET_HALF_HEIGHT_PX = 326
+
 export function resolveMobileSheetAnchors(
   containerHeight: number,
   viewportHeight: number
 ): MobileSheetAnchors {
+  void viewportHeight
   const maxHeight = Math.max(0, containerHeight - 12)
-  const halfHeight = Math.min(Math.max(0, Math.round(viewportHeight * 0.58)), maxHeight)
+  const halfHeight = Math.min(MOBILE_SHEET_HALF_HEIGHT_PX, Math.round(maxHeight * 0.65))
   return {
     collapsed: 0,
     half: halfHeight,

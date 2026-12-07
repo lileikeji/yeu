@@ -426,10 +426,24 @@ test('map list filtering and mobile sheet helpers stay pure', () => {
   assert.equal(resolveMobileSheetHeightClass('expanded'), 'h-[calc(100%_-_0.75rem)]')
 
   const anchors = resolveMobileSheetAnchors(800, 800)
-  assert.deepEqual(anchors, { collapsed: 0, half: 464, expanded: 788 })
+  assert.deepEqual(anchors, { collapsed: 0, half: 326, expanded: 788 })
   assert.equal(resolveMobileSheetStateFromHeight(40, anchors), 'collapsed')
   assert.equal(resolveMobileSheetStateFromHeight(300, anchors), 'half')
   assert.equal(resolveMobileSheetStateFromHeight(700, anchors), 'expanded')
+
+  const standardPhoneAnchors = resolveMobileSheetAnchors(844, 844)
+  assert.deepEqual(standardPhoneAnchors, { collapsed: 0, half: 326, expanded: 832 })
+  assert.ok(standardPhoneAnchors.collapsed < standardPhoneAnchors.half && standardPhoneAnchors.half < standardPhoneAnchors.expanded)
+
+  const shortViewportAnchors = resolveMobileSheetAnchors(420, 420)
+  assert.deepEqual(shortViewportAnchors, { collapsed: 0, half: 265, expanded: 408 })
+  assert.ok(shortViewportAnchors.collapsed < shortViewportAnchors.half && shortViewportAnchors.half < shortViewportAnchors.expanded)
+
+  const ultraShortViewportAnchors = resolveMobileSheetAnchors(240, 240)
+  assert.deepEqual(ultraShortViewportAnchors, { collapsed: 0, half: 148, expanded: 228 })
+  assert.ok(ultraShortViewportAnchors.collapsed < ultraShortViewportAnchors.half && ultraShortViewportAnchors.half < ultraShortViewportAnchors.expanded)
+
+  assert.deepEqual(resolveMobileSheetAnchors(0, 0), { collapsed: 0, half: 0, expanded: 0 })
   // dock 搜索抬起面板是显式意图（折叠态才会抬），不是 POI 选中那条「强制折叠」的反面。
   assert.equal(resolveDockSearchMobileSheetState('collapsed'), 'half')
   assert.equal(resolveDockSearchMobileSheetState('half'), 'half')

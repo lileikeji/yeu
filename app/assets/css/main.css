@@ -68,6 +68,7 @@
   --surface: #ffffff;
   --ink: #0a0a0a;
   --muted-ink: #6f6f6f;
+  --glass-muted-ink: #52525b;
   --line: rgb(0 0 0 / 8%);
   /* T-033 R5（F-39）：面板上沿与地图的分界描边。深色下 --line 是 #262626，压在浅色底图上就是一条黑边，
      所以单开一条只给面板上沿用的 hairline：浅色 8% 黑、暗色 14% 白，圆角处也不再出现深色弧。 */
@@ -114,6 +115,16 @@
   --dur-panel-in: 280ms;
   --dur-panel-out: 180ms;
 
+  /* 液态弹性物理缓动与时长：先声明 cubic-bezier 兜底，支持 linear() 时由 @supports 覆写。 */
+  --ease-spring-snappy: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-spring-snappy: 320ms;
+  --ease-spring-sheet: cubic-bezier(0.24, 1, 0.32, 1);
+  --dur-spring-sheet: 440ms;
+  --ease-spring-settle: cubic-bezier(0.32, 0.72, 0, 1);
+  --dur-spring-settle: 280ms;
+  --ease-liquid-out: cubic-bezier(0.4, 0, 0.2, 1);
+  --dur-liquid-out: 340ms;
+
   /* 动效 token（P-017 motion.md §4）：六档时长 + 交错/编排延迟 + 三条曲线。
      组件里不写字面量；M3 按压底色也在这里，四套 palette 与暗色共用。 */
   --motion-quick: 120ms;
@@ -158,6 +169,16 @@
   }
 }
 
+/* 精简物理采样曲线（每条 <= 12 停靠点）：snappy 微过冲 ~4.6%，sheet 液态果冻过冲 ~8.9%，settle 临界阻尼稳落。 */
+@supports (transition-timing-function: linear(0, 1)) {
+  :root {
+    --ease-spring-snappy: linear(0, 0.31 8%, 0.81 18%, 1.02 28%, 1.046 36%, 1.024 46%, 1.002 58%, 0.998 74%, 1);
+    --ease-spring-sheet: linear(0, 0.264 6%, 0.743 13%, 1.022 20%, 1.089 27%, 1.053 35%, 1.006 44%, 0.992 54%, 0.998 66%, 1.001 80%, 1);
+    --ease-spring-settle: linear(0, 0.228 10%, 0.537 20%, 0.782 32%, 0.918 46%, 0.975 62%, 0.993 78%, 1);
+    --ease-liquid-out: linear(0, 0.008 10%, 0.04 20%, 0.12 30%, 0.27 40%, 0.48 50%, 0.7 60%, 0.87 70%, 0.97 82%, 1);
+  }
+}
+
 /* reduced-motion（motion.md §5）：位移与缩放归零，只保留 120ms 的透明度档；
    M10 校车线在页面侧按该媒体查询直接画完整条线。 */
 /* iOS Safari 聚焦小于 16px 的输入框会放大整页，刷新后看着像排版错位。 */
@@ -173,6 +194,20 @@
   :root {
     --motion-rise: 0px;
     --motion-press-scale: 1;
+    --dur-spring-snappy: 120ms;
+    --dur-spring-sheet: 120ms;
+    --dur-spring-settle: 100ms;
+    --dur-liquid-out: 100ms;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .glass-shell__fill,
+  .map-glass-surface,
+  .map-glass-sheet {
+    background: var(--surface) !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
   }
 }
 
@@ -246,6 +281,7 @@ html.dark {
   --surface: #171717;
   --ink: #fafafa;
   --muted-ink: #a3a3a3;
+  --glass-muted-ink: #d4d4d8;
   --line: #262626;
   --sheet-hairline: rgb(255 255 255 / 14%);
   --surface-sunken: #0f0f0f;
@@ -587,6 +623,7 @@ html[data-palette='paper'] {
   --surface: #ffffff;
   --ink: #0a0a0a;
   --muted-ink: #6f6f6f;
+  --glass-muted-ink: #52525b;
   --line: rgb(0 0 0 / 8%);
   --surface-sunken: #f4f4f4;
   --accent-warm: #c2410c;
@@ -604,6 +641,7 @@ html.dark[data-palette='paper'] {
   --surface: #171717;
   --ink: #fafafa;
   --muted-ink: #a3a3a3;
+  --glass-muted-ink: #d4d4d8;
   --line: #262626;
   --surface-sunken: #0f0f0f;
   --accent-warm: #ff7a45;
@@ -624,6 +662,7 @@ html[data-palette='mist'] {
   --surface: #f8fbff;
   --ink: #14171c;
   --muted-ink: #5b6472;
+  --glass-muted-ink: #454e5c;
   --line: rgb(20 23 28 / 9%);
   --surface-sunken: #eceff4;
   --accent-warm: #b45309;
@@ -641,6 +680,7 @@ html.dark[data-palette='mist'] {
   --surface: #121821;
   --ink: #e8ecf3;
   --muted-ink: #94a0b3;
+  --glass-muted-ink: #c7d2e3;
   --line: #232936;
   --surface-sunken: #10141b;
   --accent-warm: #e08a4f;
@@ -661,6 +701,7 @@ html[data-palette='cream'] {
   --surface: #fdf8ef;
   --ink: #1b1917;
   --muted-ink: #6f6760;
+  --glass-muted-ink: #554d47;
   --line: rgb(27 25 23 / 9%);
   --surface-sunken: #f2ede4;
   --accent-warm: #b45309;
@@ -678,6 +719,7 @@ html.dark[data-palette='cream'] {
   --surface: #201a14;
   --ink: #f2ede6;
   --muted-ink: #a89f96;
+  --glass-muted-ink: #d8cfc6;
   --line: #2b2724;
   --surface-sunken: #171412;
   --accent-warm: #e8a15a;
@@ -698,6 +740,7 @@ html[data-palette='berry'] {
   --surface: #fdf5f7;
   --ink: #1a1217;
   --muted-ink: #6d626a;
+  --glass-muted-ink: #564b53;
   --line: rgb(26 18 23 / 9%);
   --surface-sunken: #f6f0f3;
   --accent-warm: #b45309;
@@ -715,6 +758,7 @@ html.dark[data-palette='berry'] {
   --surface: #1e171b;
   --ink: #f6eef1;
   --muted-ink: #a89aa1;
+  --glass-muted-ink: #d9ccd3;
   --line: #2b242a;
   --surface-sunken: #161316;
   --accent-warm: #e8a15a;
@@ -736,6 +780,7 @@ html:not([data-palette]) {
   --surface: #ffffff;
   --ink: #0a0a0a;
   --muted-ink: #6f6f6f;
+  --glass-muted-ink: #52525b;
   --line: rgb(0 0 0 / 8%);
   --surface-sunken: #f4f4f4;
   --accent-warm: #c2410c;
@@ -753,6 +798,7 @@ html.dark:not([data-palette]) {
   --surface: #171717;
   --ink: #fafafa;
   --muted-ink: #a3a3a3;
+  --glass-muted-ink: #d4d4d8;
   --line: #262626;
   --surface-sunken: #101010;
   --accent-warm: #ff7a45;
