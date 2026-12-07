@@ -9,15 +9,19 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { test } from 'node:test'
 import { GLASS_LEVELS, resolveGlassLevel, selectGlassLevel } from '../app/gpu/glass/surface'
-import { WebGpuGlassSurface } from '../app/gpu/glass/webgpu'
+import { UNIFORM_SIZE, WebGpuGlassSurface, packTargetUniformData } from '../app/gpu/glass/webgpu'
 import {
   GLASS_UPLOAD_INTERVAL_MS,
   GLASS_UPLOAD_SCALE,
   collectGlassQuads,
   computeGlassBBox,
+  intersectGlassRect,
+  midSoftSizeFor,
+  resolveSurfaceRgb,
   softSizeFor,
   glassBBoxPad
 } from '../app/gpu/glass/map-refraction'
+import { collectGlassQuads as collectWebGlGlassQuads } from '../app/composables/useMapGlassRefraction'
 import { parseMapDevQuery } from '../map/core/dev-probe'
 
 const read = (path: string): string => readFileSync(resolve(path), 'utf8')
@@ -441,4 +445,166 @@ test('fps 判据能识别软件适配器、未位移拖拽、长帧与 old 基�
   assert.ok(source.includes('dragCanvasSynthetic'))
   assert.ok(source.includes('fixture: \'pins200\''))
   assert.ok(source.includes('computeScenarioRatios'))
+})
+
+test('intersectGlassRect 覆盖完全包含、部分相交、无交集与非法边界', () => {
+  const stage = { left: 10, top: 400, width: 370, height: 320 }
+  assert.deepEqual(
+    intersectGlassRect({ left: 30, top: 450, width: 200, height: 100 }, stage),
+    { left: 30, top: 450, width: 200, height: 100 }
+  )
+  assert.deepEqual(
+    intersectGlassRect({ left: 10, top: 300, width: 370, height: 300 }, stage),
+    { left: 10, top: 400, width: 370, height: 200 }
+  )
+  assert.equal(intersectGlassRect({ left: 10, top: 100, width: 370, height: 200 }, stage), null)
+  assert.equal(intersectGlassRect({ left: 10, top: 400, width: 0, height: 100 }, stage), null)
+  assert.equal(intersectGlassRect({ left: 10, top: 400, width: -20, height: 100 }, stage), null)
+  assert.equal(intersectGlassRect({ left: Number.NaN, top: 400, width: 100, height: 100 }, stage), null)
+  assert.equal(intersectGlassRect(null, stage), null)
+})
+
+test('getRect 优先于 element.getBoundingClientRect，返回 null 时跳过目标', () => {
+  const viewport = { left: 0, top: 0, width: 390, height: 844 }
+  const stage = { left: 10, top: 500, width: 370, height: 300 }
+  const elemRect = { left: 10, top: 200, width: 370, height: 600 }
+  const gpuQuads = collectGlassQuads([
+    {
+      id: 'sheet',
+      element: fakeElement(elemRect),
+      getRect: () => intersectGlassRect(elemRect, stage),
+      radius: 0.008,
+      radiusPx: 26,
+      strengthMul: 3,
+      frost: 0.72,
+      rim: 0.55,
+      refractRim: 0.85
+    },
+    {
+      id: 'hidden',
+      element: fakeElement(elemRect),
+      getRect: () => null,
+      radius: 0.5,
+      strengthMul: 1,
+      frost: 0.2
+    }
+  ], viewport)
+  assert.equal(gpuQuads.length, 1)
+  assert.equal(gpuQuads[0]!.id, 'sheet')
+  assert.equal(gpuQuads[0]!.h, 300 / 844)
+  assert.equal(gpuQuads[0]!.y, 1 - 800 / 844)
+
+  const glQuads = collectWebGlGlassQuads([
+    {
+      id: 'sheet',
+      element: fakeElement(elemRect),
+      getRect: () => intersectGlassRect(elemRect, stage),
+      radius: 0.008,
+      radiusPx: 26,
+      strengthMul: 3,
+      frost: 0.72,
+      rim: 0.55,
+      refractRim: 0.85
+    },
+    {
+      id: 'hidden',
+      element: fakeElement(elemRect),
+      getRect: () => null,
+      radius: 0.5,
+      strengthMul: 1,
+      frost: 0.2
+    }
+  ], viewport)
+  assert.equal(glQuads.length, 1)
+  assert.equal(glQuads[0]!.h, 300 / 844)
+  assert.equal(glQuads[0]!.refractRim, 0.85)
+})
+
+test('resolveSurfaceRgb 精确解析四套色板浅深八态并对畸形值安全回落', () => {
+  const approx = (actual: [number, number, number], expected: [number, number, number]) => {
+    for (let i = 0; i < 3; i += 1) {
+      assert.ok(Math.abs(actual[i]! - expected[i]!) < 1e-3, `${actual} !== ${expected}`)
+    }
+  }
+  // paper / mist / cream / berry 浅深八态
+  approx(resolveSurfaceRgb('#ffffff', false), [1, 1, 1])
+  approx(resolveSurfaceRgb('#171717', true), [23 / 255, 23 / 255, 23 / 255])
+  approx(resolveSurfaceRgb('#f8fbff', false), [248 / 255, 251 / 255, 1])
+  approx(resolveSurfaceRgb('#121821', true), [18 / 255, 24 / 255, 33 / 255])
+  approx(resolveSurfaceRgb('#fdf8ef', false), [253 / 255, 248 / 255, 239 / 255])
+  approx(resolveSurfaceRgb('#201a14', true), [32 / 255, 26 / 255, 20 / 255])
+  approx(resolveSurfaceRgb('#fdf5f7', false), [253 / 255, 245 / 255, 247 / 255])
+  approx(resolveSurfaceRgb('#1e171b', true), [30 / 255, 23 / 255, 27 / 255])
+  // 短 hex 与 rgb(...) 语法
+  approx(resolveSurfaceRgb('#abc', false), [0xaa / 255, 0xbb / 255, 0xcc / 255])
+  approx(resolveSurfaceRgb('rgb(248, 251, 255)', false), [248 / 255, 251 / 255, 1])
+  approx(resolveSurfaceRgb('rgb(18 24 33 / 80%)', true), [18 / 255, 24 / 255, 33 / 255])
+  // 畸形与缺失值回落
+  for (const bad of ['', '   ', null, undefined, 'transparent', '#12', 'rgb(300, 0, 0)', 'rgb(-1, 2, 3)']) {
+    approx(resolveSurfaceRgb(bad, false), [1, 1, 1])
+    approx(resolveSurfaceRgb(bad, true), [0.0902, 0.0902, 0.0902])
+  }
+})
+
+test('refractRim 默认 0 保持向后兼容，大于 0 时透传写入 edges.w', () => {
+  const viewport = { left: 0, top: 0, width: 390, height: 844 }
+  const quads = collectGlassQuads([
+    { element: fakeElement({ left: 10, top: 700, width: 370, height: 100 }), radius: 0.08, strengthMul: 2, frost: 0.72 },
+    { element: fakeElement({ left: 10, top: 500, width: 370, height: 120 }), radius: 0.08, strengthMul: 2, frost: 0.72, refractRim: 0.85 },
+    { element: fakeElement({ left: 10, top: 100, width: 120, height: 40 }), radius: 0.5, strengthMul: 2, frost: 0.25, refractRim: 2.5 }
+  ], viewport)
+  assert.equal(quads.length, 3)
+  assert.equal(quads[0]!.refractRim, 0)
+  assert.equal(quads[1]!.refractRim, 0.85)
+  assert.equal(quads[2]!.refractRim, 1)
+
+  const packed = packTargetUniformData(quads)
+  assert.equal(packed[11], 0)
+  assert.ok(Math.abs(packed[12 + 11]! - 0.85) < 1e-6)
+  assert.equal(packed[24 + 11], 1)
+
+  const glQuads = collectWebGlGlassQuads([
+    { id: 'default', element: fakeElement({ left: 10, top: 700, width: 370, height: 100 }), radius: 0.08, strengthMul: 2, frost: 0.72 },
+    { id: 'panel', element: fakeElement({ left: 10, top: 500, width: 370, height: 120 }), radius: 0.08, strengthMul: 2, frost: 0.72, refractRim: 0.85 }
+  ], viewport)
+  assert.equal(glQuads[0]!.refractRim, 0)
+  assert.equal(glQuads[1]!.refractRim, 0.85)
+})
+
+test('双 GPU 引擎对齐 13-tap 采样核、1/6 midSoft、135° 菲涅耳、非对称对比度护航与色板联动', () => {
+  assert.equal(UNIFORM_SIZE, 80)
+  assert.equal(UNIFORM_SIZE % 16, 0)
+  assert.deepEqual(midSoftSizeFor(780, 1600), { width: 130, height: 267 })
+  assert.deepEqual(midSoftSizeFor(1, 1), { width: 8, height: 8 })
+
+  const wgsl = read('app/gpu/glass/webgpu.ts')
+  const glsl = read('app/composables/useMapGlassRefraction.ts')
+
+  for (const [label, src] of [['webgpu', wgsl], ['webgl2', glsl]] as const) {
+    assert.doesNotMatch(src, /blur9\(/, `${label} 仍残留 169-tap blur9`)
+    assert.doesNotMatch(src, /iy\s*=\s*-6/, `${label} 仍残留 13x13 循环`)
+    assert.match(src, /blur13\(/, `${label} 缺少 13-tap 黄金角采样核`)
+    assert.match(src, /sampleMidSoft\(/, `${label} 缺少 1/6 中频纹理采样`)
+    assert.match(src, /sdRoundRectNormal\(/, `${label} 缺少圆角矩形解析法线`)
+    assert.match(src, /-0\.65,\s*0\.76/, `${label} 缺少 135° 虚拟光源方向`)
+    assert.match(src, /dirSpecular/, `${label} 缺少方向性切光计算`)
+    assert.match(src, /adaptiveBoost/, `${label} 缺少非对称背景对比度自适应保护`)
+    assert.match(src, /MutationObserver/, `${label} 缺少根节点色板变更监听`)
+    assert.match(src, /attributeFilter:\s*\['class',\s*'data-palette'\]/, `${label} 缺少 class 与 data-palette 监听`)
+  }
+
+  // WebGPU 专属：midSoft 绑定、uniform 对齐与延迟 validation 安装管线
+  assert.match(wgsl, /@binding\(5\)\s*var midSoftTexture:\s*texture_2d<f32>/)
+  assert.match(wgsl, /surface:\s*vec4f/)
+  assert.match(wgsl, /private uploadMidSoft\(capture: GlassCapture\): void/)
+  assert.match(wgsl, /this\.pendingMidSoft = pendingUpload/)
+
+  // WebGL2 专属：midSoft 纹理、surfaceRgb / refractRim uniform 与 GLSL 保留字守卫
+  assert.match(glsl, /uniform sampler2D uMidBlurScene;/)
+  assert.match(glsl, /uniform vec3 uSurfaceRgb;/)
+  assert.match(glsl, /uniform float uRefractRim\[MAX_GLASS\];/)
+  const fragStart = glsl.indexOf('const FRAGMENT_SHADER =')
+  const fragEnd = glsl.indexOf('interface GlassPipeline')
+  const shaderCode = glsl.slice(fragStart, fragEnd)
+  assert.doesNotMatch(shaderCode, /\b(?:float|vec2|vec3|vec4)\s+half(?:2|X)?\b/, 'GLSL 不能使用保留字 half 作为变量名')
 })
