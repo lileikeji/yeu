@@ -17,7 +17,7 @@ test('独立浮卡让开底栏：根节点暴露 data-detached-dock，双相舞�
   assert.match(pageSource, /\.map-workspace\[data-detached-dock='on'\] \.map-sheet-stage \{\s*bottom: calc\(var\(--mobile-nav-height, 3\.25rem\) \+ 0\.5rem \+ var\(--mobile-dock-inset, 0\.625rem\) \+ var\(--map-float-gap, 0\.625rem\)/)
   assert.match(pageSource, /\.map-workspace\[data-detached-dock='on'\] \.map-sheet-stage > aside\.map-glass-sheet \{[\s\S]{0,120}?border-radius: 26px;/, '浮卡四周自己收圆角，不跟底栏拼成一块')
   // 过渡只在稳态生效：bloom 首帧与收起相位必须保持瞬时
-  assert.match(pageSource, /\.map-workspace\[data-sheet-bloom='off'\]\[data-sheet-collapse='off'\] \.map-sheet-stage > aside\.map-glass-sheet \{\s*transition:/)
+  assert.match(pageSource, /\.map-workspace\[data-sheet-bloom='off'\]\[data-sheet-collapse='off'\] \.map-sheet-stage:not\(\[data-stage-closing='on'\]\) > aside\.map-glass-sheet \{\s*transition:/)
   assert.match(pageSource, /bottom 220ms var\(--ease-sheet\)/)
   assert.equal((pageSource.match(/:data-detached-dock=/g) ?? []).length, 1, '只暴露一处，别在别的分支重复绑定')
 })

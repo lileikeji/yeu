@@ -328,4 +328,5 @@ test('点位浮窗常驻并支持离散退场：独立 transition-behavior、dat
   assert.doesNotMatch(styleSection, /transition:[^;]*allow-discrete/, 'CSS 样式里 allow-discrete 不得写进 transition 简写')
   assert.match(popoverSource, /data-closing/)
   assert.match(popoverSource, /@media \(prefers-reduced-motion: reduce\)/)
+  assert.match(popoverSource, /function onToggle\(event: Event\): void \{[\s\S]{0,360}?el\.matches\(':popover-open'\)/, 'onToggle 处理 closed 时需检查当前 popover 状态防同帧关开竞态')
 })

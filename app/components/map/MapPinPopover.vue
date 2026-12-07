@@ -360,6 +360,8 @@ function supportsTopLayerExit(): boolean {
 }
 
 let closeExitSeq = 0
+let syncOpenSeq = 0
+let lastHideSeq = -1
 async function hidePopoverWithExit(el: HTMLElement): Promise<void> {
   const seq = ++closeExitSeq
   if (!supportsTopLayerExit()) {
@@ -375,7 +377,10 @@ async function hidePopoverWithExit(el: HTMLElement): Promise<void> {
     el.removeAttribute('data-closing')
   }
   if (seq !== closeExitSeq) return
-  if (el.matches(':popover-open')) el.hidePopover()
+  if (el.matches(':popover-open')) {
+    lastHideSeq = syncOpenSeq
+    el.hidePopover()
+  }
   entered.value = false
 }
 
@@ -400,6 +405,7 @@ function syncOpen(): void {
       el.removeAttribute('data-closing')
     }
     if (isOpening && !visible) {
+      syncOpenSeq += 1
       el.showPopover()
       // 入场只在首次打开播一次：等第一帧落定后再挂 data-entered，
       // CSS 的 @starting-style 用 :not([data-entered]) 收窄，之后重开不再重播。
@@ -452,6 +458,11 @@ onBeforeUnmount(() => {
 function onToggle(event: Event): void {
   const open = (event as ToggleEvent).newState === 'open'
   if (!open) {
+    const el = popEl.value
+    // 同帧快速关→开时，旧 hidePopover() 排队的 closed 事件晚到而 DOM 已重新打开，忽略过期事件防误关新图钉。
+    if (el && supportsPopover.value && el.matches(':popover-open')) return
+    if (lastHideSeq >= 0 && syncOpenSeq > lastHideSeq) return
+    lastHideSeq = -1
     entered.value = false
     if (props.open) emit('close')
   }

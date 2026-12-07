@@ -183,12 +183,13 @@ const sheetStageHeight = ref<number | null>(null)
 const sheetStageTranslateY = ref<number | null>(null)
 const sheetStageAnimate = ref(false)
 const sheetStageClosing = ref(false)
-const sheetStagePendingAction = ref<'none' | 'hide-bus' | 'hide-activity'>('none')
+const sheetStagePendingAction = ref<'none' | 'hide-bus' | 'hide-activity' | 'reset-transit'>('none')
 const SHEET_STAGE_SKIRT_PX = 64
 let sheetStageFrame: number | null = null
 const sheetStageActive = computed(() => sheetStageHeight.value !== null && (mobileSheetDragging.value || sheetSettling.value))
 const sheetBlooming = ref(false)
 let sheetBloomFrame: number | null = null
+let noAnimationFallbackFrame: number | null = null
 let sheetDragEndedAt = 0
 /**
  * 2026-11-23（用户 m04135）：面板要「从被点的那个按钮长出来、再缩回那个按钮里」，
@@ -273,7 +274,7 @@ function bloomSheetFromDock(): void {
   sheetBloomPoint.value = freshAnchor
   syncSheetMotionOrigin(freshAnchor)
   sheetBloomOrigin.value = { x: sheetOriginX.value, y: sheetOriginY.value, tx: sheetTranslateX.value }
-  if (sheetBloomFrame !== null) window.cancelAnimationFrame(sheetBloomFrame)
+  clearSheetBloomFrame()
   sheetBlooming.value = true
   sheetBloomFrame = window.requestAnimationFrame(() => {
     // 先把目标高度提交成一次布局并画出去，下一帧再放开高度过渡。
@@ -285,6 +286,18 @@ function bloomSheetFromDock(): void {
   })
 }
 
+function clearSheetBloomFrame(): void {
+  if (sheetBloomFrame === null || typeof window === 'undefined') return
+  window.cancelAnimationFrame(sheetBloomFrame)
+  sheetBloomFrame = null
+}
+
+function clearNoAnimationFallbackFrame(): void {
+  if (noAnimationFallbackFrame === null || typeof window === 'undefined') return
+  window.cancelAnimationFrame(noAnimationFallbackFrame)
+  noAnimationFallbackFrame = null
+}
+
 function clearSheetStageFrame(): void {
   if (sheetStageFrame === null || typeof window === 'undefined') return
   window.cancelAnimationFrame(sheetStageFrame)
@@ -293,6 +306,7 @@ function clearSheetStageFrame(): void {
 
 function finishSheetSettle(): void {
   clearSheetStageFrame()
+  clearNoAnimationFallbackFrame()
   const pending = sheetStagePendingAction.value
   sheetStagePendingAction.value = 'none'
   sheetSettling.value = false
@@ -304,13 +318,17 @@ function finishSheetSettle(): void {
     hideBusSheet()
   } else if (pending === 'hide-activity') {
     hideActivitySheet()
+  } else if (pending === 'reset-transit' && mapSheetView.value === 'transit' && mobileSheetState.value === 'collapsed') {
+    mapSheetView.value = 'sections'
   }
   syncMobileSheetLiveHeight()
 }
 
 function scheduleNoAnimationFallback(): void {
   if (typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') return
-  window.requestAnimationFrame(() => {
+  clearNoAnimationFallbackFrame()
+  noAnimationFallbackFrame = window.requestAnimationFrame(() => {
+    noAnimationFallbackFrame = null
     const el = mobileSheetElement.value
     const anims = typeof el?.getAnimations === 'function' ? el.getAnimations() : []
     if (anims.length === 0) {
@@ -811,6 +829,7 @@ function isWebGpuGlassRequested(): boolean {
 function shouldMountWebGpuGlass(layer: HTMLElement): boolean {
   return isWebGpuGlassRequested()
     && glassEnabled.value
+    && !prefersReducedTransparency.value
     && window.innerWidth < 768
     && glassLayerElement.value === layer
 }
@@ -1394,19 +1413,23 @@ function finishMobileSheetDrag(pointerId?: number): void {
 
   const stageH = sheetStageHeight.value
   const isDismissingSubView = nextState === 'collapsed' && (mapSheetView.value === 'bus' || mapSheetView.value === 'activity')
+  const isDismissingTransit = nextState === 'collapsed' && mapSheetView.value === 'transit'
   const targetHeight = isDismissingSubView ? 0 : anchors[nextState]
   sheetStagePendingAction.value = mapSheetView.value === 'bus' && nextState === 'collapsed'
     ? 'hide-bus'
-    : (mapSheetView.value === 'activity' && nextState === 'collapsed' ? 'hide-activity' : 'none')
-  if (!isDismissingSubView) {
-    mobileSheetState.value = nextState
-  }
+    : (mapSheetView.value === 'activity' && nextState === 'collapsed'
+        ? 'hide-activity'
+        : (isDismissingTransit ? 'reset-transit' : 'none'))
   if (Math.abs(currentVisibleHeight - targetHeight) <= 1) {
+    if (!isDismissingSubView) mobileSheetState.value = nextState
     finishSheetSettle()
     return
   }
   sheetStageClosing.value = nextState === 'collapsed'
   sheetSettling.value = true
+  if (!isDismissingSubView) {
+    mobileSheetState.value = nextState
+  }
   clearSheetStageFrame()
   sheetStageFrame = window.requestAnimationFrame(() => {
     sheetStageFrame = null
@@ -2971,6 +2994,8 @@ watch(mapProvider, (provider, previous) => {
 
 onBeforeUnmount(() => {
   clearSheetStageFrame()
+  clearSheetBloomFrame()
+  clearNoAnimationFallbackFrame()
   clearGlassTransitionTimer()
   mobileSheetResizeObserver?.disconnect()
   mobileSheetResizeObserver = null
@@ -3022,6 +3047,7 @@ onMounted(() => {
 // 叮叮车不在此列：它折叠后是一条 84px 的常驻条，本身就是拖拽把手。
 watch(mobileSheetState, (state) => {
   if (state !== 'collapsed') return
+  if (sheetSettling.value) return
   if (mapSheetView.value !== 'transit') return
   mapSheetView.value = 'sections'
 })
@@ -5813,11 +5839,6 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
         opacity 140ms linear 200ms;
     }
   }
-
-  /* 拖到底收起时走加速离场曲线，其余 half ↔ expanded 走果冻回弹曲线。 */
-  .map-workspace .map-sheet-stage[data-stage-active='on'][data-stage-closing='on'] > aside.map-glass-sheet {
-    transition: transform var(--dur-liquid-out, 340ms) var(--ease-liquid-out);
-  }
 }
 
 @layer utilities {
@@ -5844,18 +5865,25 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
   margin-bottom: 0.5rem;
 }
 
-/* 稳态与双相舞台落位：纯 transform + opacity，不触发布局 height 重排。 */
-.map-workspace[data-sheet-bloom='off'][data-sheet-collapse='off'] .map-sheet-stage > aside.map-glass-sheet {
+/* 稳态与双相舞台落位：纯 transform + opacity，不触发布局 height 重排（排除拖拽收起态）。 */
+.map-workspace[data-sheet-bloom='off'][data-sheet-collapse='off'] .map-sheet-stage:not([data-stage-closing='on']) > aside.map-glass-sheet {
   transition:
     transform var(--dur-spring-sheet, 440ms) var(--ease-sheet),
     opacity 200ms var(--ease-soft-fade);
 }
 
 @supports (transition-timing-function: linear(0, 1)) {
-  .map-workspace[data-sheet-bloom='off'][data-sheet-collapse='off'] .map-sheet-stage > aside.map-glass-sheet {
+  .map-workspace[data-sheet-bloom='off'][data-sheet-collapse='off'] .map-sheet-stage:not([data-stage-closing='on']) > aside.map-glass-sheet {
     transition:
       transform var(--dur-spring-sheet, 440ms) var(--ease-spring-sheet),
       opacity 200ms var(--ease-soft-fade);
+  }
+}
+
+@media (max-width: 767.98px) {
+  /* 拖到底收起时走加速离场曲线，排在弹簧规则之后且与 :not([data-stage-closing='on']) 双重隔离。 */
+  .map-workspace .map-sheet-stage[data-stage-active='on'][data-stage-closing='on'] > aside.map-glass-sheet {
+    transition: transform var(--dur-liquid-out, 340ms) var(--ease-liquid-out);
   }
 }
 

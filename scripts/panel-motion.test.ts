@@ -79,3 +79,26 @@ test('点位浮窗从 pin 一侧长出并支持离散退场：origin、spring-sn
   assert.equal(calls.length, 3, '定义 + 锚定定位 + 回落定位 各一次')
   assert.match(pinPopover, /el\.style\.setProperty\('--pin-origin-y', flipped \? '0%' : '100%'\)/)
 })
+
+test('拖到底收起（data-stage-closing）走加速离场曲线且不被弹簧规则覆盖', () => {
+  const springRule = '.map-workspace[data-sheet-bloom=\'off\'][data-sheet-collapse=\'off\'] .map-sheet-stage:not([data-stage-closing=\'on\']) > aside.map-glass-sheet'
+  const closingRule = '.map-workspace .map-sheet-stage[data-stage-active=\'on\'][data-stage-closing=\'on\'] > aside.map-glass-sheet'
+  const springAt = mapPage.lastIndexOf(springRule)
+  const closingAt = mapPage.indexOf(closingRule)
+  const reducedMotionAt = mapPage.indexOf('@media (prefers-reduced-motion: reduce)')
+  assert.ok(springAt !== -1, '稳态弹簧规则必须显式排除 data-stage-closing=on')
+  assert.ok(closingAt !== -1, '拖到底收起规则必须存在')
+  assert.ok(closingAt > springAt, 'closing 规则必须排在弹簧规则之后，避免同权重覆盖')
+  assert.ok(reducedMotionAt > closingAt, 'prefers-reduced-motion 必须位于 closing 规则之后以兜底覆盖')
+})
+
+test('公交视图拖拽收起延迟切回首屏，且 WebGPU 挂载与 rAF 句柄在卸载时完整清理', () => {
+  assert.match(mapPage, /sheetStagePendingAction\s*=\s*ref<'none' \| 'hide-bus' \| 'hide-activity' \| 'reset-transit'>/)
+  assert.match(mapPage, /if \(sheetSettling\.value\) return/)
+  assert.match(mapPage, /function shouldMountWebGpuGlass[\s\S]{0,200}?!prefersReducedTransparency\.value/)
+  assert.match(mapPage, /function clearSheetBloomFrame\(\): void/)
+  assert.match(mapPage, /function clearNoAnimationFallbackFrame\(\): void/)
+  const unmountBlock = mapPage.slice(mapPage.indexOf('onBeforeUnmount(() => {'))
+  assert.match(unmountBlock, /clearSheetBloomFrame\(\)/)
+  assert.match(unmountBlock, /clearNoAnimationFallbackFrame\(\)/)
+})

@@ -333,7 +333,7 @@ test('收起＝一相 CSS 过渡：复用全局 liquid-out 曲线且移除 borde
   assert.equal((mapPage.match(/--ease-spring-sheet:/g) ?? []).length, 0)
   assert.match(css, /--ease-spring-sheet: linear\(0, 0\.264 6%, /)
   assert.doesNotMatch(mapPage, /cubic-bezier\(0\.(22|36)/, '面板进出不留裸写贝塞尔曲线')
-  assert.match(mapPage, /\[data-sheet-bloom='off'\]\[data-sheet-collapse='off'\] \.map-sheet-stage > aside\.map-glass-sheet \{\s*transition:[\s\S]{0,200}?transform var\(--dur-spring-sheet, 440ms\) var\(--ease-spring-sheet\),/)
+  assert.match(mapPage, /\[data-sheet-bloom='off'\]\[data-sheet-collapse='off'\] \.map-sheet-stage:not\(\[data-stage-closing='on'\]\) > aside\.map-glass-sheet \{\s*transition:[\s\S]{0,200}?transform var\(--dur-spring-sheet, 440ms\) var\(--ease-spring-sheet\),/)
   assert.doesNotMatch(rule, /height \d+ms var\(--ease-sheet\)/)
   assert.match(mapPage, /height: var\(--sheet-collapse-h, 326px\) !important;/)
   assert.match(mapPage, /@layer utilities \{[\s\S]{0,260}?\[data-sheet-collapse='on'\][\s\S]{0,120}?height: var\(--sheet-collapse-h, 326px\) !important;/)
