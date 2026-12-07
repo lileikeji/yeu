@@ -335,6 +335,27 @@ export function hasPopularityDeviceCookie(event: H3Event, secret?: string): bool
   return verifyPopularityDeviceCookie(secret, raw) !== null
 }
 
+export function readPopularityDeviceHashFromCookie(
+  event: H3Event,
+  secret: string
+): string | null {
+  const cookieDevice = verifyPopularityDeviceCookie(secret, getCookie(event, DEVICE_COOKIE))
+  if (!cookieDevice) return null
+  return hashOpaqueToken(secret, DEVICE_PURPOSE, cookieDevice)
+}
+
+/** 优先按签名设备 Cookie 绑定人机校验，避免校园网多 IP 漂移导致跨出口验码失败。 */
+export function resolvePopularityCaptchaScope(
+  event: H3Event,
+  secret: string,
+  ip: string
+): string | undefined {
+  const cookieDeviceHash = readPopularityDeviceHashFromCookie(event, secret)
+  if (cookieDeviceHash) return `dev:${cookieDeviceHash}`
+  if (ip && ip !== 'unknown') return `ip:${popularityIpHash(secret, ip)}`
+  return undefined
+}
+
 /**
  * 校验投票请求回传的 yeu_popularity_device HttpOnly Cookie 是否存在、通过服务端 HMAC 验签且与当前设备哈希一致。
  * 真实浏览器打开投票页访问 /state 时必已种下签名 Cookie，投票必定带回；
@@ -345,9 +366,8 @@ export function hasMatchingPopularityDeviceCookie(
   secret: string,
   deviceHash: string
 ): boolean {
-  const cookieDevice = verifyPopularityDeviceCookie(secret, getCookie(event, DEVICE_COOKIE))
-  if (!cookieDevice) return false
-  const cookieHash = hashOpaqueToken(secret, DEVICE_PURPOSE, cookieDevice)
+  const cookieHash = readPopularityDeviceHashFromCookie(event, secret)
+  if (!cookieHash) return false
   return safeEqual(cookieHash, deviceHash)
 }
 
@@ -357,15 +377,17 @@ export function summarizePopularityUserAgent(userAgent: string | null | undefine
   if (AUTOMATED_UA_PATTERN.test(value) || value.length < 12) return 'Bot/Script'
   const platform = /iPhone|iPad|iPod/i.test(value)
     ? 'iOS'
-    : /Android/i.test(value)
-      ? 'Android'
-      : /Windows/i.test(value)
-        ? 'Windows'
-        : /Mac OS X/i.test(value)
-          ? 'macOS'
-          : /Linux/i.test(value)
-            ? 'Linux'
-            : 'Other'
+    : /HarmonyOS|OpenHarmony/i.test(value)
+      ? 'HarmonyOS'
+      : /Android/i.test(value)
+        ? 'Android'
+        : /Windows/i.test(value)
+          ? 'Windows'
+          : /Mac OS X/i.test(value)
+            ? 'macOS'
+            : /Linux/i.test(value)
+              ? 'Linux'
+              : 'Other'
   const browser = /MicroMessenger/i.test(value)
     ? 'WeChat'
     : /MiniProgram/i.test(value)

@@ -1339,6 +1339,8 @@ export const competitionRoundEntries = sqliteTable('competition_round_entries', 
   advanced: integer('advanced'),
   /** 1 = 由隐藏赛制复活进来（决赛第一轮败者按均分补位），0 = 正常晋级。 */
   revived: integer('revived').notNull().default(0),
+  /** 复活裁定的手动勾选：1 = 后台点了复活，0 = 后台明确不复活，空 = 按败者均分自动补位。 */
+  revivalPick: integer('revival_pick'),
   /** 抽签 1v1 的组号；空 = 还没分组。 */
   pairNo: integer('pair_no'),
   /** 组内位置 1 / 2；空 = 还没分组。 */
@@ -1518,6 +1520,8 @@ export const competitionPopularityBallots = sqliteTable('competition_popularity_
     .where(sql`${table.voterOpenidHash} is not null and ${table.voided} = 0`),
   index('competition_popularity_ballots_event_singer_idx').on(table.eventId, table.singerId),
   index('competition_popularity_ballots_event_ip_idx').on(table.eventId, table.ipHash, table.createdAt),
+  index('competition_popularity_ballots_event_env_idx').on(table.eventId, table.envHash),
+  index('competition_popularity_ballots_event_ip_fp_singer_idx').on(table.eventId, table.ipHash, table.clientFp, table.singerId),
   index('competition_popularity_ballots_event_voided_idx').on(table.eventId, table.voided, table.createdAt),
   index('competition_popularity_ballots_event_quarantined_idx').on(table.eventId, table.quarantined, table.createdAt)
 ])
@@ -1559,7 +1563,8 @@ export const competitionPopularityVisits = sqliteTable('competition_popularity_v
   index('competition_popularity_visits_event_created_idx').on(table.eventId, table.createdAt),
   index('competition_popularity_visits_source_created_idx').on(table.source, table.createdAt),
   index('competition_popularity_visits_visitor_created_idx').on(table.visitorKey, table.createdAt),
-  index('competition_popularity_visits_event_iphash_created_idx').on(table.eventId, table.ipHash, table.createdAt)
+  index('competition_popularity_visits_event_iphash_created_idx').on(table.eventId, table.ipHash, table.createdAt),
+  index('competition_popularity_visits_event_envhash_created_idx').on(table.eventId, table.envHash, table.createdAt)
 ])
 
 /** 人气奖新关注流水：一个 openid 只计一次，用来算「新关注量」与关注→投票转化。 */
