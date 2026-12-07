@@ -1106,8 +1106,10 @@ export interface CompetitionRevivalCandidate {
   scoreCount: number
   /** 败者内部的名次（1 = 分数最高的败者）。 */
   loserRank: number
-  /** 是否落在复活名额内。 */
+  /** 是否落在复活名额内（手动裁定优先，剩余名额按名次自动补位）。 */
   revived: boolean
+  /** 手动裁定的状态：in = 后台点了复活，out = 后台明确取消，auto = 没动过、按名次自动。 */
+  pick: 'in' | 'out' | 'auto' 
 }
 
 /**

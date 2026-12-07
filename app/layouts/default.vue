@@ -1,7 +1,7 @@
 <script setup lang="ts">
 const route = useRoute()
 const runtimeConfig = useRuntimeConfig()
-const { isAuthenticated } = useUserSession()
+const { isAuthenticated, user } = useUserSession()
 const { sharePage } = useShareActions()
 const { mode: activeHomeMode, setMode: setHomeMode } = useHomeMode()
 
@@ -26,14 +26,13 @@ const mobileNavigation: NavigationItem[] = [
   { key: 'home', label: '首页', to: '/', icon: 'i-lucide-house' },
   { key: 'map', label: '地图', to: '/map', icon: 'i-lucide-map' },
   { key: 'procedures', label: '办事', to: '/procedures', icon: 'i-lucide-list-checks' },
-  { key: 'life', label: '生活', to: '/guides', icon: 'i-lucide-notebook-tabs' },
-  { key: 'me', label: '我的', to: '/me', icon: 'i-lucide-user-round' }
+  { key: 'life', label: '生活', to: '/guides', icon: 'i-lucide-notebook-tabs' }
 ]
 
 // 页面族 → 一级项的前缀表。匹配规则：path === prefix 或 path 以 `${prefix}/` 开头，
 // 所以 /me 不会吞掉 /mex；`/` 只命中首页。13 个页面族（checklist、clubs、transport、
 // campus、dorms、nearby、search、me、panorama、student-rules、sources、feedback、
-// guides）全部在此表内，进入后底栏一定有 aria-current="page"。
+// guides）全部在此表内：主流程 4 项由移动端底栏承接，账号族由顶栏右上角「我的」承接。
 const navigationSections: Array<{ prefix: string, key: NavigationKey }> = [
   { prefix: '/', key: 'home' },
   { prefix: '/checklist', key: 'procedures' },
@@ -54,11 +53,11 @@ const navigationSections: Array<{ prefix: string, key: NavigationKey }> = [
   { prefix: '/me', key: 'me' },
   { prefix: '/feedback', key: 'me' },
   { prefix: '/sources', key: 'me' },
-  // T-033 R7（F-42）：/me 未登录会跳 /login，登录页也要让「我的」保持选中。
+  // /me 未登录会跳 /login，登录页也要让「我的」保持选中。
   { prefix: '/login', key: 'me' }
 ]
 
-// 窄屏 5 项没有「热点」，热点页族回落到「生活」，避免底栏全灭。
+// 窄屏 4 项没有「热点」，热点页族回落到「生活」；「我的」页族由顶栏右上角按钮承接激活态。
 const sectionFallbacks: Partial<Record<NavigationKey, NavigationKey>> = {
   hot: 'life'
 }
@@ -81,15 +80,36 @@ function resolveActiveKey(items: NavigationItem[]): NavigationKey | null {
   return fallback && items.some(item => item.key === fallback) ? fallback : null
 }
 
+const activeSectionKey = computed(() => sectionKeyForPath(route.path))
 const activeDesktopKey = computed(() => resolveActiveKey(desktopNavigation))
 const activeMobileKey = computed(() => resolveActiveKey(mobileNavigation))
+const isMeSection = computed(() => activeSectionKey.value === 'me')
+const accountInitial = computed(() => (user.value?.displayName || user.value?.username || '').trim().slice(0, 1).toUpperCase())
 const icpNumber = computed(() => String(runtimeConfig.public.icpNumber || '').trim())
 const isHomePage = computed(() => route.path === '/')
 const isMapPage = computed(() => route.path === '/map' || route.path.startsWith('/map/'))
 const isSearchPage = computed(() => route.path === '/search' || route.path.startsWith('/search/'))
-// 账号页自己就是入口，顶栏不再放一个指向自身的账号按钮。
-const isAccountPage = computed(() => route.path === '/login' || route.path === '/me' || route.path.startsWith('/me/'))
 const useCompactPageDensity = computed(() => !isHomePage.value && !isMapPage.value)
+const mapDisplaySettingsOpen = useState<boolean>('map:display-settings-open', () => false)
+const mapDisplaySettingsOrigin = useState<{ x: number, y: number } | null>('map:display-settings-origin', () => null)
+
+function toggleMapDisplaySettings(event: MouseEvent): void {
+  const nextOpen = !mapDisplaySettingsOpen.value
+  if (nextOpen && event.currentTarget instanceof HTMLElement) {
+    const rect = event.currentTarget.getBoundingClientRect()
+    if (rect.width || rect.height) {
+      mapDisplaySettingsOrigin.value = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
+    }
+  }
+  mapDisplaySettingsOpen.value = nextOpen
+}
+
+watch(isMapPage, (onMap) => {
+  if (!onMap) {
+    mapDisplaySettingsOpen.value = false
+    mapDisplaySettingsOrigin.value = null
+  }
+})
 
 function shareCurrentPage(): void {
   void sharePage()
@@ -190,36 +210,38 @@ function shareCurrentPage(): void {
           </button>
         </div>
 
-        <div class="relative z-20 flex shrink-0 items-center gap-1 max-md:-mr-2 md:gap-1.5 [&_.iconify]:size-5">
-          <UButton
-            v-if="!isAuthenticated && !isAccountPage"
-            to="/login"
-            icon="i-lucide-user-round"
-            color="primary"
-            variant="ghost"
-            aria-label="登录"
-            class="justify-center min-h-10 min-w-10 md:min-h-11 md:min-w-11"
-          >
-            <span class="hidden sm:inline">登录</span>
-          </UButton>
-          <UButton
-            v-else-if="!isAccountPage"
-            to="/me"
-            icon="i-lucide-user-round"
-            color="neutral"
-            variant="ghost"
-            aria-label="个人中心"
-            class="justify-center min-h-10 min-w-10 md:min-h-11 md:min-w-11"
-          />
+        <div
+          class="relative z-20 flex shrink-0 items-center gap-1 max-md:-mr-2 md:gap-1.5 [&_.iconify]:size-5"
+          :data-map-header-actions="isMapPage ? 'compact' : undefined"
+        >
           <ThemeModeToggle />
-          <PublicNoticeCenter />
+          <button
+            v-if="isMapPage"
+            type="button"
+            class="header-action-btn header-action-btn--mobile-only md:hidden"
+            :class="mapDisplaySettingsOpen ? 'header-action-btn--active' : ''"
+            aria-label="打开地图显示设置"
+            aria-controls="map-display-settings-panel"
+            :aria-expanded="mapDisplaySettingsOpen"
+            @click="toggleMapDisplaySettings($event)"
+          >
+            <UIcon
+              name="i-lucide-sliders-horizontal"
+              class="size-5"
+              aria-hidden="true"
+            />
+          </button>
+          <span :class="isMapPage ? 'hidden md:inline-flex' : 'inline-flex'">
+            <PublicNoticeCenter />
+          </span>
           <UButton
             to="/contact"
             icon="i-lucide-phone"
             color="primary"
             variant="ghost"
             aria-label="联系我们"
-            class="justify-center hidden min-h-10 min-w-10 sm:inline-flex md:min-h-11 md:min-w-11"
+            class="justify-center min-h-10 min-w-10 md:min-h-11 md:min-w-11"
+            :class="isMapPage ? 'hidden md:inline-flex' : 'hidden sm:inline-flex'"
           >
             <span class="hidden lg:inline">联系我们</span>
           </UButton>
@@ -230,15 +252,51 @@ function shareCurrentPage(): void {
             variant="ghost"
             aria-label="搜索"
             class="justify-center min-h-10 min-w-10 md:min-h-11 md:min-w-11"
+            :class="isMapPage ? 'hidden md:inline-flex' : 'inline-flex'"
           />
           <UButton
             icon="i-lucide-share-2"
             color="neutral"
             variant="ghost"
             aria-label="分享当前页面"
-            class="justify-center hidden min-h-11 min-w-11 sm:inline-flex"
+            class="justify-center min-h-11 min-w-11"
+            :class="isMapPage ? 'hidden md:inline-flex' : 'hidden sm:inline-flex'"
             @click="shareCurrentPage"
           />
+          <NuxtLink
+            :to="isAuthenticated ? '/me' : '/login'"
+            class="header-account-btn"
+            :class="isAuthenticated ? 'header-account-btn--authed' : ''"
+            :aria-label="isAuthenticated ? '我的（个人中心）' : '我的（登录）'"
+            :aria-current="isMeSection ? 'page' : undefined"
+          >
+            <span
+              v-if="isAuthenticated"
+              class="header-account-avatar"
+              aria-hidden="true"
+            >
+              <span
+                v-if="accountInitial"
+                class="header-account-initial"
+              >{{ accountInitial }}</span>
+              <UIcon
+                v-else
+                name="i-lucide-user-round"
+                class="size-4"
+              />
+              <span class="header-account-dot" />
+            </span>
+            <UIcon
+              v-else
+              name="i-lucide-user-round"
+              class="size-5"
+              aria-hidden="true"
+            />
+            <span
+              v-if="!isAuthenticated"
+              class="hidden text-sm font-medium md:inline"
+            >登录</span>
+          </NuxtLink>
         </div>
       </div>
     </header>
@@ -327,6 +385,117 @@ function shareCurrentPage(): void {
 @media (max-width: 767px) {
   .app-header-shell {
     width: calc(100% - 2rem);
+  }
+}
+
+.header-action-btn,
+.header-account-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.5rem;
+  min-height: 2.5rem;
+  padding: 0;
+  border: 0;
+  border-radius: 0.5rem;
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+  transition:
+    background-color var(--motion-fast, 160ms) var(--ease-standard, ease),
+    color var(--motion-fast, 160ms) var(--ease-standard, ease),
+    transform var(--motion-quick, 120ms) var(--ease-standard, ease);
+}
+
+@media (min-width: 768px) {
+  .header-action-btn--mobile-only {
+    display: none;
+  }
+
+  .header-action-btn,
+  .header-account-btn {
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+  }
+
+  .header-account-btn:not(.header-account-btn--authed) {
+    gap: 0.375rem;
+    padding-inline: 0.625rem;
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .header-action-btn:not(.header-action-btn--active):hover,
+  .header-account-btn:not([aria-current='page']):hover {
+    background: var(--press-bg);
+  }
+}
+
+.header-action-btn:active,
+.header-account-btn:active {
+  transform: scale(0.95);
+}
+
+.header-action-btn:not(.header-action-btn--active):active,
+.header-account-btn:not([aria-current='page']):active {
+  background: var(--press-bg);
+}
+
+.header-action-btn:focus-visible,
+.header-account-btn:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.header-action-btn--active,
+.header-account-btn[aria-current='page'] {
+  background: var(--ink);
+  color: var(--surface);
+}
+
+.header-account-avatar {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 12%, var(--surface));
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.header-account-btn[aria-current='page'] .header-account-avatar {
+  background: color-mix(in srgb, var(--surface) 18%, transparent);
+  color: var(--surface);
+}
+
+.header-account-dot {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 999px;
+  background: var(--color-success-500);
+  box-shadow: 0 0 0 2px var(--surface);
+}
+
+.header-account-btn[aria-current='page'] .header-account-dot {
+  box-shadow: 0 0 0 2px var(--ink);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .header-action-btn,
+  .header-account-btn {
+    transition-duration: 0ms;
+  }
+
+  .header-action-btn:active,
+  .header-account-btn:active {
+    transform: none;
   }
 }
 </style>

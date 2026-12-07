@@ -286,16 +286,26 @@ export async function handlePopularityVote(
   }
 
   // 「打开页面」与「投出这一票」是两条独立漏斗：校园网用户可能几秒内切换出口 IP，
-  // 因此按 ipHash 或同 envHash 任一命中即算有效访问；埋点缺失只记弱信号，不阻断。
-  const visitRow = (ipHash || envHash)
-    ? client.sqlite.prepare(
-        `SELECT count(*) AS n FROM competition_popularity_visits
-         WHERE event_id = ? AND page = 'vote'
-           AND created_at BETWEEN ? AND ?
-           AND ((? IS NOT NULL AND ip_hash = ?) OR (? IS NOT NULL AND env_hash = ?))`
-      ).get(eventRow.id, pageTicket!.issuedAt - 60_000, now, ipHash, ipHash, envHash, envHash) as { n: number } | undefined
-    : undefined
-  const noPageVisit = Boolean(ipHash || envHash) && Number(visitRow?.n ?? 0) === 0
+  // 因此按 ipHash 或 envHash 分步命中各自复合索引 + LIMIT 1（避免 OR 退化成全事件扫描）。
+  const visitWindowStart = pageTicket!.issuedAt - 60_000
+  let hasMatchingVisit = false
+  if (ipHash) {
+    const ipVisit = client.sqlite.prepare(
+      `SELECT 1 AS hit FROM competition_popularity_visits
+       WHERE event_id = ? AND page = 'vote' AND ip_hash = ? AND created_at BETWEEN ? AND ?
+       LIMIT 1`
+    ).get(eventRow.id, ipHash, visitWindowStart, now) as { hit: number } | undefined
+    hasMatchingVisit = Boolean(ipVisit)
+  }
+  if (!hasMatchingVisit && envHash) {
+    const envVisit = client.sqlite.prepare(
+      `SELECT 1 AS hit FROM competition_popularity_visits
+       WHERE event_id = ? AND page = 'vote' AND env_hash = ? AND created_at BETWEEN ? AND ?
+       LIMIT 1`
+    ).get(eventRow.id, envHash, visitWindowStart, now) as { hit: number } | undefined
+    hasMatchingVisit = Boolean(envVisit)
+  }
+  const noPageVisit = Boolean(ipHash || envHash) && !hasMatchingVisit
 
   const state = recordPopularityBallot(
     client,

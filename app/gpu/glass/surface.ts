@@ -29,6 +29,22 @@ export async function resolveGlassLevel(preferred: GlassLevel = 'webgpu'): Promi
   return device ? 'webgpu' : 'css'
 }
 
+export interface GlassRectLike {
+  left: number
+  top: number
+  width: number
+  height: number
+}
+
+export type GlassRectGetter = () => GlassRectLike | null
+
+export interface GlassTargetOpticalOptions {
+  /** 独立边缘光学权重（0..1，默认 0 保持原曲线；>0 时解耦 frost 与边缘折射/菲涅耳高光）。 */
+  refractRim?: number
+  /** 可选自定义可见测框函数；未提供时回退 element.getBoundingClientRect()。 */
+  getRect?: GlassRectGetter
+}
+
 export interface GlassParams {
   /** 渐变填充百分比（上→下），对应 --glass-fill-top / --glass-fill-bottom。 */
   fillTop: number

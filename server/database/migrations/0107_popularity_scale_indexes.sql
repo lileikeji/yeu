@@ -1,0 +1,3 @@
+CREATE INDEX `competition_popularity_ballots_event_env_idx` ON `competition_popularity_ballots` (`event_id`, `env_hash`);--> statement-breakpoint
+CREATE INDEX `competition_popularity_ballots_event_ip_fp_singer_idx` ON `competition_popularity_ballots` (`event_id`, `ip_hash`, `client_fp`, `singer_id`);--> statement-breakpoint
+CREATE INDEX `competition_popularity_visits_event_envhash_created_idx` ON `competition_popularity_visits` (`event_id`, `env_hash`, `created_at`);

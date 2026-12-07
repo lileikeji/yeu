@@ -23,7 +23,11 @@ const SATURATION_MEASURE_MS = Number(process.env.FPS_SATURATION_MS || 4000)
 const SATURATION_DPR = 3
 const G2_MIN_FPS = 50
 const G2_RATIO = 0.95
+const HALF_UPLOAD_BUDGET_PERCENT = 40
+const EXPANDED_UPLOAD_BUDGET_PERCENT = 60
 const SETTLE_MS = 2600
+// 拖拽后 32×64 灰度网格的平均变化率下限；低于它说明指针没真的把地图扫动。
+const DRAG_MIN_SHIFT = 0.02
 const DEBUG = process.env.FPS_DEBUG === '1'
 
 function stage(name) {
@@ -55,7 +59,7 @@ async function waitForServer(url, timeoutMs = 150000) {
   const started = Date.now()
   while (Date.now() - started < timeoutMs) {
     if (await appReady(url)) return
-    await new Promise((resolve) => setTimeout(resolve, 1500))
+    await new Promise(resolve => setTimeout(resolve, 1500))
   }
   throw new Error(`dev server not ready: ${url}`)
 }
@@ -127,11 +131,15 @@ async function readUploadBudget(page) {
     const ids = (workspace?.getAttribute('data-glass-targets') ?? '').split(',').filter(Boolean)
     const selectors = {
       'dock': '[data-glass-target="dock"], .map-glass-shell[aria-label="地点分类"]',
-      'sheet': '.map-glass-sheet',
-      'pin': '.pin-popover',
+      'source': '[data-glass-target="source"]',
+      'sheet': '[data-glass-target="sheet"], .map-glass-sheet',
+      'pin': '[data-glass-target="pin"], .pin-popover',
       'display-settings': '[data-glass-target="display-settings"]',
-      'transit-panel': '.map-glass-sheet, [data-glass-target="transit-panel"]',
-      'bus-panel': '.map-glass-sheet, [data-glass-target="bus-panel"]'
+      'transit-panel': '[data-glass-target="transit-panel"], .map-glass-sheet',
+      'bus-panel': '[data-glass-target="bus-panel"], .map-glass-sheet',
+      'float-left': '[data-glass-target="float-left"]',
+      'float-right': '[data-glass-target="float-right"]',
+      'map-dock': '[data-glass-target="map-dock"]'
     }
     const viewportArea = innerWidth * innerHeight
     let cssArea = 0
@@ -171,7 +179,7 @@ async function readUploadBudget(page) {
 }
 
 function safeMeasure(page, durationMs = MEASURE_MS) {
-  return measure(page, durationMs).catch((error) => ({ frames: 0, elapsed: 0, fps: 0, error: String(error) }))
+  return measure(page, durationMs).catch(error => ({ frames: 0, elapsed: 0, fps: 0, error: String(error) }))
 }
 
 async function measure(page, durationMs = MEASURE_MS) {
@@ -183,6 +191,24 @@ async function measure(page, durationMs = MEASURE_MS) {
     let maxGap = 0
     let longFrames = 0
     const started = performance.now()
+    const engineNode = document.querySelector('.map-workspace')
+    const readEngine = () => engineNode?.getAttribute('data-glass-engine') ?? null
+    const engineStart = readEngine()
+    const engineChanges = []
+    // 测窗内引擎从 webgpu 回落到 webgl2 会把两套渲染路径混进同一段帧率，必须能事后判样本作废。
+    const engineObserver = engineNode && typeof MutationObserver === 'function'
+      ? new MutationObserver((records) => {
+          records.forEach((record, index) => {
+            const next = index + 1 < records.length ? records[index + 1].oldValue : readEngine()
+            if (record.oldValue !== next) {
+              engineChanges.push({ from: record.oldValue, to: next, at: Math.round(performance.now() - started) })
+            }
+          })
+        })
+      : null
+    if (engineObserver) {
+      engineObserver.observe(engineNode, { attributes: true, attributeFilter: ['data-glass-engine'], attributeOldValue: true })
+    }
     const step = (now) => {
       frames += 1
       if (last > 0) {
@@ -201,8 +227,15 @@ async function measure(page, durationMs = MEASURE_MS) {
       const gaps = Math.max(1, frames - 1)
       const sortedGaps = [...gapSamples].sort((a, b) => a - b)
       const p95GapMs = sortedGaps.length ? sortedGaps[Math.min(sortedGaps.length - 1, Math.max(0, Math.ceil(sortedGaps.length * 0.95) - 1))] : 0
+      const lastEngine = engineChanges.length ? engineChanges[engineChanges.length - 1].to : engineStart
+      const engineEnd = readEngine()
+      engineObserver?.disconnect()
+      if (engineEnd !== lastEngine) {
+        engineChanges.push({ from: lastEngine, to: engineEnd, at: Math.round(performance.now() - started) })
+      }
       resolve({
         frames,
+        engine: { start: engineStart, end: engineEnd, changes: engineChanges },
         elapsed: Math.round(elapsed),
         fps: Math.round((frames * 1000 / elapsed) * 10) / 10,
         frameCost: {
@@ -223,7 +256,7 @@ async function mapPoint(page) {
     const workspace = document.querySelector('.map-workspace')
     if (!workspace) return null
     const canvases = Array.from(workspace.querySelectorAll('canvas'))
-      .filter((item) => item.clientWidth > 0 && item.clientHeight > 0 && !item.closest('[data-glass-canvas]'))
+      .filter(item => item.clientWidth > 0 && item.clientHeight > 0 && !item.closest('[data-glass-canvas]'))
       .sort((a, b) => b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight)
     const canvas = canvases[0]
     if (!canvas) return null
@@ -248,7 +281,7 @@ async function dragCanvasSynthetic(page, rounds) {
     const workspace = document.querySelector('.map-workspace')
     if (!workspace) return false
     const canvas = Array.from(workspace.querySelectorAll('canvas'))
-      .filter((item) => item.clientWidth > 0 && item.clientHeight > 0 && !item.closest('[data-glass-canvas]'))
+      .filter(item => item.clientWidth > 0 && item.clientHeight > 0 && !item.closest('[data-glass-canvas]'))
       .sort((a, b) => b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight)[0]
     if (!canvas) return false
     const rect = canvas.getBoundingClientRect()
@@ -270,13 +303,14 @@ async function dragCanvasSynthetic(page, rounds) {
 async function mapFingerprint(page) {
   return page.evaluate(() => {
     const workspace = document.querySelector('.map-workspace')
-    if (!workspace) return { hash: null, transform: null, rect: null }
+    if (!workspace) return { hash: null, luma: null, transform: null, rect: null }
     const canvases = Array.from(workspace.querySelectorAll('canvas'))
-      .filter((item) => item.clientWidth > 0 && item.clientHeight > 0 && !item.closest('[data-glass-canvas]'))
+      .filter(item => item.clientWidth > 0 && item.clientHeight > 0 && !item.closest('[data-glass-canvas]'))
       .sort((a, b) => b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight)
     const canvas = canvases[0]
-    if (!canvas) return { hash: null, transform: null, rect: null }
+    if (!canvas) return { hash: null, luma: null, transform: null, rect: null }
     let hash = null
+    let luma = null
     try {
       const sample = document.createElement('canvas')
       sample.width = 32
@@ -290,6 +324,15 @@ async function mapFingerprint(page) {
           value = Math.imul(value ^ data[index], 16777619) >>> 0
         }
         hash = value
+        const sums = new Array(256).fill(0)
+        const counts = new Array(256).fill(0)
+        for (let pixel = 0; pixel < data.length / 4; pixel += 1) {
+          const offset = pixel * 4
+          const cell = Math.floor(pixel / sample.width / 4) * 16 + Math.floor((pixel % sample.width) / 2)
+          sums[cell] += (data[offset] + data[offset + 1] + data[offset + 2]) / 3
+          counts[cell] += 1
+        }
+        luma = sums.map((sum, cell) => (counts[cell] ? Math.round(sum / counts[cell]) : 0))
       }
     } catch {
       hash = null
@@ -298,11 +341,24 @@ async function mapFingerprint(page) {
     const scene = workspace.querySelector('.yeu-wechat-offline-map-scene')
     return {
       hash,
-      transform: canvases.map((item) => item.style.transform || '').join('|'),
+      luma,
+      transform: canvases.map(item => item.style.transform || '').join('|'),
       scene: scene instanceof HTMLElement ? scene.style.transform : null,
       rect: [Math.round(rect.left), Math.round(rect.top), Math.round(rect.width), Math.round(rect.height)].join(',')
     }
   })
+}
+
+function pixelShiftOf(before, after) {
+  if (!Array.isArray(before) || !Array.isArray(after) || !before.length || before.length !== after.length) return null
+  const total = before.reduce((sum, value, index) => sum + Math.abs(value - after[index]), 0)
+  return Math.round((total / before.length / 255) * 10000) / 10000
+}
+
+function describeDisplacement(displacement) {
+  if (!displacement) return '缺少位移数据'
+  const shift = displacement.pixelShift === null ? 'unavailable' : displacement.pixelShift
+  return `pixelShift=${shift} cameraMoved=${displacement.cameraMoved}`
 }
 
 async function dragMap(page, rounds = 8) {
@@ -326,11 +382,19 @@ async function dragMap(page, rounds = 8) {
   }
   await page.waitForTimeout(350)
   const after = await mapFingerprint(page)
-  const moved = Boolean(before.hash !== null && after.hash !== null && before.hash !== after.hash)
-    || before.transform !== after.transform
+  const pixelShift = pixelShiftOf(before.luma, after.luma)
+  const cameraMoved = before.transform !== after.transform
     || before.scene !== after.scene
     || before.rect !== after.rect
-  return { mode, moved, before, after }
+  // 指针没真的扫过地图时，hash 也会被动画/浮层指标改动；以灰度网格实际位移为准，读不到像素才退回相机证据。
+  const moved = pixelShift === null ? cameraMoved : pixelShift >= DRAG_MIN_SHIFT
+  return {
+    mode,
+    moved,
+    displacement: { pixelShift, cameraMoved, threshold: DRAG_MIN_SHIFT },
+    before: { hash: before.hash, transform: before.transform, scene: before.scene, rect: before.rect },
+    after: { hash: after.hash, transform: after.transform, scene: after.scene, rect: after.rect }
+  }
 }
 
 async function sheetState(page) {
@@ -392,8 +456,8 @@ async function runScenarios(browser, headless, options = {}) {
         errors.push({ kind: 'console', level: message.type(), text: message.text() })
       }
     })
-    page.on('pageerror', (error) => errors.push({ kind: 'pageerror', text: error.message }))
-    page.on('requestfailed', (request) => errors.push({ kind: 'requestfailed', url: request.url(), text: request.failure()?.errorText ?? 'request failed' }))
+    page.on('pageerror', error => errors.push({ kind: 'pageerror', text: error.message }))
+    page.on('requestfailed', request => errors.push({ kind: 'requestfailed', url: request.url(), text: request.failure()?.errorText ?? 'request failed' }))
     page.on('response', (response) => {
       if (response.status() >= 500) serverErrors.add(`${response.status()} ${response.url()}`)
     })
@@ -441,8 +505,8 @@ async function runScenarios(browser, headless, options = {}) {
     })
     scenarios['expanded-drag'] = await expandedDragPromise
     stage('done')
-    const ignoredErrors = errors.filter((item) => !isSignificantError(item))
-    const noiseText = (item) => String(item.text ?? '')
+    const ignoredErrors = errors.filter(item => !isSignificantError(item))
+    const noiseText = item => String(item.text ?? '')
     return {
       headless,
       glass,
@@ -457,16 +521,16 @@ async function runScenarios(browser, headless, options = {}) {
         expanded: expandedDragMode?.mode ?? null
       },
       dragMovement: {
-        half: halfDragMode ? { moved: halfDragMode.moved, before: halfDragMode.before, after: halfDragMode.after } : null,
-        expanded: expandedDragMode ? { moved: expandedDragMode.moved, before: expandedDragMode.before, after: expandedDragMode.after } : null
+        half: halfDragMode ? { moved: halfDragMode.moved, displacement: halfDragMode.displacement, before: halfDragMode.before, after: halfDragMode.after } : null,
+        expanded: expandedDragMode ? { moved: expandedDragMode.moved, displacement: expandedDragMode.displacement, before: expandedDragMode.before, after: expandedDragMode.after } : null
       },
       errors,
       serverErrors: [...serverErrors],
       errorsIgnored: ignoredErrors.length,
       errorsIgnoredByKind: {
-        warnings: ignoredErrors.filter((item) => item.kind === 'console' && item.level !== 'error').length,
-        network: ignoredErrors.filter((item) => item.kind === 'requestfailed' || DEV_NETWORK_NOISE.test(noiseText(item))).length,
-        dev500: ignoredErrors.filter((item) => item.kind === 'console' && /status of 500/i.test(noiseText(item))).length
+        warnings: ignoredErrors.filter(item => item.kind === 'console' && item.level !== 'error').length,
+        network: ignoredErrors.filter(item => item.kind === 'requestfailed' || DEV_NETWORK_NOISE.test(noiseText(item))).length,
+        dev500: ignoredErrors.filter(item => item.kind === 'console' && /status of 500/i.test(noiseText(item))).length
       }
     }
   } finally {
@@ -520,10 +584,10 @@ async function runSaturation(browser, headless) {
     fixture: 'pins200',
     expandedOnly: true
   })
-  const measured = Object.values(raw.scenarios ?? {}).filter((item) => item && item.fps > 0)
-  const maxFps = measured.length ? Math.max(...measured.map((item) => item.fps)) : 0
+  const measured = Object.values(raw.scenarios ?? {}).filter(item => item && item.fps > 0)
+  const maxFps = measured.length ? Math.max(...measured.map(item => item.fps)) : 0
   const minAvgGapMs = measured.length
-    ? Math.min(...measured.map((item) => item.frameCost?.avgGapMs ?? Number.POSITIVE_INFINITY))
+    ? Math.min(...measured.map(item => item.frameCost?.avgGapMs ?? Number.POSITIVE_INFINITY))
     : null
   const capped = Boolean(
     raw.info?.engine === 'webgpu'
@@ -547,6 +611,21 @@ async function runSaturation(browser, headless) {
   }
 }
 
+function flagEngineWindow(problems, label, scenario, requiredEngine) {
+  const window = scenario?.engine
+  if (!window) return
+  const changes = Array.isArray(window.changes) ? window.changes : []
+  const start = window.start ?? 'none'
+  const end = window.end ?? 'none'
+  // 稳定但引擎不对（例如 new 场景整段跑在 webgl2）同样作废：样本必须是要求的引擎。
+  if (!changes.length && start === requiredEngine && end === requiredEngine) return
+  const path = changes.length
+    ? changes.map(change => `${change.from ?? 'none'}→${change.to ?? 'none'}`).join(' → ')
+    : `${start} → ${end}`
+  scenario.invalid = 'engine-changed'
+  problems.push(`${label} 测窗内引擎变化 ${path}，样本作废`)
+}
+
 export function collectFpsProblems(run, baseline = null, saturation = null) {
   const problems = []
   if (!run?.info) return ['缺少页面信息']
@@ -554,7 +633,7 @@ export function collectFpsProblems(run, baseline = null, saturation = null) {
   if (!run.info.adapter || run.info.adapter.error) problems.push('拿不到 WebGPU adapter 信息')
   else if (run.info.adapter.software || run.info.adapter.fallback) problems.push('WebGPU 跑在软件适配器上，帧率不能代表真机')
   const significant = (run.errors ?? []).filter(isSignificantError)
-  if (significant.length) problems.push(`页面错误：${significant.map((item) => item.text).join(' | ').slice(0, 240)}`)
+  if (significant.length) problems.push(`页面错误：${significant.map(item => item.text).join(' | ').slice(0, 240)}`)
 
   for (const name of SCENARIO_NAMES) {
     const scenario = run.scenarios?.[name]
@@ -564,6 +643,19 @@ export function collectFpsProblems(run, baseline = null, saturation = null) {
     if (scenario?.frameCost && scenario.frameCost.maxGapMs > 250) {
       problems.push(`场景 ${name} 出现 ${scenario.frameCost.maxGapMs}ms 长帧`)
     }
+    if (scenario?.budget) {
+      const missingTargets = Array.isArray(scenario.budget.missingTargets) ? scenario.budget.missingTargets : []
+      if (missingTargets.length > 0) {
+        problems.push(`场景 ${name} 存在未命中 DOM 的 glass target：${missingTargets.join(',')}`)
+      }
+      if (name === 'half-static' && typeof scenario.budget.uploadPercent === 'number' && scenario.budget.uploadPercent > HALF_UPLOAD_BUDGET_PERCENT) {
+        problems.push(`半屏上传占比 ${scenario.budget.uploadPercent}% 超过 ${HALF_UPLOAD_BUDGET_PERCENT}% 上限`)
+      }
+      if (name === 'expanded-static' && typeof scenario.budget.uploadPercent === 'number' && scenario.budget.uploadPercent > EXPANDED_UPLOAD_BUDGET_PERCENT) {
+        problems.push(`展开上传占比 ${scenario.budget.uploadPercent}% 超过 ${EXPANDED_UPLOAD_BUDGET_PERCENT}% 上限`)
+      }
+    }
+    flagEngineWindow(problems, `场景 ${name}`, scenario, 'webgpu')
   }
 
   if (run.dragModes?.half !== 'pointer') problems.push('半屏拖拽没有命中真实地图画布')
@@ -571,7 +663,7 @@ export function collectFpsProblems(run, baseline = null, saturation = null) {
   for (const key of ['half', 'expanded']) {
     const movement = run.dragMovement?.[key]
     if (!movement) problems.push(`缺少 ${key} 拖拽位移记录`)
-    else if (!movement.moved) problems.push(`${key} 拖拽没有产生地图位移，画面负载未被验证`)
+    else if (!movement.moved) problems.push(`${key} 拖拽位移不足（${describeDisplacement(movement.displacement)}，阈值 ${DRAG_MIN_SHIFT}），画面负载未被验证`)
   }
 
   if (!baseline?.info) {
@@ -579,9 +671,16 @@ export function collectFpsProblems(run, baseline = null, saturation = null) {
   } else {
     if (baseline.info.engine !== 'webgl2') problems.push(`old 基线引擎应为 webgl2，实际 ${baseline.info.engine}`)
     const baselineErrors = (baseline.errors ?? []).filter(isSignificantError)
-    if (baselineErrors.length) problems.push(`old 基线存在页面错误：${baselineErrors.map((item) => String(item.text ?? '')).join(' | ').slice(0, 200)}`)
+    if (baselineErrors.length) problems.push(`old 基线存在页面错误：${baselineErrors.map(item => String(item.text ?? '')).join(' | ').slice(0, 200)}`)
+    for (const key of ['half', 'expanded']) {
+      if (baseline.dragModes?.[key] !== 'pointer') problems.push(`old 基线 ${key} 拖拽没有命中真实地图画布`)
+      const movement = baseline.dragMovement?.[key]
+      if (!movement) problems.push(`old 基线缺少 ${key} 拖拽位移记录`)
+      else if (!movement.moved) problems.push(`old 基线 ${key} 拖拽位移不足（${describeDisplacement(movement.displacement)}，阈值 ${DRAG_MIN_SHIFT}），基线负载未被验证`)
+    }
     for (const name of SCENARIO_NAMES) {
       if (!baseline.scenarios?.[name]) problems.push(`old 基线缺少场景 ${name}`)
+      flagEngineWindow(problems, `old 基线场景 ${name}`, baseline.scenarios?.[name], 'webgl2')
       const next = run.scenarios?.[name]?.fps
       const base = baseline.scenarios?.[name]?.fps
       const ratio = typeof next === 'number' && typeof base === 'number' && base > 0 ? next / base : null
@@ -598,17 +697,18 @@ export function collectFpsProblems(run, baseline = null, saturation = null) {
     for (const name of ['expanded-static', 'expanded-drag']) {
       const scenario = saturation.scenarios?.[name]
       if (!scenario || !(scenario.frames > 0) || !(scenario.fps > 0)) problems.push(`饱和场景缺少 ${name} 帧`)
+      flagEngineWindow(problems, `饱和场景 ${name}`, scenario, 'webgpu')
     }
     if (saturation.dragModes?.expanded !== 'pointer') problems.push('饱和场景拖拽没有命中真实地图画布')
     const movement = saturation.dragMovement?.expanded
     if (!movement) problems.push('饱和场景缺少展开拖拽位移记录')
-    else if (!movement.moved) problems.push('饱和场景展开拖拽没有产生地图位移')
+    else if (!movement.moved) problems.push(`饱和场景展开拖拽位移不足（${describeDisplacement(movement.displacement)}，阈值 ${DRAG_MIN_SHIFT}）`)
   }
   return problems
 }
 
 export function buildG2(ratios, saturation) {
-  const ratioValues = Object.values(ratios ?? {}).filter((value) => typeof value === 'number')
+  const ratioValues = Object.values(ratios ?? {}).filter(value => typeof value === 'number')
   const panelCapped = Boolean(saturation?.capped)
   return {
     thresholdRatio: G2_RATIO,
@@ -629,7 +729,7 @@ async function main() {
     await waitForServer(BASE)
   }
   let route = 'headless'
-  let bundle = null
+  let bundle
   try {
     const launch = async (headless) => {
       const browser = await chromium.launch({
@@ -699,7 +799,7 @@ async function main() {
     purpose: 'regression-smoke',
     panelLimit: {
       note: 'headless 常被 240Hz 面板钳住，fps 绝对值只作无回归冒烟；判据看引擎、adapter、长帧、拖拽位移与 new/old 比值',
-      maxObservedFps: Math.max(0, ...Object.values(run.scenarios ?? {}).map((item) => Number(item?.fps) || 0))
+      maxObservedFps: Math.max(0, ...Object.values(run.scenarios ?? {}).map(item => Number(item?.fps) || 0))
     },
     problems,
     durationMs: Date.now() - startedAt

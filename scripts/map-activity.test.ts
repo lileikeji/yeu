@@ -42,19 +42,17 @@ test('T-040 阶段2：两家图钉都是纯红点，高德不留文字角标', (
   assert.match(maplibre, /rgba\(255, 255, 255, 0\.55\)/)
 })
 
-test('T-040 阶段3：分类 4×2、热点入口在网格里、叮叮车 chip 移出网格', () => {
-  const grid = sliceBetween(index, 'class="map-sheet-categories', '</section>')
-  assert.match(grid, /grid-cols-4/)
-  assert.match(grid, /v-for="entry in mapSheetCategoryEntries"/)
-  assert.doesNotMatch(grid, /打开叮叮车/)
+test('半屏分类改为横向滚动芯片带、热点入口保留且叮叮车浮钮仍在地图层', () => {
+  const strip = sliceBetween(index, 'class="map-sheet-categories"', '</section>')
+  assert.match(strip, /v-for="entry in mapSheetCategoryEntries"/)
+  assert.doesNotMatch(strip, /打开叮叮车/)
+  assert.match(index, /\.map-workspace \.map-sheet-categories \{[\s\S]{0,180}scroll-snap-type: x proximity;/)
   const entries = sliceBetween(index, 'const mapSheetCategoryEntries = [', '] as const')
   assert.match(entries, /'hotspot', label: '热点'/)
   assert.ok(entries.indexOf('\'全部地点\'') < entries.indexOf('\'热点\''), '热点必须排在全部地点之后、其余分类之前')
   assert.ok(entries.indexOf('\'热点\'') < entries.indexOf('\'教学\''), '热点必须紧挨全部地点')
   assert.doesNotMatch(index, /repeat\(6, minmax\(0, 1fr\)\)/)
-  // 2026-11-23 用户：「点最近活动就显示全部的地点，谁会想看这些」——
   // 热点必须进活动视图，只有一条活动都没有时才退回整表。
-  // openHotspotPlace 定义在 openMapSheetCategory 之前，结束锚点改到脚本末尾。
   const openCategory = sliceBetween(index, 'function openMapSheetCategory(', '</script>')
   assert.match(openCategory, /id === 'hotspot' && activityHotspots\.value\.length/, '热点入口又掉回全部地点整表了')
   assert.match(openCategory, /mapSheetView\.value = 'activity'/)
@@ -84,11 +82,11 @@ test('T-041 阶段4：活动面板锚点 326/548，不存在 84 残条', () => {
   assert.match(anchors, /collapsed: 0/)
   assert.match(anchors, /const half = Math\.min\(326, limit\)/)
   assert.match(anchors, /const limit = Math\.max\(0, Math\.min\(548, fallback\.expanded - 80\)\)/)
-  // 326 已抽成 SHEET_HALF_326 常量；活动分支再收一道容器上限，矮容器里不能压过锚点。
-  assert.match(index, /const SHEET_HALF_326 = 'max-md:!h-\[326px\]'/, '半屏 326 抽成常量')
-  assert.match(index, /const SHEET_ACTIVITY_HALF = 'max-md:!h-\[min\(326px,calc\(100%_-_5\.75rem\)\)\]'/, '活动半屏必须与展开同口径收容器上限')
+  // 半屏常量与活动半屏/展开类都由工作区变量 --map-workspace-h 派生，矮容器里不能压过锚点。
+  assert.match(index, /const SHEET_HALF_326 = 'max-md:!h-\[min\(326px,max\(0px,calc\(\(var\(--map-workspace-h,100dvh\)_-_12px\)_\*_0\.65\)\)\)\]'/, '半屏 326 抽成工作区派生常量')
+  assert.match(index, /const SHEET_ACTIVITY_HALF = 'max-md:!h-\[min\(326px,max\(0px,min\(548px,calc\(var\(--map-workspace-h,100dvh\)_-_5\.75rem\)\)\)\)\]'/, '活动半屏必须与展开同口径收工作区上限')
   assert.match(index, /mapSheetView === 'activity'[\s\S]{0,420}SHEET_ACTIVITY_HALF/)
-  assert.match(index, /mapSheetView === 'activity'[\s\S]{0,420}max-md:!h-\[min\(548px,calc\(100%_-_5\.75rem\)\)\]/)
+  assert.match(index, /mapSheetView === 'activity'[\s\S]{0,420}max-md:!h-\[max\(0px,min\(548px,calc\(var\(--map-workspace-h,100dvh\)_-_5\.75rem\)\)\)\]/)
 })
 
 test('T-041 阶段4：浮钮打开活动视图，行点击先收起再定位地点', () => {

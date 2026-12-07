@@ -172,6 +172,8 @@ export class AMapProvider implements MapProvider {
   private markerCluster: AMapMarkerCluster | null = null
   /** 业务覆盖物（标点 / 聚合 / 选中项）总开关：关闭时从图上摘掉但保留数据。 */
   private businessLayersVisible = true
+  /** overlay 接管期间被摘下的要素：重建聚合 / 标点时按它决定要不要再上屏。 */
+  private overlayCovered = false
   private walking: AMapWalking | null = null
   private selectedMarker: AMapMarker | null = null
   private selectedMarkerClickHandler: ((event: AMapMouseEvent) => void) | null = null
@@ -549,7 +551,7 @@ export class AMapProvider implements MapProvider {
   setBusinessLayersVisible(visible: boolean): void {
     if (this.businessLayersVisible === visible) return
     this.businessLayersVisible = visible
-    this.markerCluster?.setMap(visible ? this.map : null)
+    this.markerCluster?.setMap(visible && !this.overlayCovered ? this.map : null)
     const map = this.map
     if (!map) return
     // 与覆盖层共用同一开关：POI、校车、校外公交整组摘挂，避免 webgpu 覆盖层与 provider 双画。
@@ -564,8 +566,41 @@ export class AMapProvider implements MapProvider {
     ]
     if (this.selectedMarker) overlays.push(this.selectedMarker)
     if (!overlays.length) return
-    if (visible) map.add(overlays)
-    else map.remove(overlays)
+    if (!visible) {
+      map.remove(overlays)
+      return
+    }
+    // 覆盖期间被摘下的要素由 setOverlayCoveredLayers(false) 挂回，这里只补挂覆盖层没有的站点与校外公交。
+    const coveredOverlays = this.coveredOverlaySet()
+    const addable = overlays.filter(overlay => !this.overlayCovered || !coveredOverlays.has(overlay))
+    if (addable.length) map.add(addable)
+  }
+
+  /** 覆盖层接管时会被摘下的要素集合；重建 / 恢复时用它判断新要素能不能直接上屏。 */
+  private coveredOverlaySet(): Set<AMapMarker | AMapPolyline> {
+    const covered = new Set<AMapMarker | AMapPolyline>([
+      ...this.plainMarkers.map(record => record.marker),
+      ...this.busMarkers.values().map(record => record.marker),
+      ...this.busRoutePolylines
+    ])
+    if (this.selectedMarker) covered.add(this.selectedMarker)
+    return covered
+  }
+
+  /**
+   * overlay 接管时只摘下它重绘得出来的要素：POI 标记、聚合与校车车标 / 线路。
+   * 校车站点、终点与校外公交继续挂在图上——覆盖层没有这些要素，不会双画。
+   */
+  setOverlayCoveredLayers(covered: boolean): void {
+    if (this.overlayCovered === covered) return
+    this.overlayCovered = covered
+    this.markerCluster?.setMap(covered || !this.businessLayersVisible ? null : this.map)
+    const map = this.map
+    if (!map) return
+    const coveredOverlays = [...this.coveredOverlaySet()]
+    if (!coveredOverlays.length) return
+    if (covered) map.remove(coveredOverlays)
+    else if (this.businessLayersVisible) map.add(coveredOverlays)
   }
 
   setCamera(target: MapCameraTarget): void {
@@ -725,7 +760,7 @@ export class AMapProvider implements MapProvider {
         })
         const icon = chip.querySelector<HTMLElement>('[data-bus-icon]')
         this.busMarkers.set(bus.id, { marker, token, icon })
-        if (this.businessLayersVisible) map.add(marker)
+        if (this.businessLayersVisible && !this.overlayCovered) map.add(marker)
       }
       if (bus.point.crs === 'GCJ-02') {
         draw([bus.point.lng, bus.point.lat])
@@ -865,7 +900,7 @@ export class AMapProvider implements MapProvider {
             zIndex: 800
           })
           this.busRoutePolylines.push(line)
-          if (this.businessLayersVisible) mapNow.add(line)
+          if (this.businessLayersVisible && !this.overlayCovered) mapNow.add(line)
         }
         route.stops.forEach((stop, stopIndex) => {
           const position = positions[stopIndex]
@@ -1563,7 +1598,7 @@ export class AMapProvider implements MapProvider {
         )
         cluster.on('click', this.handleClusterClick)
         this.markerCluster = cluster
-        if (!this.businessLayersVisible) cluster.setMap(null)
+        if (!this.businessLayersVisible || this.overlayCovered) cluster.setMap(null)
       } catch {
         this.renderPlainMarkers(converted, amap, map)
       }
@@ -1759,7 +1794,7 @@ export class AMapProvider implements MapProvider {
       marker.on('click', clickHandler)
       this.plainMarkers.push({ marker, clickHandler })
     }
-    if (this.businessLayersVisible) map.add(this.plainMarkers.map(record => record.marker))
+    if (this.businessLayersVisible && !this.overlayCovered) map.add(this.plainMarkers.map(record => record.marker))
   }
 
   private createMarkerContent(
@@ -1914,7 +1949,7 @@ export class AMapProvider implements MapProvider {
     marker.on('click', clickHandler)
     this.selectedMarker = marker
     this.selectedMarkerClickHandler = clickHandler
-    if (this.businessLayersVisible) this.map.add(marker)
+    if (this.businessLayersVisible && !this.overlayCovered) this.map.add(marker)
   }
 
   private clearSelectedMarker(): void {
