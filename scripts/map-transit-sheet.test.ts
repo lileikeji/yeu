@@ -10,12 +10,13 @@ const componentSource = readFileSync(resolve('app/components/MapTransitPanel.vue
 const glassSource = readFileSync(resolve('app/composables/useMapGlassRefraction.ts'), 'utf8')
 const sheetSource = componentSource.slice(0, componentSource.indexOf('v-else-if="!open"'))
 
-test('T-040 入口：分类格改 4×2，校外公交独占第 8 格', () => {
+test('半屏非对称双卡突出校外公交，下方横向分类芯片带原生滚动', () => {
   assert.match(pageSource, /type MapSheetView = 'sections' \| 'all' \| 'activity' \| 'bus' \| 'transit'/)
   assert.match(pageSource, /function openTransitSheet\(\)/)
   assert.match(pageSource, /aria-label="打开校外公交"/)
   assert.match(pageSource, /aria-label="打开叮叮车"/)
-  assert.match(pageSource, /map-sheet-categories mt-0\.5 grid grid-cols-4 gap-1 pb-2/)
+  assert.match(pageSource, /class="map-sheet-feature-pair"/)
+  assert.match(pageSource, /class="map-sheet-categories"/)
   assert.doesNotMatch(pageSource, /grid-column: span [23];/, '6 列覆盖整块已删除')
   assert.doesNotMatch(pageSource, /nth-child\(n \+ 4\)/)
   assert.equal(pageSource.match(/class="map-sheet-transport /g)?.length, 1, '只剩校外公交一格挂 map-sheet-transport')
@@ -85,10 +86,9 @@ test('T-029 守卫层跟着面板状态进出，popstate 与 Esc 共用一条判
   assert.match(pageSource, /sheetHistoryPushed/)
 })
 
-test('T-030 面板左右竖带：sheet 只按上边算 band，玻璃开也干净', () => {
-  // 2026-11-26 玻璃全交 WebGL2：frost 拉满 1、strengthMul 3，第 8 参 band=16px 只留一条薄折射带。
-  assert.match(pageSource, /push\('sheet', mobileSheetElement\.value, 0\.008, 3, 1, 0, 'top', 26, 16\)/)
-  assert.match(pageSource, /const push = \(id: string, element: HTMLElement \| null, radius: number, strengthMul: number, frost: number, rim = 1, bandEdges: 'all' \| 'top' = 'all', radiusPx\?: number, band = 0\): void => \{/)
+test('大面板只按上边算 24px 折射带并开启独立菲涅耳高光，左右两侧不留竖白带', () => {
+  assert.match(pageSource, /push\('sheet', mobileSheetElement\.value, 0\.008, 3, 0\.72, 0\.55, 'top', 26, 24, 0\.85, getSheetGlassRect\)/)
+  assert.match(pageSource, /const push = \(\r?\n\s*id: string,[\s\S]{0,240}?refractRim = 0,\r?\n\s*getRect\?: GlassRectGetter/)
   assert.match(glassSource, /bandEdges\?: 'all' \| 'top'/)
   assert.match(glassSource, /if \(vEdges > 0\.5\)/)
   assert.match(glassSource, /uniform1fv\(pipeline\.uEdges, mount\.edges\)/)
@@ -105,8 +105,8 @@ test('桌面浮层行为不变：overlay 分支与既有限高原样', () => {
 test('修正 01 F1+05：抽屉在 400 半屏内铺满，不再把面板顶到 548', () => {
   // 修正 02：transit 视图改走自己的高度助手（半屏 400 / 展开 548），不再和列表视图共用 326。
   assert.match(pageSource, /mapSheetView === 'transit'\s*\?\s*resolveTransitSheetHeightClass\(mobileSheetState\)/)
-  assert.match(presentationSource, /half: 'max-md:!h-\[400px\]'/)
-  assert.match(presentationSource, /expanded: 'max-md:!h-\[min\(548px,calc\(100%_-_0\.75rem\)\)\]'/)
+  assert.match(presentationSource, /half: 'max-md:!h-\[min\(400px,max\(0px,min\(548px,calc\(var\(--map-workspace-h,100dvh\)_-_0\.75rem\)\)\)\)\]'/)
+  assert.match(presentationSource, /expanded: 'max-md:!h-\[max\(0px,min\(548px,calc\(var\(--map-workspace-h,100dvh\)_-_0\.75rem\)\)\)\]'/)
   assert.match(pageSource, /function handleTransitDrawerChange\(open: boolean\): void \{/)
   assert.doesNotMatch(pageSource, /transitDrawerRaised\.value = true/)
   assert.match(pageSource, /@update:drawer-open="handleTransitDrawerChange\(\$event\)"/)
@@ -159,6 +159,7 @@ test('修正 04：时刻表抽屉带过渡、表头吸附，下一班不再被�
 test('修正 07：校外公交一折叠就退回地点视图，面板消失后不会卡在 transit 上', () => {
   assert.match(
     pageSource,
-    /watch\(mobileSheetState, \(state\) => \{\r?\n {2}if \(state !== 'collapsed'\) return\r?\n {2}if \(mapSheetView\.value !== 'transit'\) return\r?\n {2}mapSheetView\.value = 'sections'\r?\n\}\)/
+    /watch\(mobileSheetState, \(state\) => \{\r?\n {2}if \(state !== 'collapsed'\) return\r?\n {2}if \(sheetSettling\.value\) return\r?\n {2}if \(mapSheetView\.value !== 'transit'\) return\r?\n {2}mapSheetView\.value = 'sections'\r?\n\}\)/
   )
+  assert.match(pageSource, /pending === 'reset-transit' && mapSheetView\.value === 'transit' && mobileSheetState\.value === 'collapsed'/)
 })

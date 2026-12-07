@@ -48,8 +48,8 @@ test('两态互斥且导航行零位移：M 态 bottom 少 0.5rem、padding 多 
   // N 态 padding 0 + bottom inset；M 态 padding 0.5rem + bottom (inset - 0.5rem)
   assert.match(dock, /bottom: calc\(var\(--mobile-dock-inset, 0\.625rem\) - 0\.25rem \+ env\(safe-area-inset-bottom\)\);/)
   assert.match(dock, /padding: 0\.25rem/)
-  // 导航行高度两态一致
-  assert.match(dock, /grid-template-columns: repeat\(5, minmax\(0, 1fr\)\);/)
+  // 导航行高度两态一致，4 槽等分
+  assert.match(dock, /grid-template-columns: repeat\(4, minmax\(0, 1fr\)\);/)
 })
 
 test('动效时长与曲线照 spec：进入 240ms、离开 180ms 延迟 60ms、收回 260ms 延迟 80ms', () => {
@@ -64,8 +64,9 @@ test('动效时长与曲线照 spec：进入 240ms、离开 180ms 延迟 60ms、
   assert.doesNotMatch(dock, /transform: translateY\(6px\);/)
   assert.doesNotMatch(dock, /transform: translateY\(12px\);/)
   assert.match(dock, /transform 260ms var\(--ease-sheet\) 80ms/)
-  // 面板自己的 320ms 曲线不许被这次改动碰
-  assert.match(mapPage, /duration-\[320ms\] ease-\[var\(--ease-sheet\)\]/)
+  // 面板过渡走双相舞台纯合成层 transform，不再直接动画 height。
+  assert.match(mapPage, /class="map-sheet-stage md:contents"/)
+  assert.doesNotMatch(mapPage, /transition-\[height\]/)
 })
 
 test('R2 收窄与不透明底色：块左右各 10px 内衬、dock 底色不透明（T-033 R7）', () => {
@@ -116,13 +117,15 @@ test('R2 收窄与不透明底色：块左右各 10px 内衬、dock 底色不透
   // 否则同玻璃 dock 会把文字透出来
   assert.match(mapPage, /\[data-sheet-state='half'\] \.shell-fade-bottom--map[\s\S]{0,300}?margin-bottom: calc\(var\(--mobile-nav-height, 3\.25rem\) \+ 0\.5rem\)/)
   assert.match(mapPage, /\[data-sheet-state='expanded'\] \.shell-fade-bottom--map[\s\S]{0,260}?margin-bottom: calc\(var\(--mobile-nav-height, 3\.25rem\) \+ 0\.5rem\)/)
-  // 面板本体的下沿：离屏底 10px；下两角由面板自己收 26px —— dock 两态底色已改 transparent，
-  // 表面只由面板画一次，所以圆角也必须挂在面板上（两处各画一次会叠出 88% 的亮度台阶）。
-  assert.match(mapPage, /\[data-sheet-state='half'\] \.map-glass-sheet,[\s\S]{0,320}?bottom: calc\(var\(--map-float-gap, 0\.625rem\) \+ env\(safe-area-inset-bottom\)\)/)
-  assert.match(mapPage, /\[data-sheet-state='half'\] \.map-glass-sheet,[\s\S]{0,420}?border-bottom-right-radius: 26px/)
+  // 面板本体的下沿由双相舞台统一定位离屏底 10px 并与 dock 同宽；下两角 26px 由面板与舞台收圆。
+  assert.match(mapPage, /\.map-workspace \.map-sheet-stage \{[\s\S]{0,220}?right: var\(--mobile-dock-inline, 0\.625rem\)/)
+  assert.match(mapPage, /\.map-workspace \.map-sheet-stage \{[\s\S]{0,220}?bottom: calc\(var\(--map-float-gap, 0\.625rem\) \+ env\(safe-area-inset-bottom\)\)/)
+  assert.match(mapPage, /\[data-sheet-state='half'\] \.map-glass-sheet,[\s\S]{0,180}?border-bottom-right-radius: 26px/)
   assert.doesNotMatch(mapPage, /rounded-\[26px\]/)
-  // 面板与 dock 同宽：两个态下 aside 都要内收 --mobile-dock-inline
-  assert.match(mapPage, /\[data-sheet-state='half'\] \.map-glass-sheet,[\s\S]{0,200}?right: var\(--mobile-dock-inline, 0\.625rem\)/)
+  // 地图页折叠态与浮卡态底栏接入主画布液态玻璃，且与 sheet 严格互斥。
+  assert.match(dock, /:data-glass-target="mapDockGlassEligible \? 'map-dock' : undefined"/)
+  assert.match(dock, /\.shell-dock-root\.shell-dock--map-glass[\s\S]{0,140}?backdrop-filter: none;/)
+  assert.match(mapPage, /push\('map-dock', panelElement\('map-dock'\), 0\.24, 2\.2, 0\.74, 0\.55, 'all', 24, 0, 0\.8\)/)
 })
 
 test('搜索行定位钮：只渲染不持逻辑，aria-pressed 跟共享态、点击发 locate 命令', () => {
@@ -216,6 +219,7 @@ test('液态玻璃：dock 悬浮态挂 GlassShell，填充取 --glass-fill-top�
   assert.match(dock, /const dockGlassOn = computed\(\(\) => !isMapDock\.value\)/)
   assert.match(dock, /<GlassShell\s+v-if="dockGlassOn"\s+class="dock-glass-layer"\s*\/>/)
   assert.match(dock, /\.shell-dock-root > \.dock-glass-layer\.glass-shell \{[^}]*height: 100%;/)
+  assert.match(dock, /\.shell-dock-root\.dock-glass \{[\s\S]{0,120}?contain: none;/)
   const top = Number.parseFloat(css.match(/--glass-fill-top:\s*([\d.]+)%/)?.[1] ?? '')
   const bottom = Number.parseFloat(css.match(/--glass-fill-bottom:\s*([\d.]+)%/)?.[1] ?? '')
   assert.equal(top, 74)
@@ -234,7 +238,7 @@ test('液态玻璃：dock 根不写 backdrop-filter，模糊只在 GlassShell �
   assert.match(cssImpl, /saturate\(\$\{saturation\}%\) brightness\(\$\{brightness\}\)/)
 })
 
-test('悬浮 dock 结构不动：mobileNavigation 仍是 5 项（首页/地图/办事/生活/我的），块 6 不碰 layouts', () => {
+test('移动端底栏为 4 项（首页/地图/办事/生活），我的入口由顶栏右上角承接', () => {
   const at = layout.indexOf('const mobileNavigation')
   const block = layout.slice(at, layout.indexOf('\n]', at) + 2)
   const items = [...block.matchAll(/\{ key: '([^']+)', label: '([^']+)', to: '([^']+)'/g)]
@@ -243,66 +247,60 @@ test('悬浮 dock 结构不动：mobileNavigation 仍是 5 项（首页/地图/�
     ['home', '首页', '/'],
     ['map', '地图', '/map'],
     ['procedures', '办事', '/procedures'],
-    ['life', '生活', '/guides'],
-    ['me', '我的', '/me']
+    ['life', '生活', '/guides']
   ])
   assert.doesNotMatch(dock, /mobileNavigation/)
+  assert.match(layout, /:to="isAuthenticated \? '\/me' : '\/login'"/)
+  assert.match(layout, /:aria-current="isMeSection \? 'page' : undefined"/)
 })
 
-test('F-40 面板从按钮原点放大：origin 取 --sheet-origin-x、首帧 scale(0.62) + opacity 0、340ms 放大（T-046 R2）', () => {
-  // R5 的 clip-path 写法已被用户否决（观感还是「从底下顶上来」），两条规则必须删干净
-  assert.doesNotMatch(mapPage, /clip-path/, 'R5 的 clip-path 规则还留在页面里')
-  assert.doesNotMatch(mapPage, /height: 110px !important;/, '面板仍靠钉高做 bloom，观感会是从底下顶上来')
+test('面板从按钮原点放大：无 clip-path、复用全局弹簧 token、仅过渡 transform 与 opacity', () => {
+  assert.doesNotMatch(mapPage, /clip-path/, '不允许重新引入 clip-path')
+  assert.doesNotMatch(mapPage, /height: 110px !important;/, '面板不靠钉高做 bloom')
   assert.match(
     mapPage,
-    /\.map-workspace\[data-sheet-bloom='on'\] \.map-glass-sheet \{[\s\S]{0,240}?transform-origin: var\(--sheet-origin-x, 50%\) var\(--sheet-origin-y, 100%\);[\s\S]{0,200}?transform: translate3d\(var\(--sheet-tx, 0px\), var\(--sheet-ty, 24px\), 0\) scale\(var\(--sheet-scale, 0\.74\), var\(--sheet-scale-y, 0\.68\)\);[\s\S]{0,120}?opacity: 0;[\s\S]{0,80}?transition: none;/,
+    /\.map-workspace\[data-sheet-bloom='on'\] \.map-sheet-stage > aside\.map-glass-sheet \{[\s\S]{0,240}?transform-origin: var\(--sheet-origin-x, 50%\) var\(--sheet-origin-y, 100%\);[\s\S]{0,200}?transform: translate3d\(var\(--sheet-tx, 0px\), var\(--sheet-ty, 24px\), 0\) scale\(var\(--sheet-scale, 0\.74\), var\(--sheet-scale-y, 0\.68\)\);[\s\S]{0,120}?opacity: 0;[\s\S]{0,80}?transition: none;/,
     '首帧没有缩到按钮原点（origin/scale/opacity 不全）'
   )
   assert.match(
     mapPage,
-    /\.map-workspace\[data-sheet-bloom='off'\] \.map-glass-sheet \{[\s\S]{0,240}?transform: translate3d\(0, 0, 0\) scale\(1, 1\);[\s\S]{0,120}?opacity: 1;[\s\S]{0,600}?transform 300ms var\(--ease-sheet\),/,
-    '放大相缺兜底档：linear() 不可用时还得有一条 cubic-bezier 过渡，否则面板直接弹到位'
+    /\.map-workspace\[data-sheet-bloom='off'\] \.map-sheet-stage > aside\.map-glass-sheet \{[\s\S]{0,240}?transform: translate3d\(0, 0, 0\) scale\(1, 1\);[\s\S]{0,120}?opacity: 1;[\s\S]{0,220}?transform var\(--dur-spring-sheet, 440ms\) var\(--ease-sheet\),/,
+    '放大相缺兜底档：linear() 不可用时还得有一条 cubic-bezier 过渡'
   )
   assert.match(
     mapPage,
-    /@supports \(transition-timing-function: linear\(0, 1\)\) \{\s*\.map-workspace\[data-sheet-bloom='off'\] \.map-glass-sheet \{\s*transition:\s*transform 560ms var\(--ease-spring-sheet\),\s*opacity 200ms var\(--ease-soft-fade\),[\s\S]{0,120}?height 320ms var\(--ease-sheet\);/,
-    '放大相缺 560ms transform / 200ms opacity soft-fade，或把面板自己的 320ms 高度过渡冲掉了'
+    /@supports \(transition-timing-function: linear\(0, 1\)\) \{\s*\.map-workspace\[data-sheet-bloom='off'\] \.map-sheet-stage > aside\.map-glass-sheet \{\s*transition:\s*transform var\(--dur-spring-sheet, 440ms\) var\(--ease-spring-sheet\),\s*opacity 200ms var\(--ease-soft-fade\);/,
+    '放大相必须走全局 --dur-spring-sheet / --ease-spring-sheet，且移除 border-radius 与 height 过渡'
   )
   assert.match(mapPage, /const sheetBlooming = ref\(false\)/)
   assert.match(mapPage, /:data-sheet-bloom="sheetBlooming \? 'on' : 'off'"/)
-  // Tailwind v4：工具类在 @layer utilities 里，无层级规则优先于任何层 —— 进了 utilities 层就会被 duration-[320ms] 抢走高度
-  // 直接检查 utilities 块的正文，而不是按字符距离猜——相邻规则一多（叮叮车让位 CSS）就会误判
   const utilitiesBlocks = [...mapPage.matchAll(/@layer utilities \{[\s\S]*?\r?\n\}/g)].map(match => match[0])
   assert.ok(utilitiesBlocks.length > 0, '页面里找不到 @layer utilities 块')
   for (const block of utilitiesBlocks) {
-    assert.doesNotMatch(block, /data-sheet-bloom/, 'bloom 规则进了 utilities 层，切换瞬间拿不到最终高度')
+    assert.doesNotMatch(block, /data-sheet-bloom/, 'bloom 规则不能进 utilities 层')
   }
-  // 只在离散切换 bloom：拖拽松手、bus 视图、水合未完成都跳过
-  assert.match(mapPage, /if \(previous !== 'collapsed' \|\| state === 'collapsed'\) return/)
+  assert.match(mapPage, /if \(previous === 'collapsed' && state !== 'collapsed'\) \{/)
   assert.match(mapPage, /if \(Date\.now\(\) - sheetDragEndedAt < 240\) return/)
   assert.match(mapPage, /if \(mapSheetView\.value === 'bus'\) return/)
-  // reduce 下直接到位，不许先缩再放大
   assert.match(mapPage, /window\.matchMedia\?\.\('\(prefers-reduced-motion: reduce\)'\)/)
-  // 面板自己的 320ms 曲线未被这次改动碰
-  assert.match(mapPage, /duration-\[320ms\] ease-\[var\(--ease-sheet\)\]/)
 })
 
-test('F-42 五槽统一：38px 图标盒 + 22px 图标 + label 常显 + 全站只留当前页一个实心墨圆（T-033 R7）', () => {
-  // 地图槽不再有 46px 实心/描边特例
+test('四槽底栏统一结构与滑动液态墨丸指示器：38px 图标盒 + 22px 图标 + label 常显 + 轻触反馈', () => {
   assert.doesNotMatch(dock, /shell-dock-primary/)
   assert.doesNotMatch(dock, /shell-dock-slot--primary/)
   assert.doesNotMatch(dock, /46px/)
-  // label 一律常显（R6 的视觉隐藏撤销）
   assert.doesNotMatch(dock, /\.shell-dock-label \{[^}]*visibility: hidden/)
   assert.doesNotMatch(dock, /\.shell-dock-label \{[^}]*display: none/)
-  // 搜索行收起不再走 display:none（用户 2026-11-26 要动效）——全文件不许再用这招
   assert.equal((dock.match(/display: none/g) ?? []).length, 0)
   assert.match(dock, /\.shell-dock--sheet-(expanded|half) \.shell-dock-search \{\s*height: 0;/)
   assert.match(dock, /\.shell-dock-icon \{[^}]*width: 38px;[^}]*height: 38px;/)
   assert.match(dock, /\.shell-dock-icon \{[^}]*background: transparent;/)
-  assert.match(dock, /\.shell-dock-slot--active \.shell-dock-icon \{\s*background: var\(--ink\);\s*color: var\(--surface\);/)
+  assert.match(dock, /\.shell-dock-indicator \{[\s\S]{0,360}?translate3d\(calc\(var\(--active-index, 0\) \* 100%\), 0, 0\)/)
+  assert.match(dock, /var\(--dur-spring-snappy, 320ms\) var\(--ease-spring-snappy/)
+  assert.match(dock, /\.shell-dock-indicator--hidden \{\s*opacity: 0;/)
+  assert.match(dock, /\.shell-dock-slot:active \{\s*transform: scale\(0\.95\);/)
+  assert.match(dock, /\.shell-dock-slot--active \.shell-dock-icon \{\s*color: var\(--surface\);/)
   assert.match(dock, /\.shell-dock-slot--active \.shell-dock-label \{\s*color: var\(--ink\)/)
-  // 单槽模板：一个 v-for、一份 aria-current、一个 22px 槽图标
   assert.equal(dock.match(/:aria-current="/g)?.length, 1)
   assert.match(dock, /v-for="item in props\.items"/)
   assert.doesNotMatch(dock, /v-if="item\.to === '\/map'"/)
@@ -316,41 +314,32 @@ test('F-42 之二：/login 也算「我的」，回跳登录页不丢选中（T-
   assert.match(layout, /prefix: '\/feedback', key: 'me'/)
 })
 
-test('F-43 收起＝一相 CSS 过渡：缩向右下角那枚箭头（m06190）', () => {
+test('收起＝一相 CSS 过渡：复用全局 liquid-out 曲线且移除 border-radius 过渡', () => {
   assert.match(mapPage, /type SheetCollapsePhase = 'off' \| 'on'/)
   assert.match(mapPage, /:data-sheet-collapse="sheetCollapsePhase"/)
   const at = mapPage.indexOf('[data-sheet-collapse=\'on\']')
   assert.ok(at > 0, '收起相位缺失：面板会直接塌掉')
   const rule = mapPage.slice(at, at + 640)
-  // 原点必须是底栏右下角那枚箭头的中心，而不是最后一次指针位置
   assert.match(rule, /transform-origin: var\(--sheet-origin-x, 50%\) var\(--sheet-origin-y, 100%\);/)
-  // 液体感：纵横两轴不同缩放（挤出形变）+ 圆角同时收，opacity 延后才归零
   assert.match(rule, /scale\(var\(--sheet-exit-scale, 0\.12\), var\(--sheet-exit-scale-y, 0\.12\)\)/)
   assert.match(rule, /opacity: 0;/)
-  assert.match(rule, /border-radius: 18px;/)
-  // 弹簧相写在 @supports 里（linear() 只有新内核认）；兜底档留在原规则里，旧机不至于硬切。
+  assert.doesNotMatch(rule, /border-radius/, '收起相不再动画 border-radius')
   assert.match(
     mapPage,
-    /@supports \(transition-timing-function: linear\(0, 1\)\) \{\s*\.map-workspace\[data-sheet-collapse='on'\] \.map-glass-sheet \{\s*transition:\s*transform 460ms var\(--ease-liquid-out\),\s*opacity 140ms linear 330ms,\s*border-radius 460ms var\(--ease-liquid-out\);/,
-    '收起相缺果冻曲线，或淡出没延到末尾'
+    /@supports \(transition-timing-function: linear\(0, 1\)\) \{\s*\.map-workspace\[data-sheet-collapse='on'\] \.map-sheet-stage > aside\.map-glass-sheet \{\s*transition:\s*transform var\(--dur-liquid-out, 340ms\) var\(--ease-liquid-out\),\s*opacity 140ms linear 200ms;/,
+    '收起相必须复用全局 --dur-liquid-out / --ease-liquid-out 且延后淡出'
   )
-  assert.match(rule, /transform 260ms var\(--ease-sheet\),/, '收起相缺旧内核兜底档')
-  // 曲线本身必须是 linear() 弹簧（m06662），且只定义一处
-  assert.equal((mapPage.match(/--ease-spring-sheet:/g) ?? []).length, 1)
-  assert.match(mapPage, /--ease-spring-sheet: linear\(0, 0\.1281 3%, /)
-  assert.doesNotMatch(mapPage, /cubic-bezier\(0\.(22|36)/, '面板进出还留着旧的贝塞尔曲线')
-  // 稳态那条权重更高、实际生效，曲线必须是弹簧（否则 bloom 会被它顶回 --ease-sheet）
-  assert.match(mapPage, /\[data-sheet-bloom='off'\]\[data-sheet-collapse='off'\] > aside\.map-glass-sheet \{\s*transition:[\s\S]{0,200}?transform 560ms var\(--ease-spring-sheet\),/)
-  // 收起期间高度钉住（--sheet-collapse-h）：height 若同时过渡到 0，bottom 锚定会让顶边下滑 = 「往下沉」。
+  assert.match(rule, /transform var\(--dur-liquid-out, 340ms\) var\(--ease-sheet\),/, '收起相缺旧内核兜底档')
+  // 全局 main.css 收口弹簧曲线，地图页不再重复定义局部 --ease-spring-sheet
+  assert.equal((mapPage.match(/--ease-spring-sheet:/g) ?? []).length, 0)
+  assert.match(css, /--ease-spring-sheet: linear\(0, 0\.264 6%, /)
+  assert.doesNotMatch(mapPage, /cubic-bezier\(0\.(22|36)/, '面板进出不留裸写贝塞尔曲线')
+  assert.match(mapPage, /\[data-sheet-bloom='off'\]\[data-sheet-collapse='off'\] \.map-sheet-stage:not\(\[data-stage-closing='on'\]\) > aside\.map-glass-sheet \{\s*transition:[\s\S]{0,200}?transform var\(--dur-spring-sheet, 440ms\) var\(--ease-spring-sheet\),/)
   assert.doesNotMatch(rule, /height \d+ms var\(--ease-sheet\)/)
   assert.match(mapPage, /height: var\(--sheet-collapse-h, 326px\) !important;/)
-  // 高度落 0 仍写在 utilities 层（!h-0 也在这一层且 important）
   assert.match(mapPage, /@layer utilities \{[\s\S]{0,260}?\[data-sheet-collapse='on'\][\s\S]{0,120}?height: var\(--sheet-collapse-h, 326px\) !important;/)
-  // 不再有 rAF / 定时器三相位
   assert.doesNotMatch(mapPage, /sheetCollapseFrame|sheetCollapseTimer|teardownSheetCollapse/)
-  // 收起高度由收起那一刻量出（sheetCollapseHeight），不是写死 326
   assert.match(mapPage, /const sheetCollapseHeight = ref<number \| null>\(null\)/)
-  // 跳过条件：reduce / 拖拽松手 240ms / 叮叮车视图
   assert.ok((mapPage.match(/prefers-reduced-motion: reduce/g) ?? []).length >= 2, '收起少了 reduce 短路')
   assert.match(mapPage, /mapSheetView\.value === 'bus'/)
   assert.match(mapPage, /Date\.now\(\) - sheetDragEndedAt < 240/)
@@ -407,18 +396,16 @@ test('F-46c 展开态 dock 对键盘不可达（T-033 R8 · CR-3）', () => {
   assert.match(inertBlock, /\.blur\(\)/)
 })
 
-test('F-44 dock 不透明 + 折射态只由 WebGL2 画（CSS 不再叠白纱/blur）', () => {
+test('GPU 折射态零双绘 + 回落态均衡通透（74% 浅 / 78% 深）', () => {
   assert.doesNotMatch(dock, /backdrop-filter: blur\(18px\)/)
   const baseAt = mapPage.indexOf('.map-workspace .map-glass-sheet {')
   assert.ok(baseAt > 0, '面板基础规则不存在')
-  const base = mapPage.slice(baseAt, baseAt + 260)
-  assert.match(base, /background: color-mix\(in srgb, var\(--surface\) 96%, transparent\);/)
-  assert.match(base, /backdrop-filter: blur\(2px\) saturate\(1\.05\);/)
+  const base = mapPage.slice(baseAt, baseAt + 320)
+  assert.match(base, /background: color-mix\(in srgb, var\(--surface\) 74%, transparent\);/)
+  assert.match(base, /backdrop-filter: blur\(14px\) saturate\(1\.15\);/)
   const refractAt = mapPage.indexOf('.map-workspace .map-glass-sheet.map-glass-refracting {')
   if (refractAt > 0) {
     const refract = mapPage.slice(refractAt, refractAt + 300)
-    // 2026-11-26 用户「我要把折射都改为 webgl2」：折射态的底色与雾化都在着色器里，
-    // CSS 白纱一留，WebGL2 弯折出来的底图就被压平，看起来像没有折射。
     assert.match(refract, /background: transparent;/)
     assert.match(refract, /backdrop-filter: none;/)
   }

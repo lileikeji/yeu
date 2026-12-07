@@ -230,12 +230,15 @@ export function resolveSheetBackAction(input: {
  * mobile map. The container height is preferred over the viewport so nested
  * layouts and safe-area insets do not let the sheet run past the map.
  */
+export const MOBILE_SHEET_HALF_HEIGHT_PX = 326
+
 export function resolveMobileSheetAnchors(
   containerHeight: number,
   viewportHeight: number
 ): MobileSheetAnchors {
+  void viewportHeight
   const maxHeight = Math.max(0, containerHeight - 12)
-  const halfHeight = Math.min(Math.max(0, Math.round(viewportHeight * 0.58)), maxHeight)
+  const halfHeight = Math.min(MOBILE_SHEET_HALF_HEIGHT_PX, Math.round(maxHeight * 0.65))
   return {
     collapsed: 0,
     half: halfHeight,
@@ -263,18 +266,22 @@ export function resolveMobileSheetStateFromHeight(
  */
 export function resolveBusSheetHeightClass(state: MobileSheetState): string {
   return ({
-    collapsed: 'max-md:!h-[84px]',
-    half: 'max-md:!h-[326px]',
-    expanded: 'max-md:!h-[min(548px,calc(100%_-_0.75rem))]'
+    collapsed: 'max-md:!h-[min(84px,max(0px,min(548px,calc(var(--map-workspace-h,100dvh)_-_5.75rem))))]',
+    half: 'max-md:!h-[min(326px,max(0px,min(548px,calc(var(--map-workspace-h,100dvh)_-_5.75rem))))]',
+    expanded: 'max-md:!h-[max(0px,min(548px,calc(var(--map-workspace-h,100dvh)_-_5.75rem)))]'
   } as const)[state]
 }
 
 /**
- * 叮叮车视图的拖拽锚点：折叠条 84 起拖，展开上限 548（再多就把地图压没了）。
+ * 叮叮车视图的拖拽锚点：折叠条 84 起拖，展开上限 548（再多就把地图压没了），
+ * 且在独立浮卡态扣出底栏让位 80px，保证短屏下 collapsed <= half <= expanded 且不越出工作区。
  * 列表视图仍走 resolveMobileSheetAnchors，两者不互相污染。
  */
 export function resolveBusSheetAnchors(fallback: MobileSheetAnchors): MobileSheetAnchors {
-  return { collapsed: 84, half: 326, expanded: Math.min(548, fallback.expanded) }
+  const limit = Math.max(0, Math.min(548, fallback.expanded - 80))
+  const collapsed = Math.min(84, limit)
+  const half = Math.min(326, limit)
+  return { collapsed, half, expanded: Math.max(half, limit) }
 }
 
 /**
@@ -284,13 +291,15 @@ export function resolveBusSheetAnchors(fallback: MobileSheetAnchors): MobileShee
 export function resolveTransitSheetHeightClass(state: MobileSheetState): string {
   return ({
     collapsed: 'max-md:!h-0',
-    half: 'max-md:!h-[400px]',
-    expanded: 'max-md:!h-[min(548px,calc(100%_-_0.75rem))]'
+    half: 'max-md:!h-[min(400px,max(0px,min(548px,calc(var(--map-workspace-h,100dvh)_-_0.75rem))))]',
+    expanded: 'max-md:!h-[max(0px,min(548px,calc(var(--map-workspace-h,100dvh)_-_0.75rem)))]'
   } as const)[state]
 }
 
 export function resolveTransitSheetAnchors(fallback: MobileSheetAnchors): MobileSheetAnchors {
-  return { collapsed: 0, half: 400, expanded: Math.min(548, fallback.expanded) }
+  const limit = Math.max(0, Math.min(548, fallback.expanded))
+  const half = Math.min(400, limit)
+  return { collapsed: 0, half, expanded: Math.max(half, limit) }
 }
 
 /**
@@ -310,11 +319,9 @@ export function resolveMobileSheetHeightClass(state: MobileSheetState): string {
   return ({
     // Fully hide the list sheet on mobile so the map and floating place card stay usable.
     collapsed: 'h-0 overflow-hidden border-0 shadow-none pointer-events-none',
-    // The controls above the list need more than half of a short phone
-    // viewport. Give the list a real scroll area so gestures do not fall
-    // through to the map canvas.
-    half: 'h-[min(58vh,calc(100%_-_0.75rem))]',
-    expanded: 'h-[calc(100%_-_0.75rem)]'
+    // Keep settled heights aligned with workspace-derived snap anchors instead of content-sized stage percentages.
+    half: 'h-[min(326px,max(0px,calc((var(--map-workspace-h,100dvh)_-_12px)_*_0.65)))]',
+    expanded: 'h-[max(0px,calc(var(--map-workspace-h,100dvh)_-_12px))]'
   } as const)[state]
 }
 

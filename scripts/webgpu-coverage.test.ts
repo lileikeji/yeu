@@ -197,10 +197,28 @@ test('地图页只创建并挂载一块 WebGPU 玻璃画布', () => {
   assert.ok(body.includes('canvas.style.zIndex = \'1\''))
 })
 
+/**
+ * 判定源码是否声明了真实开启的 DOM 玻璃（backdrop-filter / backdrop-blur）。
+ * 显式禁用声明（backdrop-filter: none / -webkit-backdrop-filter: none / backdrop-blur-none）不计入开启玻璃。
+ */
+function hasDomGlassBackdrop(source: string): boolean {
+  const stripped = source
+    .replace(/(?:-webkit-)?backdrop-filter\s*:\s*none(?:\s*!important)?\s*;?/gi, '')
+    .replace(/\bbackdrop-blur-none\b/g, '')
+  return /backdrop-filter|backdrop-blur/.test(stripped)
+}
+
 test('DOM 玻璃文件集合不越出白名单', () => {
+  // 纯函数自证：显式关闭毛玻璃不计入，真实开启必须拦截。
+  assert.equal(hasDomGlassBackdrop('.a { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }'), false)
+  assert.equal(hasDomGlassBackdrop('<div class="backdrop-blur-none" />'), false)
+  assert.equal(hasDomGlassBackdrop('.a { backdrop-filter: blur(12px); }'), true)
+  assert.equal(hasDomGlassBackdrop('<div class="backdrop-blur-md" />'), true)
+  assert.equal(hasDomGlassBackdrop('.a { backdrop-filter: none !important; } .b { backdrop-filter: blur(8px); }'), true)
+
   const actual = new Set<string>()
   for (const file of sourceRoots()) {
-    if (/backdrop-filter|backdrop-blur/.test(readFileSync(file, 'utf8'))) actual.add(rel(file))
+    if (hasDomGlassBackdrop(readFileSync(file, 'utf8'))) actual.add(rel(file))
   }
   assert.equal(actual.size, 27, 'backdrop 文件数量变化，需要先更新覆盖清单')
   for (const file of actual) {

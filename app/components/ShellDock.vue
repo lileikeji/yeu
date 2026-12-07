@@ -52,6 +52,11 @@ const dockCommand = useState<{ kind: 'idle' | 'raise-sheet' | 'search-submit' | 
   () => ({ kind: 'idle', seq: 0 })
 )
 
+/** 地图页底栏是否由主画布 WebGPU/WebGL2 折射层承接（仅折叠态或独立浮卡态，与面板互斥）。 */
+const mapDockGlassActive = useState<boolean>('map-dock-glass-active', () => false)
+/** 地图页是否处于 GPU 玻璃折射态（用于半屏/展开态透明底栏摘除 CSS backdrop-filter，杜绝双绘）。 */
+const mapGlassEngineActive = useState<boolean>('map-glass-engine-active', () => false)
+
 /** 离开地图页的那 260ms 用 exit 的时长表，过后清掉，避免下一次进页面还带着旧曲线。 */
 const dockPhase = ref<'idle' | 'exit'>('idle')
 let phaseTimer: ReturnType<typeof setTimeout> | null = null
@@ -76,14 +81,24 @@ onBeforeUnmount(() => {
   if (phaseTimer) clearTimeout(phaseTimer)
 })
 
-/** 只给非地图悬浮态吃玻璃；地图 100px 变体与面板三态保持原来的不透明块。 */
+/** 非地图悬浮态走 GlassShell；地图页折叠态与浮卡态由地图主画布液态玻璃层承接（与 sheet 互斥）。 */
 const dockGlassOn = computed(() => !isMapDock.value)
+const mapDockGlassEligible = computed(() =>
+  isMapDock.value && (dockSheetState.value === 'collapsed' || dockSheetState.value === 'detached')
+)
+const mapDockGlassOn = computed(() => mapDockGlassEligible.value && mapDockGlassActive.value)
+const activeSlotIndex = computed(() => props.items.findIndex(item => item.key === props.activeKey))
+const navIndicatorStyle = computed(() => ({
+  '--active-index': String(Math.max(0, activeSlotIndex.value))
+}))
 
 const rootClass = computed(() => [
   isMapDock.value ? 'shell-dock--map' : 'shell-dock',
   dockPhase.value === 'exit' ? 'shell-dock--exit' : '',
   isMapDock.value ? `shell-dock--sheet-${dockSheetState.value}` : '',
-  dockGlassOn.value ? 'dock-glass' : ''
+  dockGlassOn.value ? 'dock-glass' : '',
+  mapDockGlassOn.value ? 'shell-dock--map-glass' : '',
+  isMapDock.value && mapGlassEngineActive.value ? 'shell-dock--gpu-active' : ''
 ])
 
 /** T-033 R8（CR-3）：面板展开时 dock 视觉上消失，键盘焦点也必须离开 —— 否则 Tab 会走进看不见的按钮。 */
@@ -169,6 +184,7 @@ onMounted(() => {
 <template>
   <nav
     class="shell-dock-root md:hidden"
+    :data-glass-target="mapDockGlassEligible ? 'map-dock' : undefined"
     :inert="dockInert"
     :aria-hidden="dockInert ? 'true' : undefined"
     :class="rootClass"
@@ -188,13 +204,13 @@ onMounted(() => {
         >
           <UIcon
             name="i-lucide-search"
-            class="size-[18px] shrink-0 text-zinc-500 dark:text-zinc-400"
+            class="size-[18px] shrink-0 text-[var(--glass-muted-ink,var(--muted-ink))]"
           />
           <input
             :value="searchQuery"
             type="search"
             enterkeyhint="search"
-            class="min-w-0 flex-1 appearance-none bg-transparent text-[15px] text-zinc-900 outline-none placeholder:text-zinc-500 dark:text-zinc-100 dark:placeholder:text-zinc-400"
+            class="min-w-0 flex-1 appearance-none bg-transparent text-[15px] text-[var(--ink)] outline-none placeholder:text-[var(--glass-muted-ink,var(--muted-ink))]"
             placeholder="搜索地点或附近商家"
             aria-label="搜索地点"
             @input="onSearchInput"
@@ -243,6 +259,12 @@ onMounted(() => {
       </div>
 
       <div class="shell-dock-nav">
+        <span
+          aria-hidden="true"
+          class="shell-dock-indicator"
+          :class="activeSlotIndex < 0 ? 'shell-dock-indicator--hidden' : ''"
+          :style="navIndicatorStyle"
+        />
         <NuxtLink
           v-for="item in props.items"
           :key="item.to"
@@ -411,6 +433,21 @@ html.dark .shell-dock-root.shell-dock--sheet-detached {
   background: var(--surface);
 }
 
+/* 地图折叠态与独立浮卡态接入液态玻璃层：背景透出并禁用 CSS backdrop-filter，杜绝双绘；
+   半屏/展开态 GPU 激活时同步摘除 CSS blur，避免在面板底部叠出第二层模糊。 */
+.shell-dock-root.shell-dock--map-glass,
+html.dark .shell-dock-root.shell-dock--map-glass {
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.shell-dock-root.shell-dock--gpu-active.shell-dock--sheet-half,
+.shell-dock-root.shell-dock--gpu-active.shell-dock--sheet-expanded {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
 /* C3：收回，延迟 80ms、260ms 复位。
  注意：这条规则会把 base 的 transition 表整段替换掉，所以 height / border-radius
  必须在这里重写一遍 —— 否则回 collapsed 时 dock 从 60 瞬跳到 100，而搜索行
@@ -467,7 +504,7 @@ html.dark .shell-dock-root.shell-dock--sheet-detached {
   height: 2.25rem;
   padding: 0 0.375rem 0 0.875rem;
   border-radius: 20px;
-  background: rgb(120 120 128 / 12%);
+  background: color-mix(in srgb, var(--surface) 44%, rgb(120 120 128 / 16%));
 }
 
 .shell-search-arrow,
@@ -478,7 +515,7 @@ html.dark .shell-dock-root.shell-dock--sheet-detached {
   width: 1.375rem;
   height: 1.375rem;
   border-radius: 999px;
-  color: var(--muted-ink, #6f6f6f);
+  color: var(--glass-muted-ink, var(--muted-ink, #6f6f6f));
 }
 
 .shell-search-arrow {
@@ -494,7 +531,7 @@ html.dark .shell-dock-root.shell-dock--sheet-detached {
   width: 2rem;
   height: 2rem;
   border-radius: 999px;
-  color: var(--muted-ink, #6f6f6f);
+  color: var(--glass-muted-ink, var(--muted-ink, #6f6f6f));
   transition:
     background-color 160ms linear,
     color 160ms linear;
@@ -510,20 +547,65 @@ html.dark .shell-dock-root.shell-dock--sheet-detached {
 }
 
 .shell-dock-nav {
+  position: relative;
   display: grid;
   flex: none;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   height: var(--mobile-nav-height, 3.25rem);
 }
 
+.shell-dock-indicator {
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  z-index: 0;
+  display: flex;
+  width: 25%;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  transform: translate3d(calc(var(--active-index, 0) * 100%), 0, 0);
+  transition:
+    transform var(--dur-spring-snappy, 320ms) var(--ease-spring-snappy, cubic-bezier(0.22, 1, 0.36, 1)),
+    opacity 140ms linear;
+}
+
+.shell-dock-indicator::before {
+  content: '';
+  width: 38px;
+  height: 38px;
+  margin-bottom: 13.5px;
+  border-radius: 999px;
+  background: var(--ink);
+}
+
+.shell-dock-indicator--hidden {
+  opacity: 0;
+}
+
 .shell-dock-slot {
+  position: relative;
+  z-index: 1;
   display: flex;
   min-width: 0;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 0.125rem;
-  color: var(--muted-ink, #6f6f6f);
+  color: var(--glass-muted-ink, var(--muted-ink, #6f6f6f));
+  transition: transform 140ms ease-out;
+}
+
+.shell-dock-root.dock-glass .shell-dock-slot,
+.shell-dock-root.shell-dock--map-glass .shell-dock-slot,
+.shell-dock-root.shell-dock--sheet-half .shell-dock-slot,
+.shell-dock-root.shell-dock--sheet-expanded .shell-dock-slot {
+  color: color-mix(in srgb, var(--ink) 78%, var(--surface));
+}
+
+.shell-dock-slot:active {
+  transform: scale(0.95);
 }
 
 .shell-dock-label {
@@ -531,9 +613,7 @@ html.dark .shell-dock-root.shell-dock--sheet-detached {
   line-height: 1.1;
 }
 
-/* T-033 R6（F-41）：选中槽＝实心墨圆 + 图标反白 + 文字视觉隐藏。
-   实心墨圆全站唯一＝「当前页」；地图槽未选中改成描边圆，避免同时出现两个黑圆。
-   颜色全走 token（--ink / --surface），四套配色 × 明暗都成立，不写死 hex。 */
+/* 选中槽由滑动墨丸承接实心底，图标反白、文字走墨色，四套色板与明暗统一读 token。 */
 .shell-dock-icon {
   display: grid;
   place-items: center;
@@ -541,13 +621,10 @@ html.dark .shell-dock-root.shell-dock--sheet-detached {
   height: 38px;
   border-radius: 999px;
   background: transparent;
-  transition:
-    background-color 180ms var(--ease-sheet),
-    color 180ms var(--ease-sheet);
+  transition: color 180ms var(--ease-sheet);
 }
 
 .shell-dock-slot--active .shell-dock-icon {
-  background: var(--ink);
   color: var(--surface);
 }
 
@@ -568,6 +645,10 @@ html.dark .shell-dock-root.shell-dock--sheet-detached {
     animation-duration: 0ms !important;
     animation-delay: 0ms !important;
   }
+
+  .shell-dock-slot:active {
+    transform: none;
+  }
 }
 .shell-dock-root > .dock-glass-layer.glass-shell {
   position: absolute;
@@ -583,6 +664,32 @@ html.dark .shell-dock-root.shell-dock--sheet-detached {
 
 html.dark .dock-glass {
   background: transparent;
+}
+
+/* 解除祖先 contain: layout 产生的 W3C Backdrop Root，让 GlassShell 真实采样并折射下方滚动页面内容。 */
+.shell-dock-root.dock-glass {
+  contain: none;
+  --glass-fill-top: 56%;
+  --glass-fill-bottom: 38%;
+  --glass-rim: 86%;
+  --glass-border: color-mix(in oklab, var(--ink) 14%, transparent);
+  box-shadow:
+    0 10px 28px rgb(0 0 0 / 13%),
+    0 2px 8px rgb(0 0 0 / 7%),
+    inset 0 1px 0 color-mix(in srgb, white 88%, transparent),
+    inset 0 -1px 0 color-mix(in srgb, var(--ink) 6%, transparent);
+}
+
+html.dark .shell-dock-root.dock-glass {
+  --glass-fill-top: 38%;
+  --glass-fill-bottom: 24%;
+  --glass-rim: 36%;
+  --glass-border: color-mix(in oklab, var(--ink) 24%, transparent);
+  box-shadow:
+    0 12px 30px rgb(0 0 0 / 42%),
+    0 2px 8px rgb(0 0 0 / 26%),
+    inset 0 1px 0 color-mix(in srgb, white 26%, transparent),
+    inset 0 -1px 0 color-mix(in srgb, black 35%, transparent);
 }
 
 .shell-dock-body {

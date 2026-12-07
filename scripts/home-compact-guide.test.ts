@@ -32,24 +32,27 @@ test('mobile header keeps the centered mode switch clear of action buttons', () 
   // 手机顶栏品牌常显（13px 截断），sm 起放大到 text-base；副标在手机上收起，把宽度让给右侧动作区。
   assert.match(layoutSource, /truncate text-\[13px\] font-bold[^"]*sm:text-base/)
   assert.match(layoutSource, /hidden shrink-0 whitespace-nowrap text-\[11px\][^"]*sm:inline/)
-  assert.match(layoutSource, /class="[^"]*justify-center[^"]*hidden[^"]*min-h-10[^"]*min-w-10[^"]*sm:inline-flex/)
+  // 联系我们在非地图页小屏下仍走 hidden sm:inline-flex，图标容器保持 justify-center min-h-10 min-w-10。
+  assert.match(layoutSource, /to="\/contact"[\s\S]{0,260}?class="[^"]*justify-center[^"]*min-h-10[^"]*min-w-10/)
+  assert.match(layoutSource, /to="\/contact"[\s\S]{0,260}?:class="isMapPage \? 'hidden md:inline-flex' : 'hidden sm:inline-flex'"/)
 })
 
 test('every header icon button centers its glyph', () => {
   // UButton 的 base 只有 inline-flex items-center，没有 justify-center：
-  // 靠 min-w 撑成方块时图标会贴左。合并冲突里漏过一次（搜索按钮），这里逐个盯住。
+  // 靠 min-w 撑成方块时图标会贴左。这里逐个盯住 UButton 图标按钮，同时校验自定义顶栏动作按钮与账号入口居中。
   const blocks = layoutSource
     .split('<UButton')
     .slice(1)
     .map(chunk => chunk.split('/>')[0] ?? '')
     .filter(block => /icon="/.test(block) && /min-w-1[01]/.test(block))
-  assert.ok(blocks.length >= 5, `顶栏图标按钮至少 5 个，实际 ${blocks.length}`)
+  assert.ok(blocks.length >= 3, `顶栏 UButton 图标按钮至少 3 个，实际 ${blocks.length}`)
   const missing = blocks.filter(block => !/justify-center/.test(block))
   assert.deepEqual(
     missing.map(block => block.trim().split('\n')[0]),
     [],
     '这些图标按钮缺 justify-center'
   )
+  assert.match(layoutSource, /\.header-action-btn,\s*\.header-account-btn\s*\{[\s\S]{0,160}?justify-content:\s*center;/)
 })
 
 test('compact cards open a content-first bottom sheet with a configurable source link', () => {

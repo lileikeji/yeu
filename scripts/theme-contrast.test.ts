@@ -68,7 +68,7 @@ test('四套 × 浅深：正文/次文/主色文字都过 4.5:1', () => {
         ['墨/面', '--ink', '--surface'],
         ['次墨/纸', '--muted-ink', '--page-bg'],
         ['主色文字/纸', '--color-green-500', '--page-bg'],
-        ['深主文字/纸', '--color-green-700', '--page-bg'],
+        ['深主文字/纸', '--color-green-700', '--page-bg']
       ]
       for (const [label, fg, bg] of checks) {
         const ratio = contrast(t[fg], t[bg])
@@ -146,7 +146,7 @@ test('组件不再写死白底：app/**/*.vue 不得出现 bg-white，白色只�
   const allow = new Set([
     'components/admin/AdminCoordinateReviewMap.vue',
     'pages/nearby.vue',
-    'pages/transport/lines.vue',
+    'pages/transport/lines.vue'
   ])
   const files = walkVue(new URL('../app/', import.meta.url))
   assert.ok(files.length > 50, '没扫到 app/**/*.vue，路径可能错了')
@@ -356,4 +356,98 @@ test('歌手三页不得再用静态品牌色工具类：bg|text|border|ring-(gr
     if (hits.length) broken.push(rel + ' → ' + [...new Set(hits)].join(', '))
   }
   assert.deepEqual(broken, [], '这些页面还有静态品牌色工具类：' + broken.join(' | '))
+})
+
+const GLASS_LIGHT_ALPHA = 0.72
+const GLASS_DARK_ALPHA = 0.76
+const GLASS_LIGHT_DARK_BG_MIN = 5.5
+// L ≈ 0.20 对应 sRGB 灰值 rgb(124, 124, 124)，用于模拟深色卫星底图；#ffffff 为最亮路网（L = 1.0）。
+const DARK_SATELLITE_RGB: [number, number, number] = [124, 124, 124]
+const BRIGHT_ROAD_RGB: [number, number, number] = [255, 255, 255]
+
+function mixGlassRgb(
+  surface: [number, number, number],
+  backdrop: [number, number, number],
+  alpha: number
+): [number, number, number] {
+  return [
+    Math.round(surface[0] * alpha + backdrop[0] * (1 - alpha)),
+    Math.round(surface[1] * alpha + backdrop[1] * (1 - alpha)),
+    Math.round(surface[2] * alpha + backdrop[2] * (1 - alpha))
+  ]
+}
+
+test('四套 × 浅深：--glass-muted-ink 压玻璃混叠暗卫星图(L=0.20)与亮路网(L=1.0)全过 4.5:1', () => {
+  const blocks = collect()
+  const rows: string[] = []
+  for (const id of PAGES) {
+    for (const mode of ['light', 'dark'] as const) {
+      const key = `${id}-${mode}`
+      const block = blocks[key]
+      assert.ok(block, `缺少 ${key} 变量块`)
+      const inkHex = block['--glass-muted-ink']
+      assert.ok(inkHex, `${key} 缺少 --glass-muted-ink`)
+      const surface = rgb(block['--surface'])
+      assert.ok(surface, `${key} --surface 无法解析`)
+
+      const alpha = mode === 'light' ? GLASS_LIGHT_ALPHA : GLASS_DARK_ALPHA
+      const overDark = singerHex(mixGlassRgb(surface, DARK_SATELLITE_RGB, alpha))
+      const overBright = singerHex(mixGlassRgb(surface, BRIGHT_ROAD_RGB, alpha))
+
+      const darkRatio = contrast(inkHex, overDark)
+      const brightRatio = contrast(inkHex, overBright)
+      assert.ok(darkRatio !== null && brightRatio !== null, `${key} --glass-muted-ink 无法计算对比度`)
+
+      rows.push(`${key} ${inkHex} sat=${darkRatio.toFixed(2)} road=${brightRatio.toFixed(2)}`)
+      assert.ok(
+        darkRatio >= TEXT_MIN,
+        `${key} --glass-muted-ink(${inkHex}) 压暗卫星混叠底(${overDark}) = ${darkRatio.toFixed(2)} < ${TEXT_MIN}`
+      )
+      assert.ok(
+        brightRatio >= TEXT_MIN,
+        `${key} --glass-muted-ink(${inkHex}) 压亮路网混叠底(${overBright}) = ${brightRatio.toFixed(2)} < ${TEXT_MIN}`
+      )
+      if (mode === 'light') {
+        assert.ok(
+          darkRatio > GLASS_LIGHT_DARK_BG_MIN,
+          `${key} 浅色 --glass-muted-ink 压暗卫星混叠底 = ${darkRatio.toFixed(2)} <= ${GLASS_LIGHT_DARK_BG_MIN}`
+        )
+      }
+    }
+  }
+  assert.equal(rows.length, PAGES.length * 2)
+})
+
+test('液态弹簧 token、reduced-motion 与 reduced-transparency 降级规则齐备', () => {
+  const springTokens = [
+    ['--ease-spring-snappy', '--dur-spring-snappy'],
+    ['--ease-spring-sheet', '--dur-spring-sheet'],
+    ['--ease-spring-settle', '--dur-spring-settle'],
+    ['--ease-liquid-out', '--dur-liquid-out']
+  ] as const
+
+  const rootBlock = CSS.match(/:root\s*\{([\s\S]*?)\n\}/)?.[1] ?? ''
+  assert.ok(rootBlock, 'main.css 缺少 :root 块')
+  for (const [ease, dur] of springTokens) {
+    assert.match(rootBlock, new RegExp(`${ease}:\\s*cubic-bezier\\(`), `:root 缺少 ${ease} 的 cubic-bezier 兜底`)
+    assert.match(rootBlock, new RegExp(`${dur}:\\s*\\d+ms;`), `:root 缺少 ${dur}`)
+  }
+
+  const supportsLinear = CSS.match(/@supports \(transition-timing-function: linear\(0, 1\)\)\s*\{([\s\S]*?)\n\}/)?.[1] ?? ''
+  assert.ok(supportsLinear, 'main.css 缺少 @supports (transition-timing-function: linear(0, 1)) 块')
+  for (const [ease] of springTokens) {
+    const match = supportsLinear.match(new RegExp(`${ease}:\\s*linear\\(([^)]+)\\);`))
+    assert.ok(match, `@supports linear() 块缺少 ${ease}`)
+    const stops = match[1].split(',').map(part => part.trim()).filter(Boolean)
+    assert.ok(stops.length <= 12, `${ease} 采样点 ${stops.length} 超过 12 个上限`)
+  }
+
+  const reducedTransparency = CSS.match(/@media \(prefers-reduced-transparency: reduce\)\s*\{([\s\S]*?)\n\}/)?.[1] ?? ''
+  assert.ok(reducedTransparency, 'main.css 缺少 prefers-reduced-transparency: reduce 回落块')
+  assert.match(reducedTransparency, /\.glass-shell__fill/)
+  assert.match(reducedTransparency, /\.map-glass-surface/)
+  assert.match(reducedTransparency, /\.map-glass-sheet/)
+  assert.match(reducedTransparency, /background:\s*var\(--surface\)/)
+  assert.match(reducedTransparency, /backdrop-filter:\s*none/)
+  assert.doesNotMatch(reducedTransparency, /--glass-[a-z0-9-]+\s*:/, 'reduced-transparency 不得重复声明 --glass-* 变量')
 })

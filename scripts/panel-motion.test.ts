@@ -47,31 +47,58 @@ test('origin 计算：按钮取不到时回落底边中点，元素尚未布局�
   assert.match(origin, /if \(!panelRect\.width \|\| !panelRect\.height\) \{[\s\S]{0,240}?requestAnimationFrame\(/)
 })
 
-test('显示设置面板：两个齿轮都传事件，Transition 在 before-enter 写 origin', () => {
-  const gearClicks = mapPage.match(/@click="toggleDisplaySettings\(\$event\)"/g) ?? []
-  assert.equal(gearClicks.length, 2, '移动端与桌面的齿轮按钮都必须把 currentTarget 传进去')
+test('显示设置面板：桌面与顶栏齿轮都传事件，Transition 在 before-enter 写 origin', () => {
+  const layout = read('app/layouts/default.vue')
+  const pageGearClicks = mapPage.match(/@click="toggleDisplaySettings\(\$event\)"/g) ?? []
+  const headerGearClicks = layout.match(/@click="toggleMapDisplaySettings\(\$event\)"/g) ?? []
+  assert.equal(pageGearClicks.length, 1, '桌面齿轮按钮必须把 currentTarget 传进去')
+  assert.equal(headerGearClicks.length, 1, '移动端顶栏齿轮按钮必须把 currentTarget 传进去')
   assert.doesNotMatch(mapPage, /@click="toggleDisplaySettings"/, '还有齿轮按钮没传事件，origin 会退回居中')
   assert.match(mapPage, /<Transition\s+name="pv-origin"\s+@before-enter="applyDisplaySettingsOrigin"/)
 })
 
-test('面板 bloom 用液体弹簧曲线，高度仍走 --ease-sheet', () => {
-  // 弹簧版包在 @supports 里（linear() 旧内核不认），opacity 走 --ease-soft-fade token。
+test('面板 bloom 与双相舞台用全局液体弹簧曲线，移除 height 与 border-radius 过渡', () => {
+  // 弹簧版包在 @supports 里（linear() 旧内核不认），只过渡 transform 与 opacity。
   assert.match(
     mapPage,
-    /@supports \(transition-timing-function: linear\(0, 1\)\) \{\s*\.map-workspace\[data-sheet-bloom='off'\] \.map-glass-sheet \{\s*transition:\s*transform 560ms var\(--ease-spring-sheet\),\s*opacity 200ms var\(--ease-soft-fade\),\s*border-radius 560ms var\(--ease-spring-sheet\),\s*height 320ms var\(--ease-sheet\);/
+    /@supports \(transition-timing-function: linear\(0, 1\)\) \{\s*\.map-workspace\[data-sheet-bloom='off'\] \.map-sheet-stage > aside\.map-glass-sheet \{\s*transition:\s*transform var\(--dur-spring-sheet, 440ms\) var\(--ease-spring-sheet\),\s*opacity 200ms var\(--ease-soft-fade\);/
   )
   // 兜底档必须写在 @supports 之前：linear() 替换失败时（IACVT）只有这条过渡还活着。
-  const fallbackAt = mapPage.indexOf('transform 300ms var(--ease-sheet),')
+  const fallbackAt = mapPage.indexOf('transform var(--dur-spring-sheet, 440ms) var(--ease-sheet),')
   const supportsAt = mapPage.indexOf('@supports (transition-timing-function: linear(0, 1))')
   assert.ok(fallbackAt !== -1, 'bloom 必须留一档 cubic-bezier 兜底 transition')
   assert.ok(supportsAt !== -1 && fallbackAt < supportsAt, '兜底档必须写在 @supports 之前')
 })
 
-test('点位浮窗从 pin 一侧长出：origin 变量与 scale 入场都要在', () => {
+test('点位浮窗从 pin 一侧长出并支持离散退场：origin、spring-snappy 与 allow-discrete 都在', () => {
   assert.match(pinPopover, /transform-origin: var\(--pin-origin-x, 50%\) var\(--pin-origin-y, 100%\);/)
-  assert.match(pinPopover, /scale 140ms ease/)
+  assert.match(pinPopover, /transition-timing-function: var\(--ease-spring-snappy, ease\);/)
+  assert.match(pinPopover, /transition-behavior: allow-discrete;/)
   assert.match(pinPopover, /\n\s+scale: 0\.94;/)
   const calls = pinPopover.match(/setOriginFromAnchor\(/g) ?? []
   assert.equal(calls.length, 3, '定义 + 锚定定位 + 回落定位 各一次')
   assert.match(pinPopover, /el\.style\.setProperty\('--pin-origin-y', flipped \? '0%' : '100%'\)/)
+})
+
+test('拖到底收起（data-stage-closing）走加速离场曲线且不被弹簧规则覆盖', () => {
+  const springRule = '.map-workspace[data-sheet-bloom=\'off\'][data-sheet-collapse=\'off\'] .map-sheet-stage:not([data-stage-closing=\'on\']) > aside.map-glass-sheet'
+  const closingRule = '.map-workspace .map-sheet-stage[data-stage-active=\'on\'][data-stage-closing=\'on\'] > aside.map-glass-sheet'
+  const springAt = mapPage.lastIndexOf(springRule)
+  const closingAt = mapPage.indexOf(closingRule)
+  const reducedMotionAt = mapPage.indexOf('@media (prefers-reduced-motion: reduce)')
+  assert.ok(springAt !== -1, '稳态弹簧规则必须显式排除 data-stage-closing=on')
+  assert.ok(closingAt !== -1, '拖到底收起规则必须存在')
+  assert.ok(closingAt > springAt, 'closing 规则必须排在弹簧规则之后，避免同权重覆盖')
+  assert.ok(reducedMotionAt > closingAt, 'prefers-reduced-motion 必须位于 closing 规则之后以兜底覆盖')
+})
+
+test('公交视图拖拽收起延迟切回首屏，且 WebGPU 挂载与 rAF 句柄在卸载时完整清理', () => {
+  assert.match(mapPage, /sheetStagePendingAction\s*=\s*ref<'none' \| 'hide-bus' \| 'hide-activity' \| 'reset-transit'>/)
+  assert.match(mapPage, /if \(sheetSettling\.value\) return/)
+  assert.match(mapPage, /function shouldMountWebGpuGlass[\s\S]{0,200}?!prefersReducedTransparency\.value/)
+  assert.match(mapPage, /function clearSheetBloomFrame\(\): void/)
+  assert.match(mapPage, /function clearNoAnimationFallbackFrame\(\): void/)
+  const unmountBlock = mapPage.slice(mapPage.indexOf('onBeforeUnmount(() => {'))
+  assert.match(unmountBlock, /clearSheetBloomFrame\(\)/)
+  assert.match(unmountBlock, /clearNoAnimationFallbackFrame\(\)/)
 })

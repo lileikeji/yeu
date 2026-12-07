@@ -42,6 +42,7 @@ export class CssGlassSurface implements GlassSurface {
   destroy(): void {
     if (this.host) {
       this.host.style.removeProperty('backdrop-filter')
+      this.host.style.removeProperty('-webkit-backdrop-filter')
       this.host.style.removeProperty('--glass-runtime-blur')
     }
     this.host = null
@@ -54,6 +55,8 @@ export class CssGlassSurface implements GlassSurface {
     const dark = this.params.fillTop <= 50
     const saturation = dark ? 150 : 180
     const brightness = dark ? 0.92 : 1.06
-    this.host.style.backdropFilter = `blur(${this.params.blur}px) saturate(${saturation}%) brightness(${brightness})`
+    const filter = `blur(${this.params.blur}px) saturate(${saturation}%) brightness(${brightness})`
+    this.host.style.backdropFilter = filter
+    this.host.style.setProperty('-webkit-backdrop-filter', filter)
   }
 }

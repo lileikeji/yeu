@@ -71,3 +71,49 @@ test('浮层让位量与合成块实际高度一致（不多留空档）', async
   expect(gap, `浮层基准线应紧贴 dock 上沿（dockTop=${dockTop}, reserved=${reserved}）`).toBeGreaterThanOrEqual(0)
   expect(gap, `让位量不该多留空档（dockTop=${dockTop}, reserved=${reserved}）`).toBeLessThanOrEqual(12)
 })
+
+test('窄屏底栏为 4 槽，/map 顶栏右侧为「外观 + 显示设置 + 我的（最右）」且零重叠', async ({ page }) => {
+  test.skip(!isNarrow(page.viewportSize()?.width), '移动端顶栏精简布局只在窄屏断点以下验证')
+
+  await page.goto('/map')
+  const dockLinks = page.locator('nav.shell-dock--map .shell-dock-nav a')
+  await expect(dockLinks).toHaveCount(4)
+  const hrefs = await dockLinks.evaluateAll(nodes => nodes.map(node => node.getAttribute('href')))
+  expect(hrefs).toEqual(['/', '/map', '/procedures', '/guides'])
+
+  const actions = page.locator('header [data-map-header-actions="compact"]')
+  await expect(actions).toHaveCount(1)
+  const visibleControls = actions.locator('a, button').filter({ visible: true })
+  await expect(visibleControls).toHaveCount(3)
+
+  const brand = page.locator('header a[aria-label="迎新指南首页"]')
+  const themeBtn = actions.locator('button[aria-label^="外观主题"]')
+  const settingsBtn = actions.locator('button[aria-label="打开地图显示设置"]')
+  const accountLink = actions.locator('a[aria-label^="我的（"]')
+
+  const [brandBox, themeBox, settingsBox, accountBox] = await Promise.all([
+    brand.boundingBox(),
+    themeBtn.boundingBox(),
+    settingsBtn.boundingBox(),
+    accountLink.boundingBox()
+  ])
+  expect(brandBox).not.toBeNull()
+  expect(themeBox).not.toBeNull()
+  expect(settingsBox).not.toBeNull()
+  expect(accountBox).not.toBeNull()
+
+  for (const [label, box] of [['外观', themeBox!], ['显示设置', settingsBox!], ['我的', accountBox!]] as const) {
+    expect(box.width, `${label}按钮宽至少 40px`).toBeGreaterThanOrEqual(39.5)
+    expect(box.height, `${label}按钮高至少 40px`).toBeGreaterThanOrEqual(39.5)
+  }
+  expect(brandBox!.x + brandBox!.width, '品牌区与右侧按钮不得重叠').toBeLessThanOrEqual(themeBox!.x)
+  expect(themeBox!.x + themeBox!.width, '外观应在显示设置左侧且不重叠').toBeLessThanOrEqual(settingsBox!.x + 0.5)
+  expect(settingsBox!.x + settingsBox!.width, '显示设置应在我的左侧且不重叠').toBeLessThanOrEqual(accountBox!.x + 0.5)
+
+  // 点击右上角「我的」可直达登录或个人中心，并在个人/账号页族保持 aria-current="page"
+  await accountLink.click()
+  await expect(page).toHaveURL(/\/(?:login|me)(?:\?.*)?$/)
+  const currentAccount = page.locator('header a[aria-label^="我的（"]')
+  await expect(currentAccount).toHaveAttribute('aria-current', 'page')
+  await expect(page.locator('nav.shell-dock .shell-dock-nav a[aria-current="page"]')).toHaveCount(0)
+})

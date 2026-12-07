@@ -1,5 +1,6 @@
 import type { Ref } from 'vue'
 import { notifyLegacyGlassInstantiated } from '../gpu/glass/legacy-instantiated'
+import { midSoftSizeFor, readDocumentSurfaceRgb, type GlassRectGetter } from '../gpu/glass/map-refraction'
 
 /**
  * 地图液态玻璃折射层。
@@ -52,11 +53,15 @@ export interface GlassTarget {
   /** T-033：边带高度（CSS px）。给了就按它算，不给沿用默认的短边 0.55 比例。 */
   band?: number
   /**
-   * T-035：真实圆角（CSS px）。给了就按「圆角 / 短边」换算——shader 里
+   * 真实圆角（CSS px）。给了就按「圆角 / 短边」换算——shader 里
    * rpx = min(半宽, 半高) * radius * 2，所以 radius 恒等于「圆角 / 短边」。
    * 按宽度比例猜（14/262）在长方形卡片上会明显偏小，四角露出白月牙。
    */
   radiusPx?: number
+  /** 独立边缘光学权重（0..1，默认 0 保持原有行为；>0 时解耦 frost 与边缘光学）。 */
+  refractRim?: number
+  /** 可选自定义可见测框函数；提供时优先于 element.getBoundingClientRect()。 */
+  getRect?: GlassRectGetter
 }
 
 export interface MapGlassOptions {
@@ -89,8 +94,10 @@ export interface GlassQuad {
   frost: number
   rim: number
   bandEdges: 'all' | 'top'
-  /** T-033：边带高度占容器高度的比例（0 表示走默认短边比例）。 */
+  /** 边带高度占容器高度的比例（0 表示走默认短边比例）。 */
   band: number
+  /** 独立边缘光学权重（0..1，0 表示沿用原有 frost 衰减曲线）。 */
+  refractRim: number
 }
 
 /** 容器在屏幕上的位置与尺寸（getBoundingClientRect 的原样裁剪）。 */
@@ -110,6 +117,7 @@ precision highp float;
 uniform vec4 uRect[MAX_GLASS];
 uniform vec4 uParams[MAX_GLASS];
 uniform float uEdges[MAX_GLASS];
+uniform float uRefractRim[MAX_GLASS];
 uniform vec2 uRes;
 
 layout(location = 0) in vec2 aCorner;
@@ -117,11 +125,13 @@ layout(location = 0) in vec2 aCorner;
 flat out vec4 vRect;
 flat out vec4 vParams;
 flat out float vEdges;
+flat out float vRefractRim;
 
 void main() {
   vec4 g = vec4(0.0);
   vec4 p = vec4(0.0);
   float e = 0.0;
+  float rr = 0.0;
   // 顶点着色器里按 gl_InstanceID 取自己那块玻璃的矩形；用等值循环代替动态下标，
   // 个别驱动/翻译层对 uniform 数组动态下标支持不一致，这里每实例只跑 4 个顶点，代价可忽略。
   for (int i = 0; i < MAX_GLASS; i++) {
@@ -129,11 +139,13 @@ void main() {
       g = uRect[i];
       p = uParams[i];
       e = uEdges[i];
+      rr = uRefractRim[i];
     }
   }
   vRect = g;
   vParams = p;
   vEdges = e;
+  vRefractRim = rr;
 
   // 矩形外扩 2 设备像素：rim 亮边和抗锯齿要画到边界外那一半像素。
   vec2 pad = 2.0 / uRes;
@@ -154,15 +166,19 @@ uniform sampler2D uTex;
 // 第二张纹理：同一帧底图的 1/20 缩略图。大半径平均只能靠缩略图双线性上采样得到，
 // 在着色器里用少量稀疏抽样做大半径会把 POI 圆点复制成一串软圆（看起来就是「重影」）。
 uniform sampler2D uBlurScene;
+// 第三张纹理：同一帧底图的 1/6 中频缩略图，衔接局部 13-tap 散焦与低频柔雾。
+uniform sampler2D uMidBlurScene;
 uniform vec2 uRes;
 uniform float uStrength;
 uniform float uDpr;
-// 2026-11-26 用户「深色模式下的玻璃样式有异常」：主题是全局的，一个 float 就够。
+// 主题暗色标记与站点当前色板的归一化 --surface 色值。
 uniform float uDark;
+uniform vec3 uSurfaceRgb;
 
 flat in vec4 vRect;
 flat in vec4 vParams;
 flat in float vEdges;
+flat in float vRefractRim;
 
 out vec4 outColor;
 
@@ -175,6 +191,17 @@ float sdRoundRect(vec2 p, vec2 b, float r) {
   return min(max(q.x, q.y), 0.0) + length(max(q, vec2(0.0))) - r;
 }
 
+/** 圆角矩形解析法线（向外），用于 135° 对角线菲涅耳切光。 */
+vec2 sdRoundRectNormal(vec2 p, vec2 b, float r) {
+  vec2 q = abs(p) - b + vec2(r);
+  vec2 s = vec2(p.x < 0.0 ? -1.0 : 1.0, p.y < 0.0 ? -1.0 : 1.0);
+  vec2 corner = max(q, vec2(0.0));
+  float cornerLen = length(corner);
+  vec2 edgeGrad = q.x > q.y ? vec2(1.0, 0.0) : vec2(0.0, 1.0);
+  vec2 grad = cornerLen > 0.0001 ? corner / max(cornerLen, 0.0001) : edgeGrad;
+  return normalize(s * grad);
+}
+
 float luma(vec3 c) {
   return dot(c, vec3(0.2126, 0.7152, 0.0722));
 }
@@ -183,29 +210,39 @@ vec3 sampleSrc(vec2 uv) {
   return texture(uTex, clamp(uv, vec2(0.0), vec2(1.0))).rgb;
 }
 
+vec3 sampleMidSoft(vec2 uv) {
+  return texture(uMidBlurScene, clamp(uv, vec2(0.0), vec2(1.0))).rgb;
+}
+
 vec3 sampleSoft(vec2 uv) {
   return texture(uBlurScene, clamp(uv, vec2(0.0), vec2(1.0))).rgb;
 }
 
-/**
- * 9 抽样模糊。步长固定 1.3 设备像素：这是实测出来的上限，
- * 再大（1.6 以上）面板下面的道路名会糊成一团、文字压不住底图。
- */
-vec3 blur9(vec2 uv, float stepPx) {
-  // 13×13 高斯（169 抽样）。5×5 稀疏采样在 12px 半径下会把底图 POI 圆点复制成
-  // 好几个软圆（看着就是「重影」）；密集网格才能真正平均掉细节，贴近 CSS blur(12px)。
-  vec2 e = stepPx / 3.0 / uRes;
+/** 13-tap 双环黄金角采样核（1 中心 + 4 内环 + 8 外环），与 WebGPU 同构。 */
+const vec3 BLUR13_TAPS[13] = vec3[13](
+  vec3(0.0, 0.0, 0.148),
+  vec3(-0.3392, 0.3107, 0.095),
+  vec3(0.0402, -0.4582, 0.095),
+  vec3(0.2799, 0.3651, 0.095),
+  vec3(-0.4530, -0.0801, 0.095),
+  vec3(0.8438, -0.5367, 0.059),
+  vec3(-0.2596, 0.9657, 0.059),
+  vec3(-0.4609, -0.8874, 0.059),
+  vec3(0.9393, 0.3430, 0.059),
+  vec3(-0.9243, 0.3816, 0.059),
+  vec3(0.4238, -0.9057, 0.059),
+  vec3(0.2993, 0.9542, 0.059),
+  vec3(-0.8652, -0.5014, 0.059)
+);
+
+vec3 blur13(vec2 uv, float radiusPx) {
+  vec2 scale = radiusPx / uRes;
   vec3 c = vec3(0.0);
-  float wsum = 0.0;
-  for (int iy = -6; iy <= 6; iy++) {
-    for (int ix = -6; ix <= 6; ix++) {
-      float d2 = float(ix * ix + iy * iy);
-      float w = exp(-d2 / 18.0);
-      c += sampleSrc(uv + vec2(float(ix), float(iy)) * e) * w;
-      wsum += w;
-    }
+  for (int i = 0; i < 13; i++) {
+    vec3 tap = BLUR13_TAPS[i];
+    c += sampleSrc(uv + tap.xy * scale) * tap.z;
   }
-  return c / wsum;
+  return c;
 }
 
 void main() {
@@ -246,99 +283,101 @@ void main() {
   float k = band * band;
 
   float frost = clamp(vParams.z, 0.0, 1.0);
-  // strength 按设备像素算（除以 uRes 得到 uv 偏移）。26 在 2 倍屏上等于 13 CSS px 的
-  // 视觉位移，这个量级下边缘的「液态挤压」看得出来、又不至于把底图拉出明显断层。
+  float refractRim = clamp(vRefractRim, 0.0, 1.0);
+  float rimActive = smoothstep(0.0, 0.01, refractRim);
+  float edgeOptics = max(1.0 - frost, refractRim);
+  // strength 按设备像素算（除以 uRes 得到 uv 偏移）。
   float strength = uStrength * vParams.y;
   vec2 off = -dir * k * strength / uRes;
 
-  // 透镜放大：中心把底图放大，越靠边越接近 1:1，形成鼓面。只有边缘折射时，
-  // 中间那块和背景完全对齐，肉眼只看到一层白纱——这就是"看不出折射"的根因。
-  float lens = mix(1.0, 0.85, 1.0 - band);
+  // 透镜放大：低 frost 胶囊保留鼓面，高 frost 面板仅在边缘折射带柔和微放大。
+  float baseLens = mix(1.0, 0.85, 1.0 - band);
+  float panelLens = mix(1.0, 0.92, band * refractRim);
+  float legacyLens = mix(baseLens, 1.0, smoothstep(0.6, 0.85, frost));
+  float lens = mix(legacyLens, mix(baseLens, panelLens, smoothstep(0.55, 0.85, frost)), rimActive);
   vec2 uvLens = c + (uv - c) * lens;
 
-  // 边缘折射：R/G/B 三个通道按 1.020 / 1.000 / 0.982 偏移，做出色散。
+  // 边缘折射：R/G/B 三个通道按 1.020 / 1.000 / 0.982 偏移，做出克制色散。
   vec3 sharp;
   sharp.r = sampleSrc(uvLens + off * 1.020).r;
   sharp.g = sampleSrc(uvLens + off * 1.000).g;
   sharp.b = sampleSrc(uvLens + off * 0.982).b;
 
-  // 中心只做轻微模糊：整块都折射会把底图纹理扭到文字下面。
-  // 2026-11-26 用户「我要把折射都改为 webgl2」：面板那层白纱从 CSS 挪进着色器，
-  // 所以雾化强度必须跟 frost 走 —— frost 大（大面板）时把 9 抽样的步长拉到 6px，
-  // 底图的路名/图标糊成色块，只剩整体色调；frost 小（胶囊 0.25）仍按 1.3~1.6px 保留细节。
-  // 平方是为了让 0.25 那一档几乎不动（0.0625 → 1.59px），只对大 frost 起效。
-  // stepPx 是设备像素：乘 uDpr 让模糊半径在 dpr2/3 上都是 ~46 CSS px。
-  // 半径必须明显大于底图 POI 圆点直径（~24 CSS px），否则圆点被糊成软圆、看着像重影。
-  // 5×5 网格覆盖 ±2×step：面板取 15 CSS px 步长 = 半径 ~30 CSS px，足够糊掉 POI 圆点。
-  float blurStep = mix(0.6, 16.0, frost * frost) * uDpr;
-  // 高 frost 的整帧软纹理只在接近不透明白纱时接管；中等 frost（如显示设置）
-  // 必须和 CSS backdrop-filter: blur(12px) 用同一量级的模糊，否则 38% 的地图结构会被抹平。
-  vec3 blurred = mix(blur9(uvLens, blurStep), sampleSoft(uvLens), smoothstep(0.9, 0.99, frost));
-  // sharp 只占一半：整块走 sharp 时面板顶上会显出一条「没糊过的底图」，用户直接读成白条。
-  // 2026-11-26 用户「玻璃感觉成磨砂感了，能不能再透一点」：透的代价是边缘不再回掺未模糊的 sharp，
-  // 否则面板顶边那条 band 里的路名/楼名会半清晰地透出来（看着像重影）。sharp 只留给 frost 小的胶囊。
-  vec3 col = mix(blurred, sharp, 0.5 * smoothstep(0.0, 0.55, band) * (1.0 - frost));
+  // 三段平滑模糊：13-tap 局部散焦 -> 1/6 中频软纹理 -> 1/20 低频软纹理，与 CSS backdrop-filter: blur(12px) 量级对齐。
+  float blurRadius = mix(1.0, 12.0, frost * frost) * uDpr;
+  vec3 localBlur = blur13(uvLens, blurRadius);
+  vec3 midCol = sampleMidSoft(uvLens);
+  vec3 softCol = sampleSoft(uvLens);
+  vec3 blurred = mix(mix(localBlur, midCol, smoothstep(0.25, 0.65, frost)), softCol, smoothstep(0.68, 0.96, frost));
 
-  // 雾化：越靠近中心越浓，边缘保持清晰。
-  // 2026-11-26 用户「深色模式下的玻璃样式有异常」：雾化色必须跟主题走 —— 浅色往冷白提，
-  // 深色往 --surface 那块深灰（#16181c）提。写死冷白的话深色页面上会糊出整块发白的玻璃，
-  // 面板里 #fafafa 的字直接消失。
+  vec3 edgeRefractSrc = mix(sharp, sampleMidSoft(uvLens + off), smoothstep(0.55, 0.85, frost) * 0.55);
+  float legacySharpWeight = 0.5 * smoothstep(0.0, 0.55, band) * (1.0 - frost);
+  float rimSharpWeight = 0.5 * smoothstep(0.0, 0.55, band) * edgeOptics * mix(1.0, 0.62, smoothstep(0.55, 0.85, frost));
+  float sharpWeight = mix(legacySharpWeight, rimSharpWeight, rimActive);
+  vec3 col = mix(blurred, mix(sharp, edgeRefractSrc, rimActive), sharpWeight);
+
+  // 雾化染色：与站点当前色板（--surface）联动，避免浅深切色板时玻璃发灰脱色。
   vec3 frostTint = mix(vec3(0.97, 0.98, 1.0), vec3(0.086, 0.094, 0.110), uDark);
-  // 高 frost 的 target 要对上 CSS 兜底的 --surface（浅色 #fff / 深色 #171717）；
-  // 低 frost 的胶囊仍用原来的冷白，避免整页失去玻璃色偏。
-  vec3 surfaceTint = mix(vec3(1.0), vec3(0.0902), uDark);
-  frostTint = mix(frostTint, surfaceTint, smoothstep(0.6, 0.85, frost));
-  // 深色底子浅（#16181c）而底图是浅色，同样的 0.42 会糊成灰绿奶汤；dark 抬到 0.62，
-  // 玻璃才读作「深色玻璃」而不是「脏了的白玻璃」。
-  // R2：面板要同时对得上 CSS 兜底的白纱（sheet 96%、显示设置 62%）。低 frost 保持原曲线，
-  // 接近 1 时补一段高雾化：frost=1 → 0.96，frost=0.85 → 0.62。
-  float tintAmount = frost * mix(0.73, 0.80, uDark) + smoothstep(0.92, 1.0, frost) * mix(0.23, 0.16, uDark);
-  col = mix(col, frostTint, tintAmount * (1.0 - band * 0.25));
+  vec3 surfaceTint = uSurfaceRgb;
+  frostTint = mix(mix(frostTint, surfaceTint, 0.65), surfaceTint, smoothstep(0.6, 0.85, frost));
+
+  float legacyTint = frost * mix(0.73, 0.80, uDark) + smoothstep(0.92, 1.0, frost) * mix(0.23, 0.16, uDark);
+  float bgLuma = luma(softCol);
+  float lightBoost = clamp((0.45 - bgLuma) / 0.45, 0.0, 1.0) * 0.16;
+  float darkBoost = clamp((bgLuma - 0.30) / 0.55, 0.0, 1.0) * 0.20;
+  float adaptiveBoost = mix(lightBoost, darkBoost, uDark);
+  float balancedBase = mix(clamp(frost, 0.0, 0.92), clamp(frost * (0.76 / 0.72), 0.0, 0.92), uDark);
+  float balancedTint = clamp(balancedBase + adaptiveBoost, 0.0, 0.92);
+  float tintAmount = mix(legacyTint, balancedTint, rimActive);
+  col = mix(col, frostTint, tintAmount * (1.0 - band * 0.25 * edgeOptics));
   // 高光同理：深色下白色 specular 会亮成一条灯带，压到 28%。
   float hiGain = mix(1.0, 0.28, uDark);
   // 深色下底图透上来的是一整片绿/米色，彩度不收就成了脏绿玻璃；真实深色玻璃只留一点点色偏。
   col = mix(vec3(luma(col)), col, mix(SAT_MIX, 0.55, uDark));
 
-  // 上缘高光：假设光源在正上方，靠近上边 45% 范围内缓慢提亮。
+  // 135° 对角线菲涅耳高光：由圆角矩形解析法线计算左上主反射与右下弱次级反射。
+  vec2 normal = sdRoundRectNormal(px, bpx, rpx);
+  vec2 lightDir = normalize(vec2(-0.65, 0.76));
+  float ndl = max(dot(normal, lightDir), 0.0);
+  float ndlOpp = max(dot(normal, -lightDir), 0.0);
+  float dirSpecular = 0.35 + 0.65 * (ndl * ndl) + 0.22 * (ndlOpp * ndlOpp * ndlOpp);
+  float rimPx = max(mix(2.5, 4.5, rimActive) * uDpr, 0.001);
+  float fresnelBase = clamp(1.0 - clamp(-d / rimPx, 0.0, 1.0), 0.0, 1.0);
+  float fresnel = pow(max(fresnelBase, 0.0001), 2.2) * step(0.0001, fresnelBase);
+
+  // 上缘高光：靠近上边 45% 范围内缓慢提亮。
   float topLit = smoothstep(bpx.y * 0.45, bpx.y, px.y);
   topLit *= 1.0 - smoothstep(0.0, 3.0 * uDpr, -d);
-  // 2026-11-23 用户「左上角右上角还有白色的亮条」：上缘高光只跟 rim 走。
-  // 面板 rim=0（它那条 2px 亮边会变成一道白线），高光却仍在，于是圆角外的边缘一圈发白。
-  col += vec3(1.0) * topLit * 0.18 * hiGain * (1.0 - frost) * clamp(vParams.w, 0.0, 1.0);
+  col += vec3(1.0) * topLit * 0.18 * hiGain * edgeOptics * clamp(vParams.w, 0.0, 1.0);
 
   // 2 CSS px 亮边 rim：紧贴边界内侧，液态玻璃的「水切面」。
-  // vParams.w 是逐目标的 rim 倍率（默认 1）：大面板上这条 2px 亮边会变成一道白线，
-  // 面板把倍率设 0，边缘只留模糊与折射。
   float rim = (1.0 - smoothstep(0.0, 2.0 * uDpr, -d)) * clamp(vParams.w, 0.0, 2.0);
-  // T-035：乘 inside。圆角外侧不该有亮边，去掉 DOM 边框后这一圈残余白线就是「白月牙」。
-  // T-037 CR-6：alpha 也要用同一份掩码 —— 色值收进圆角内、透明度没收到，外侧仍留半透明白弧。
   float rimMasked = rim * inside;
   col += vec3(1.0) * rimMasked * 0.35 * hiGain * (1.0 - frost);
+  float fresnelMasked = fresnel * inside * clamp(vParams.w, 0.0, 2.0);
+  float fresnelExtra = max(edgeOptics - (1.0 - frost), 0.0);
+  col += vec3(1.0) * fresnelMasked * dirSpecular * 0.32 * hiGain * (fresnelExtra + (1.0 - frost) * 0.35 * rimActive);
 
-  // 16~34 CSS px 内侧 gloss：一道很软的内高光。12→16 淡入、34→40 淡出，
-  // 中间 16~34 保持满强度；这个区间来自对比截图，整段收窄到 16px 以内就会像描边。
+  // 16~34 CSS px 内侧 gloss：一道很软的内高光。
   float gloss = smoothstep(12.0 * uDpr, 16.0 * uDpr, -d)
               * (1.0 - smoothstep(34.0 * uDpr, 40.0 * uDpr, -d));
   gloss *= smoothstep(bpx.y * 0.2, bpx.y, px.y);
-  // 内侧 gloss 是给 38px 小胶囊画「水切面」的；磨砂大面板上它会在顶上糊出一条横向亮带，
-  // 必须随 frost 关掉（用户 2026-11-26「这里有白条呀」）。
-  col += vec3(0.85, 0.93, 1.0) * gloss * 0.10 * hiGain * (1.0 - frost);
+  col += vec3(0.85, 0.93, 1.0) * gloss * 0.10 * hiGain * edgeOptics;
 
   // 厚度：内侧底部压一条暗弧，模拟玻璃下沿的折射堆积。
   float bottom = 1.0 - smoothstep(-0.95, -0.35, px.y / max(bpx.y, 1e-3));
   float thick = bottom * (1.0 - smoothstep(0.0, 10.0 * uDpr, -d));
-  col *= 1.0 - thick * 0.16 * (1.0 - frost);
+  col *= 1.0 - thick * 0.16 * edgeOptics;
 
-  // 中心透明度 0.14、大面板雾化后 0.92：frost 越大越不透明，文字越好读。
-  // 上限给到 1.0：frost 拉满的大面板必须完全不透，否则底图的路名、楼名会以几个百分点的强度
-  // 直接透过玻璃（实测 alpha 0.9 时「水利楼」仍清晰可辨，看着像面板没糊住）。
-  // 面板的 CSS 兜底是不透明白纱（62%~96% 纯色 + 模糊背景）；引擎若留 10% 透明，
-  // 底下那张锐利地图会直接透出来，字和路名依然清晰。高 frost 必须整片不透明。
-  float alpha = inside * mix(0.32, 1.0, smoothstep(0.5, 0.75, frost));
+  float alphaFloor = mix(0.32, 1.0, smoothstep(0.5, 0.75, frost));
+  float rimAlpha = mix(alphaFloor, 1.0, rimActive * smoothstep(0.45, 0.60, frost));
+  float alpha = inside * rimAlpha;
   alpha += rimMasked * 0.25 * hiGain + topLit * clamp(vParams.w, 0.0, 1.0) * 0.12 * hiGain + gloss * 0.06 * hiGain * (1.0 - frost);
+  alpha += (fresnelMasked * dirSpecular * 0.18 + gloss * 0.06 * fresnelExtra) * hiGain * rimActive;
   alpha = clamp(alpha, 0.0, 1.0);
 
-  // CR-4：上下文按 premultipliedAlpha:true 创建，输出必须是预乘色，否则合成器会再乘一次 alpha。
+  // 上下文按 premultipliedAlpha:true 创建，输出必须是预乘色，否则合成器会再乘一次 alpha。
+  col = clamp(col, vec3(0.0), vec3(1.0));
   outColor = vec4(col * alpha, alpha);
 }
 `
@@ -351,15 +390,19 @@ interface GlassPipeline {
   buffer: WebGLBuffer
   texture: WebGLTexture
   blurTexture: WebGLTexture
+  midBlurTexture: WebGLTexture
   uRect: WebGLUniformLocation | null
   uParams: WebGLUniformLocation | null
   uEdges: WebGLUniformLocation | null
+  uRefractRim: WebGLUniformLocation | null
   uRes: WebGLUniformLocation | null
   uStrength: WebGLUniformLocation | null
   uDpr: WebGLUniformLocation | null
   uDark: WebGLUniformLocation | null
+  uSurfaceRgb: WebGLUniformLocation | null
   uTex: WebGLUniformLocation | null
   uBlurScene: WebGLUniformLocation | null
+  uMidBlurScene: WebGLUniformLocation | null
 }
 
 /** 已挂载的状态。 */
@@ -373,6 +416,8 @@ interface GlassMount {
   rects: Float32Array
   params: Float32Array
   edges: Float32Array
+  refractRims: Float32Array
+  themeObserver: MutationObserver | null
 }
 
 /** 设备像素比收敛到 [1, 2]：0、NaN、Infinity 一律按 1 处理。 */
@@ -402,7 +447,8 @@ export function collectGlassQuads(
   const quads: GlassQuad[] = []
   for (const target of targets) {
     if (quads.length >= MAX_GLASS_QUADS) break
-    const rect = target.element.getBoundingClientRect()
+    const rect = target.getRect ? target.getRect() : target.element.getBoundingClientRect()
+    if (!rect) continue
     if (!Number.isFinite(rect.width) || !Number.isFinite(rect.height)) continue
     if (rect.width < MIN_GLASS_SIZE_PX || rect.height < MIN_GLASS_SIZE_PX) continue
     const left = rect.left - viewport.left
@@ -415,7 +461,7 @@ export function collectGlassQuads(
       y: 1 - (top + rect.height) / viewport.height,
       w: rect.width / viewport.width,
       h: rect.height / viewport.height,
-      // T-035：有真实圆角就按短边换算，没有才回落到旧的比例语义。
+      // 有真实圆角就按短边换算，没有才回落到旧的比例语义。
       radius:
         target.radiusPx !== undefined && Number.isFinite(target.radiusPx)
           ? clamp(target.radiusPx / Math.min(rect.width, rect.height), 0, 0.5)
@@ -425,7 +471,8 @@ export function collectGlassQuads(
       frost: clamp(target.frost, 0, 1),
       rim: clamp(target.rim ?? 1, 0, 2),
       bandEdges: target.bandEdges === 'top' ? 'top' : 'all',
-      band: clamp((target.band ?? 0) / viewport.height, 0, 1)
+      band: clamp((target.band ?? 0) / viewport.height, 0, 1),
+      refractRim: clamp(target.refractRim ?? 0, 0, 1)
     })
   }
   return quads
@@ -473,11 +520,13 @@ function buildPipeline(gl: WebGL2RenderingContext): GlassPipeline | null {
   const buffer = gl.createBuffer()
   const texture = gl.createTexture()
   const blurTexture = gl.createTexture()
-  if (!vao || !buffer || !texture || !blurTexture) {
+  const midBlurTexture = gl.createTexture()
+  if (!vao || !buffer || !texture || !blurTexture || !midBlurTexture) {
     if (vao) gl.deleteVertexArray(vao)
     if (buffer) gl.deleteBuffer(buffer)
     if (texture) gl.deleteTexture(texture)
     if (blurTexture) gl.deleteTexture(blurTexture)
+    if (midBlurTexture) gl.deleteTexture(midBlurTexture)
     gl.deleteProgram(program)
     return null
   }
@@ -505,12 +554,19 @@ function buildPipeline(gl: WebGL2RenderingContext): GlassPipeline | null {
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 0]))
+  gl.bindTexture(gl.TEXTURE_2D, midBlurTexture)
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 0]))
   gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true)
   gl.bindTexture(gl.TEXTURE_2D, null)
 
   gl.useProgram(program)
   gl.uniform1i(gl.getUniformLocation(program, 'uTex'), 0)
   gl.uniform1i(gl.getUniformLocation(program, 'uBlurScene'), 1)
+  gl.uniform1i(gl.getUniformLocation(program, 'uMidBlurScene'), 2)
 
   return {
     gl,
@@ -519,15 +575,19 @@ function buildPipeline(gl: WebGL2RenderingContext): GlassPipeline | null {
     buffer,
     texture,
     blurTexture,
+    midBlurTexture,
     uRect: gl.getUniformLocation(program, 'uRect[0]'),
     uParams: gl.getUniformLocation(program, 'uParams[0]'),
     uEdges: gl.getUniformLocation(program, 'uEdges[0]'),
+    uRefractRim: gl.getUniformLocation(program, 'uRefractRim[0]'),
     uRes: gl.getUniformLocation(program, 'uRes'),
     uStrength: gl.getUniformLocation(program, 'uStrength'),
     uDpr: gl.getUniformLocation(program, 'uDpr'),
     uDark: gl.getUniformLocation(program, 'uDark'),
+    uSurfaceRgb: gl.getUniformLocation(program, 'uSurfaceRgb'),
     uTex: gl.getUniformLocation(program, 'uTex'),
-    uBlurScene: gl.getUniformLocation(program, 'uBlurScene')
+    uBlurScene: gl.getUniformLocation(program, 'uBlurScene'),
+    uMidBlurScene: gl.getUniformLocation(program, 'uMidBlurScene')
   }
 }
 
@@ -538,6 +598,7 @@ function destroyPipeline(pipeline: GlassPipeline): void {
   gl.deleteBuffer(pipeline.buffer)
   gl.deleteTexture(pipeline.texture)
   gl.deleteTexture(pipeline.blurTexture)
+  gl.deleteTexture(pipeline.midBlurTexture)
 }
 
 function resolveSourceSize(source: HTMLCanvasElement | HTMLImageElement): { width: number, height: number } {
@@ -559,11 +620,14 @@ let downscaleContext: CanvasRenderingContext2D | null = null
 const GLASS_SOFT_DIVISOR = 20
 let softCanvas: HTMLCanvasElement | null = null
 let softContext: CanvasRenderingContext2D | null = null
+let midSoftCanvas: HTMLCanvasElement | null = null
+let midSoftContext: CanvasRenderingContext2D | null = null
 
 function uploadSource(
   gl: WebGL2RenderingContext,
   texture: WebGLTexture,
   blurTexture: WebGLTexture,
+  midBlurTexture: WebGLTexture,
   source: HTMLCanvasElement | HTMLImageElement
 ): boolean {
   const size = resolveSourceSize(source)
@@ -579,12 +643,25 @@ function uploadSource(
   }
   gl.bindTexture(gl.TEXTURE_2D, texture)
   try {
-    // CR-2：中转画布复用，source-over 是叠加不是替换，先擦干净再画，纹理才等于当前帧。
+    // 中转画布复用，source-over 是叠加不是替换，先擦干净再画，纹理才等于当前帧。
     downscaleContext.clearRect(0, 0, targetWidth, targetHeight)
     downscaleContext.drawImage(source, 0, 0, targetWidth, targetHeight)
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, downscaleCanvas)
-    // 同一帧再缩一次成缩略图：着色器用它的双线性上采样做大半径平均，
-    // 成本只有几十像素的 texImage2D，但能真正抹掉圆点而不是把圆点复制成好几个。
+
+    const midSize = midSoftSizeFor(targetWidth, targetHeight)
+    if (!midSoftCanvas) midSoftCanvas = document.createElement('canvas')
+    if (!midSoftContext) midSoftContext = midSoftCanvas.getContext('2d')
+    if (!midSoftContext) return false
+    if (midSoftCanvas.width !== midSize.width || midSoftCanvas.height !== midSize.height) {
+      midSoftCanvas.width = midSize.width
+      midSoftCanvas.height = midSize.height
+    }
+    midSoftContext.clearRect(0, 0, midSize.width, midSize.height)
+    midSoftContext.drawImage(downscaleCanvas, 0, 0, midSize.width, midSize.height)
+    gl.bindTexture(gl.TEXTURE_2D, midBlurTexture)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, midSoftCanvas)
+
+    // 同一帧再缩一次成缩略图：着色器用它的双线性上采样做大半径平均。
     const softWidth = Math.max(4, Math.round(targetWidth / GLASS_SOFT_DIVISOR))
     const softHeight = Math.max(4, Math.round(targetHeight / GLASS_SOFT_DIVISOR))
     if (!softCanvas) softCanvas = document.createElement('canvas')
@@ -627,6 +704,14 @@ export function useMapGlassRefraction(options: MapGlassOptions): {
   /** 纹理是否已经传过一次；没有的话第一帧必须无条件上传。 */
   let textureUploaded = false
   let lastUploadAt = 0
+  let surfaceDark = false
+  let surfaceRgb: [number, number, number] = [1, 1, 1]
+
+  function refreshSurfacePalette(): void {
+    const state = readDocumentSurfaceRgb()
+    surfaceDark = state.dark
+    surfaceRgb = state.rgb
+  }
 
   const strength = clamp(
     typeof options.strength === 'number' ? options.strength : DEFAULT_GLASS_STRENGTH,
@@ -684,7 +769,7 @@ export function useMapGlassRefraction(options: MapGlassOptions): {
     // 上传限频：底图只在平移缩放时才变，稳态 60Hz 重传同一张纹理是白烧 GPU。
     const now = globalThis.performance?.now?.() ?? 0
     if (!textureUploaded || (!uploadFrozen && now - lastUploadAt >= GLASS_UPLOAD_INTERVAL_MS)) {
-      if (!uploadSource(gl, pipeline.texture, pipeline.blurTexture, source)) return
+      if (!uploadSource(gl, pipeline.texture, pipeline.blurTexture, pipeline.midBlurTexture, source)) return
       textureUploaded = true
       lastUploadAt = now
     }
@@ -712,10 +797,12 @@ export function useMapGlassRefraction(options: MapGlassOptions): {
       mount.params[base + 1] = quad.strengthMul
       mount.params[base + 2] = quad.frost
       mount.params[base + 3] = quad.rim
-      // T-033：带数值 band 的 target 把 band 比例编码在 1 之上（vEdges - 1），
-      // 片元里 (vEdges - 1) * uRes.y 就是设备像素的边带高度。
       mount.edges[i] = (quad.bandEdges === 'top' ? 1 : 0) + clamp(quad.band, 0, 0.9)
+      mount.refractRims[i] = quad.refractRim
     }
+
+    const isDark = document.documentElement.classList.contains('dark')
+    if (isDark !== surfaceDark) refreshSurfacePalette()
 
     gl.useProgram(pipeline.program)
     gl.bindVertexArray(pipeline.vao)
@@ -725,15 +812,20 @@ export function useMapGlassRefraction(options: MapGlassOptions): {
     gl.activeTexture(gl.TEXTURE1)
     gl.bindTexture(gl.TEXTURE_2D, pipeline.blurTexture)
     gl.uniform1i(pipeline.uBlurScene, 1)
+    gl.activeTexture(gl.TEXTURE2)
+    gl.bindTexture(gl.TEXTURE_2D, pipeline.midBlurTexture)
+    gl.uniform1i(pipeline.uMidBlurScene, 2)
     gl.activeTexture(gl.TEXTURE0)
     gl.uniform4fv(pipeline.uRect, mount.rects)
     gl.uniform4fv(pipeline.uParams, mount.params)
     gl.uniform1fv(pipeline.uEdges, mount.edges)
+    gl.uniform1fv(pipeline.uRefractRim, mount.refractRims)
     gl.uniform2f(pipeline.uRes, pixelWidth, pixelHeight)
     gl.uniform1f(pipeline.uStrength, strength)
     gl.uniform1f(pipeline.uDpr, dpr)
     // 每帧读一次：切主题不需要重建 GL 资源。
     gl.uniform1f(pipeline.uDark, document.documentElement.classList.contains('dark') ? 1 : 0)
+    gl.uniform3f(pipeline.uSurfaceRgb, surfaceRgb[0], surfaceRgb[1], surfaceRgb[2])
 
     gl.enable(gl.BLEND)
     // 上下文按 premultipliedAlpha:true 创建、着色器输出预乘色，混合也必须按预乘来（否则颜色被二次衰减）。
@@ -820,6 +912,7 @@ export function useMapGlassRefraction(options: MapGlassOptions): {
   function detach(): void {
     stop()
     if (!mount) return
+    mount.themeObserver?.disconnect()
     mount.canvas.removeEventListener('webglcontextlost', handleContextLost)
     mount.canvas.removeEventListener('webglcontextrestored', handleContextRestored)
     if (mount.pipeline) destroyPipeline(mount.pipeline)
@@ -877,6 +970,18 @@ export function useMapGlassRefraction(options: MapGlassOptions): {
       return
     }
 
+    refreshSurfacePalette()
+    let themeObserver: MutationObserver | null = null
+    if (typeof MutationObserver !== 'undefined') {
+      themeObserver = new MutationObserver(() => {
+        refreshSurfacePalette()
+      })
+      themeObserver.observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ['class', 'data-palette']
+      })
+    }
+
     mount = {
       container,
       canvas,
@@ -885,7 +990,9 @@ export function useMapGlassRefraction(options: MapGlassOptions): {
       pipeline,
       rects: new Float32Array(MAX_GLASS_QUADS * 4),
       params: new Float32Array(MAX_GLASS_QUADS * 4),
-      edges: new Float32Array(MAX_GLASS_QUADS)
+      edges: new Float32Array(MAX_GLASS_QUADS),
+      refractRims: new Float32Array(MAX_GLASS_QUADS),
+      themeObserver
     }
     canvas.addEventListener('webglcontextlost', handleContextLost)
     canvas.addEventListener('webglcontextrestored', handleContextRestored)

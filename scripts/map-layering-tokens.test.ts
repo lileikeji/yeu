@@ -108,17 +108,17 @@ test('面板曲线全部走 token，时长改动必须显式登记', () => {
   // 2026-11-26 面板动效改成弹簧（linear() 过冲）＋收起草果冻曲线：曲线仍然只能来自 token。
   assert.equal(allIndexesOf(body, 'cubic-bezier(').length, 0, '地图页不许裸写 cubic-bezier，曲线必须引用 token')
   const pageTokens: ReadonlyArray<readonly [string, number]> = [
-    ['var(--ease-sheet)', 2],
-    ['var(--ease-spring-sheet)', 3],
+    ['var(--ease-sheet)', 4],
+    ['var(--ease-spring-sheet)', 2],
     ['var(--ease-liquid-out)', 2],
-    ['var(--ease-soft-fade)', 2]
+    ['var(--ease-soft-fade)', 4]
   ]
   for (const [token, least] of pageTokens) {
     assert.ok(allIndexesOf(body, token).length >= least, `地图页至少 ${least} 处必须引用 ${token}`)
   }
   assert.ok(
-    allIndexesOf(shellDockSource, 'var(--ease-sheet)').length >= 8,
-    'ShellDock 8 处过渡必须引用 --ease-sheet'
+    allIndexesOf(shellDockSource, 'var(--ease-sheet)').length >= 7,
+    'ShellDock 7 处过渡必须引用 --ease-sheet'
   )
 
   // linear() 在旧内核（微信 X5 / Chromium < 113）不成立时整条 transition 会失效，
@@ -129,12 +129,11 @@ test('面板曲线全部走 token，时长改动必须显式登记', () => {
   )
   assert.ok(mainCss.includes(`--ease-soft-fade: ${SOFT_FADE_EASE};`), '--ease-soft-fade 必须在 main.css 的 :root 里定义')
 
-  // 红线：时长只能整档审过再改，改了就同步这张表。
+  // 红线：时长全部收口到全局 token 与登记值，不再过渡 height 或 border-radius。
   for (const duration of [
-    'transform 300ms',
-    'transform 560ms',
-    'transform 460ms',
-    'height 320ms',
+    'var(--dur-spring-sheet, 440ms)',
+    'var(--dur-liquid-out, 340ms)',
+    'var(--dur-spring-snappy, 320ms)',
     'bottom 220ms',
     'opacity 200ms',
     'opacity 140ms'
