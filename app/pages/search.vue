@@ -38,6 +38,7 @@ import {
   shouldSkipSearchNavigation,
   searchTypeOptions
 } from '~~/app/utils/public-search-presentation'
+import GlassShell from '~/components/mobile/GlassShell.vue'
 
 useSeoMeta({
   title: '校园搜索',
@@ -679,26 +680,26 @@ onBeforeUnmount(() => {
 
 <template>
   <div>
-    <section class="border-b border-[var(--line)] bg-[var(--surface)] dark:bg-zinc-900">
-      <div class="page-shell py-8 md:py-11">
-        <p class="section-kicker">
-          校园搜索
-        </p>
-        <h1 class="mt-2 text-2xl font-bold text-zinc-950 dark:text-zinc-100 md:text-3xl">
-          找地点、办事和校园信息
-        </h1>
+    <section class="msearch__head">
+      <div class="page-shell msearch__head-inner">
+        <div class="msearch__title-row">
+          <h1 class="msearch__title">
+            找地点、办事和校园信息
+          </h1>
+          <span class="msearch__scope">校园搜索</span>
+        </div>
 
-        <div class="mt-6 max-w-3xl">
+        <div class="msearch__controls">
           <div
-            class="mb-3 inline-grid grid-cols-2 rounded-md border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-800/60 p-1"
+            class="msearch__tabs"
             role="tablist"
             aria-label="搜索方式"
           >
             <button
               type="button"
               role="tab"
-              class="inline-flex min-h-10 items-center justify-center gap-2 rounded px-4 text-sm font-semibold transition"
-              :class="activeSearchMode === 'ai' ? 'bg-[var(--surface)] dark:bg-zinc-900 text-green-700 dark:text-green-400 dark:text-green-400 shadow-sm' : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-zinc-100'"
+              class="msearch__tab"
+              :class="{ 'is-active': activeSearchMode === 'ai' }"
               :aria-selected="activeSearchMode === 'ai'"
               @click="switchSearchMode('ai')"
             >
@@ -711,8 +712,8 @@ onBeforeUnmount(() => {
             <button
               type="button"
               role="tab"
-              class="inline-flex min-h-10 items-center justify-center gap-2 rounded px-4 text-sm font-semibold transition"
-              :class="activeSearchMode === 'site' ? 'bg-[var(--surface)] dark:bg-zinc-900 text-green-700 dark:text-green-400 dark:text-green-400 shadow-sm' : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-zinc-100'"
+              class="msearch__tab"
+              :class="{ 'is-active': activeSearchMode === 'site' }"
               :aria-selected="activeSearchMode === 'site'"
               @click="switchSearchMode('site')"
             >
@@ -724,48 +725,53 @@ onBeforeUnmount(() => {
             </button>
           </div>
 
-          <form
-            class="grid grid-cols-[minmax(0,1fr)_auto] gap-2"
-            role="search"
-            @submit.prevent="submitSearch"
+          <GlassShell
+            class="msearch__shell"
+            tone="medium"
           >
-            <UInput
-              v-model="searchInput"
-              icon="i-lucide-search"
-              size="xl"
-              class="min-w-0"
-              :placeholder="activeSearchMode === 'ai' ? '直接问一个校园问题' : '搜索地点、办事、部门或社团'"
-              :aria-label="activeSearchMode === 'ai' ? 'AI 搜索' : '站内搜索'"
+            <form
+              class="msearch__form"
+              role="search"
+              @submit.prevent="submitSearch"
             >
-              <template
-                v-if="searchInput"
-                #trailing
+              <UInput
+                v-model="searchInput"
+                icon="i-lucide-search"
+                size="lg"
+                class="min-w-0"
+                :placeholder="activeSearchMode === 'ai' ? '直接问一个校园问题' : '搜索地点、办事、部门或社团'"
+                :aria-label="activeSearchMode === 'ai' ? 'AI 搜索' : '站内搜索'"
               >
-                <UButton
-                  type="button"
-                  icon="i-lucide-x"
-                  color="neutral"
-                  variant="ghost"
-                  size="xs"
-                  aria-label="清空搜索"
-                  class="justify-center min-h-10 min-w-10"
-                  @click="clearSearch"
-                />
-              </template>
-            </UInput>
-            <UButton
-              type="submit"
-              :icon="activeSearchMode === 'ai' ? 'i-lucide-sparkles' : 'i-lucide-search'"
-              :label="activeSearchMode === 'ai' ? 'AI 搜索' : '搜索'"
-              size="xl"
-              class="min-h-11 shrink-0"
-              :loading="searching"
-            />
-          </form>
+                <template
+                  v-if="searchInput"
+                  #trailing
+                >
+                  <UButton
+                    type="button"
+                    icon="i-lucide-x"
+                    color="neutral"
+                    variant="ghost"
+                    size="xs"
+                    aria-label="清空搜索"
+                    class="justify-center min-h-10 min-w-10"
+                    @click="clearSearch"
+                  />
+                </template>
+              </UInput>
+              <UButton
+                type="submit"
+                :icon="activeSearchMode === 'ai' ? 'i-lucide-sparkles' : 'i-lucide-search'"
+                :label="activeSearchMode === 'ai' ? 'AI 搜索' : '搜索'"
+                size="lg"
+                class="min-h-11 shrink-0"
+                :loading="searching"
+              />
+            </form>
+          </GlassShell>
 
           <div
             v-if="activeSearchMode === 'site'"
-            class="mt-3 flex items-center gap-3"
+            class="mt-2.5 flex items-center gap-3"
           >
             <label
               for="search-result-type"
@@ -785,19 +791,17 @@ onBeforeUnmount(() => {
             />
           </div>
 
-          <div class="mt-4">
-            <p class="text-xs font-semibold text-zinc-600 dark:text-zinc-300">
+          <div class="msearch__shortcuts-wrap">
+            <span class="msearch__shortcuts-label">
               {{ listMessages.needShortcutsTitle }}
-            </p>
-            <div class="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-6">
+            </span>
+            <div class="msearch__shortcuts">
               <button
                 v-for="shortcut in needShortcuts"
                 :key="shortcut.query"
                 type="button"
-                class="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-md border px-2 text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-700"
-                :class="isNeedShortcutActive(shortcut, activeQuery)
-                  ? 'border-green-700 bg-green-700 text-[var(--surface)]'
-                  : 'border-zinc-200 dark:border-zinc-800 bg-[var(--surface)] dark:bg-zinc-900 text-zinc-700 dark:text-zinc-200 hover:border-green-300 dark:hover:border-green-700 hover:bg-green-50 dark:hover:bg-green-950'"
+                class="msearch__pill min-h-11"
+                :class="{ 'is-active': isNeedShortcutActive(shortcut, activeQuery) }"
                 :aria-label="`按${shortcut.label}搜索`"
                 :aria-pressed="isNeedShortcutActive(shortcut, activeQuery)"
                 @click="selectSearchNeed(shortcut.query)"
@@ -1426,18 +1430,13 @@ onBeforeUnmount(() => {
         </section>
 
         <section aria-labelledby="search-starting-points-heading">
-          <div class="flex items-end justify-between gap-3 border-b border-[var(--line)] pb-3">
-            <div>
-              <p class="section-kicker">
-                按需浏览
-              </p>
-              <h2
-                id="search-starting-points-heading"
-                class="mt-1 text-lg font-bold text-zinc-950 dark:text-zinc-100"
-              >
-                也可以从这里开始
-              </h2>
-            </div>
+          <div class="flex items-end justify-between gap-3 border-b border-[var(--line)] pb-2.5">
+            <h2
+              id="search-starting-points-heading"
+              class="text-lg font-bold text-zinc-950 dark:text-zinc-100"
+            >
+              也可以从这里开始
+            </h2>
           </div>
           <div class="mt-3 grid gap-2 sm:grid-cols-2">
             <NuxtLink
@@ -1471,3 +1470,183 @@ onBeforeUnmount(() => {
     </div>
   </div>
 </template>
+
+<style scoped>
+.msearch__head {
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.msearch__head-inner {
+  padding-top: 12px;
+  padding-bottom: 12px;
+}
+
+.msearch__title-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.msearch__title {
+  margin: 0;
+  color: var(--ink);
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: -0.4px;
+}
+
+.msearch__scope {
+  flex: none;
+  color: var(--muted-ink);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.msearch__controls {
+  max-width: 48rem;
+  margin-top: 10px;
+}
+
+.msearch__tabs {
+  display: inline-grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-bottom: 8px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-sunken);
+}
+
+.msearch__tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted-ink);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color var(--motion-quick, 120ms) linear,
+    color var(--motion-quick, 120ms) linear;
+}
+
+.msearch__tab.is-active {
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--ink) 10%, transparent);
+}
+
+.msearch__tab:focus-visible,
+.msearch__pill:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.msearch__shell {
+  display: block;
+  border-radius: 14px;
+  box-shadow: 0 6px 20px color-mix(in srgb, var(--ink) 8%, transparent);
+}
+
+.msearch__form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  padding: 6px;
+}
+
+.msearch__shortcuts-wrap {
+  margin-top: 10px;
+}
+
+.msearch__shortcuts-label {
+  display: block;
+  color: var(--muted-ink);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.msearch__shortcuts {
+  display: flex;
+  gap: 8px;
+  margin-top: 6px;
+  padding-bottom: 2px;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
+}
+
+.msearch__shortcuts::-webkit-scrollbar {
+  display: none;
+}
+
+.msearch__pill {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 99px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  scroll-snap-align: start;
+  transition:
+    background-color var(--motion-quick, 120ms) linear,
+    transform var(--dur-spring-snappy, 320ms) var(--ease-spring-snappy, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+.msearch__pill.is-active {
+  border-color: transparent;
+  background: var(--ink);
+  color: var(--surface);
+}
+
+.msearch__pill:active {
+  transform: scale(0.96);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .msearch__pill {
+    transition: background-color var(--motion-quick, 120ms) linear;
+  }
+
+  .msearch__pill:active {
+    transform: none;
+  }
+}
+
+@media (width >= 768px) {
+  .msearch__head-inner {
+    padding-top: 28px;
+    padding-bottom: 24px;
+  }
+
+  .msearch__title {
+    font-size: 28px;
+  }
+
+  .msearch__controls {
+    margin-top: 16px;
+  }
+
+  .msearch__shortcuts {
+    flex-wrap: wrap;
+    overflow-x: visible;
+  }
+}
+</style>

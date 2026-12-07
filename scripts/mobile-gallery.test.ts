@@ -98,3 +98,17 @@ test('不渲染空分组，空态文案按是否输入切换', () => {
   assert.match(page, /\.filter\(group => group\.count > 0\)/)
   assert.match(page, /query\.trim\(\) \? guideListMessages\.emptyMatchTitle : '还没有整理好的指南'/)
 })
+
+test('精选横卡与语义色板柔底替代机械斜纹，分组快跳芯片原生横滑', () => {
+  assert.match(tile, /featured\?: boolean/)
+  assert.match(tile, /accent\?: 'neutral' \| 'warm' \| 'blue' \| 'green'/)
+  assert.match(tile, /\.gtile--featured \{\s*grid-column: 1 \/ -1;\s*flex-direction: row;/)
+  assert.match(tile, /\.gtile--accent-green \.gtile__media/)
+  assert.match(tile, /\.gtile--accent-blue \.gtile__media/)
+  assert.match(tile, /\.gtile--accent-warm \.gtile__media/)
+  assert.doesNotMatch(tile, /repeating-linear-gradient/)
+  assert.match(page, /class="mgal__jump"/)
+  assert.match(page, /\.mgal__jump \{[\s\S]*?overflow-x: auto;[\s\S]*?scroll-snap-type: x proximity;/)
+  assert.match(page, /:featured="itemIndex === 0"/)
+  assert.match(page, /:accent="group\.accent"/)
+})

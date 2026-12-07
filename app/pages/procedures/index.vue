@@ -103,6 +103,37 @@ const defaultOpenId = computed(() => groups.value[0]?.id ?? '')
 
 const tiles = computed(() => procedureListQuickEntries.slice(0, 4))
 
+const workbenchProgress = computed(() => {
+  let totalChecks = 0
+  let doneChecks = 0
+  let nextItem: { title: string, to: { path: string, query?: Record<string, string> } } | null = null
+
+  for (const item of procedures.value) {
+    const progress = resolveProcedureListCardProgress(item, readChecklistForItem(item))
+    const itemTotal = progress.stepTotal + progress.materialTotal
+    const itemDone = progress.stepDone + progress.materialDone
+    totalChecks += itemTotal
+    doneChecks += itemDone
+    if (!nextItem && (itemTotal === 0 || itemDone < itemTotal)) {
+      nextItem = {
+        title: item.title,
+        to: {
+          path: `/procedures/${item.slug}`,
+          query: procedureListDetailQuery(audience.value)
+        }
+      }
+    }
+  }
+
+  const percent = totalChecks > 0 ? Math.min(100, Math.round((doneChecks / totalChecks) * 100)) : 0
+  return {
+    doneChecks,
+    totalChecks,
+    percent,
+    nextItem
+  }
+})
+
 function selectAudience(value: ProcedureListAudienceFilter): void {
   audience.value = value
 }
@@ -226,6 +257,42 @@ onBeforeUnmount(() => {
             </button>
           </div>
 
+          <div
+            v-if="workbenchProgress.totalChecks > 0"
+            class="mpro__progress"
+            aria-label="办理准备总进度"
+          >
+            <div class="mpro__progress-head">
+              <span class="mpro__progress-label">
+                {{ workbenchProgress.doneChecks > 0
+                  ? `已准备 ${workbenchProgress.doneChecks}/${workbenchProgress.totalChecks} 项`
+                  : `共 ${workbenchProgress.totalChecks} 项步骤与材料待勾选` }}
+              </span>
+              <span class="mpro__progress-pct">{{ workbenchProgress.percent }}%</span>
+            </div>
+            <div
+              class="mpro__progress-track"
+              aria-hidden="true"
+            >
+              <span
+                class="mpro__progress-fill"
+                :style="{ width: `${workbenchProgress.percent}%` }"
+              />
+            </div>
+            <NuxtLink
+              v-if="workbenchProgress.nextItem"
+              :to="workbenchProgress.nextItem.to"
+              class="mpro__progress-next"
+            >
+              <span>下一步建议 · {{ workbenchProgress.nextItem.title }}</span>
+              <UIcon
+                name="i-lucide-chevron-right"
+                class="mpro__progress-chevron"
+                aria-hidden="true"
+              />
+            </NuxtLink>
+          </div>
+
           <nav
             class="mpro__tiles"
             aria-label="常找的办事入口"
@@ -242,7 +309,11 @@ onBeforeUnmount(() => {
                 class="mpro__tile-icon"
                 aria-hidden="true"
               />
-              {{ entry.label }}
+              <span class="mpro__tile-text">{{ entry.label }}</span>
+              <span
+                v-if="index === 0"
+                class="mpro__tile-badge"
+              >高频首推</span>
             </NuxtLink>
           </nav>
 
@@ -436,26 +507,141 @@ onBeforeUnmount(() => {
   background: transparent;
 }
 
+.mpro__progress {
+  margin: 0 0 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  animation: mpro-rise var(--motion-medium, 240ms) var(--ease-standard, ease) calc(var(--stagger-1, 40ms) * 2) both;
+}
+
+.mpro__progress-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.mpro__progress-label {
+  color: var(--muted-ink);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.mpro__progress-pct {
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.mpro__progress-track {
+  height: 4px;
+  margin-top: 7px;
+  overflow: hidden;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--ink) 10%, transparent);
+}
+
+.mpro__progress-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--color-green-500);
+  transition: width var(--motion-base, 200ms) var(--ease-standard, ease);
+}
+
+.mpro__progress-next {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.mpro__progress-next span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mpro__progress-chevron {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--muted-ink);
+}
+
+.mpro__progress-next:focus-visible,
+.mpro__tile:focus-visible,
+.mpro__chip:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
 .mpro__tiles {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
-  margin-bottom: 6px;
+  margin-bottom: 8px;
 }
 
 .mpro__tile {
   display: flex;
-  align-items: center;
-  gap: 9px;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 5px;
   height: 56px;
-  padding: 0 12px;
+  padding: 0 11px;
   border: 1px solid var(--line);
   border-radius: 14px;
   background: var(--surface);
   color: var(--ink);
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 600;
   text-decoration: none;
+  transition:
+    background-color var(--motion-quick, 120ms) linear,
+    transform var(--motion-quick, 120ms) var(--ease-standard, ease);
+}
+
+.mpro__tile:first-child {
+  grid-column: 1 / -1;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  height: 58px;
+  padding: 0 14px;
+  border-color: color-mix(in srgb, var(--color-green-500) 22%, var(--line));
+  background: color-mix(in srgb, var(--color-green-500) 7%, var(--surface));
+  font-size: 14px;
+}
+
+.mpro__tile-text {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mpro__tile-badge {
+  margin-left: auto;
+  padding: 2px 8px;
+  border-radius: 99px;
+  background: var(--surface);
+  color: var(--muted-ink);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
 }
 
 .mpro__tile.is-accent {
@@ -471,9 +657,10 @@ onBeforeUnmount(() => {
 }
 
 .mpro__tile-icon {
+  flex: none;
   width: 16px;
   height: 16px;
-  opacity: 0.55;
+  opacity: 0.65;
 }
 
 .mpro__notice {
@@ -535,12 +722,14 @@ onBeforeUnmount(() => {
 @media (prefers-reduced-motion: reduce) {
   .mpro__title,
   .mpro__sub,
-  .mpro__search {
+  .mpro__search,
+  .mpro__progress {
     animation: mpro-fade var(--motion-quick, 120ms) linear both;
     animation-duration: var(--motion-quick, 120ms) !important;
   }
 
-  .mpro__bar {
+  .mpro__bar,
+  .mpro__progress-fill {
     transition: none;
   }
 }
