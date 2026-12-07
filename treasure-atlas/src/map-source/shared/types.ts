@@ -776,6 +776,8 @@ export interface CompetitionPopularityPublicState {
    * 与真实现场无法区分，只能靠一次人机校验把批量脚本的成本抬起来。
    */
   captchaRequired?: boolean
+  /** 同出口或全场票流已触发人机校验的选手 ID 列表，供前端直接弹出验证码而不先盲打 403。 */
+  captchaSingerIds?: string[]
   authMode?: CompetitionPopularityAuthMode
   wechatVerified?: boolean
   requiresWechatTicket?: boolean

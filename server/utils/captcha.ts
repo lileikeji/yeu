@@ -324,6 +324,11 @@ export function createCaptchaChallengeForTests(
   return storeCaptchaChallenge(code, options)
 }
 
+/** 测试专用：读取已签发验证码绑定的 scope（不暴露答案）。 */
+export function getCaptchaScopeForTests(captchaId: string): string | null {
+  return challenges.get(captchaId.trim())?.scope ?? null
+}
+
 function matchesScope(expected: string | null, actual: string | undefined): boolean {
   if (!expected) return true
   const normalized = actual?.trim() || ''

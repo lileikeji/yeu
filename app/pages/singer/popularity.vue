@@ -112,7 +112,7 @@ const { data: publicSeed } = await useAsyncData<CompetitionPopularityPublicState
   'competition-popularity-public',
   async () => {
     try {
-      return await requestFetch<CompetitionPopularityPublicState>('/api/public/competition/popularity/state')
+      return await requestFetch<CompetitionPopularityPublicState>('/api/public/competition/popularity/state?seed=1')
     } catch {
       return null
     }
@@ -157,6 +157,7 @@ useSeoMeta({
 
 const DEVICE_STORAGE_KEY = 'yeu:popularity-device:v1'
 const WECHAT_TICKET_STORAGE_KEY = 'yeu:popularity-wechat-ticket:v1'
+const memoryWechatTicket = ref('')
 let timer: ReturnType<typeof setInterval> | null = null
 
 function buildRouteQuery(nextSingerId?: string): LocationQuery {
@@ -173,18 +174,19 @@ function buildRouteQuery(nextSingerId?: string): LocationQuery {
 
 function readWechatTicket(): string {
   try {
-    return localStorage.getItem(WECHAT_TICKET_STORAGE_KEY) ?? ''
+    return localStorage.getItem(WECHAT_TICKET_STORAGE_KEY) || memoryWechatTicket.value
   } catch {
-    return ''
+    return memoryWechatTicket.value
   }
 }
 
 function persistWechatTicket(value: string | undefined): void {
+  memoryWechatTicket.value = value ?? ''
   try {
     if (value) localStorage.setItem(WECHAT_TICKET_STORAGE_KEY, value)
     else localStorage.removeItem(WECHAT_TICKET_STORAGE_KEY)
   } catch {
-    // 忽略 storage 限制
+    // 忽略 storage 限制，内存兜底继续生效
   }
 }
 
@@ -266,10 +268,13 @@ async function load(): Promise<void> {
       try {
         const fallbackQuery = new URLSearchParams()
         if (token.value) fallbackQuery.set('t', token.value)
+        const device = readDeviceToken()
+        if (device) fallbackQuery.set('d', device)
         const qs = fallbackQuery.toString()
         state.value = await plainFetch<CompetitionPopularityPublicState>(
           qs ? `/api/public/competition/popularity/state?${qs}` : '/api/public/competition/popularity/state'
         )
+        persistDeviceToken(state.value.deviceToken)
         error.value = messageOf(caught)
         now.value = Date.now()
         return
@@ -416,8 +421,6 @@ async function submitCaptcha(): Promise<void> {
   try {
     const singerId = captchaSingerId.value
     const origin = captchaOriginPoint.value
-    captchaOriginPoint.value = null
-    captchaOpen.value = false
     await vote(singerId, null, { captchaId: captchaChallengeId.value, captchaCode: code }, origin)
   } finally {
     captchaBusy.value = false
@@ -469,9 +472,9 @@ async function vote(
     toast.add({ title: '你已投票，不能继续改票', color: 'warning' })
     return
   }
-  // 服务端已声明这一票需要人机校验：直接弹验证码，省掉一次注定被拒的请求，
+  // 服务端已声明这一票或该选手需要人机校验：直接弹验证码，省掉一次注定被拒的请求，
   // 也避免把正常观众的每一次投票都写成一条 CAPTCHA_REQUIRED 拦截流水。
-  if (state.value.captchaRequired && !captcha && !readWechatTicket()) {
+  if ((state.value.captchaRequired || state.value.captchaSingerIds?.includes(singerId)) && !captcha && !readWechatTicket()) {
     await openCaptchaFor(singerId, anchorEl, fallbackOrigin)
     return
   }
@@ -509,6 +512,10 @@ async function vote(
       }
     )
     const changed = !slotMode.value && votesUsed.value > 0
+    if (captcha) {
+      captchaOpen.value = false
+      captchaOriginPoint.value = null
+    }
     state.value = next
     persistDeviceToken(next.deviceToken)
     await nextTick()
@@ -532,20 +539,37 @@ async function vote(
       color: 'success'
     })
   } catch (caught) {
-    const err = caught as { statusCode?: number, data?: { data?: { blockCode?: string } } }
+    const err = caught as { statusCode?: number }
     const code = errorCodeOf(caught)
     if (code === 'WECHAT_TICKET_REQUIRED' || code === 'POPULARITY_WECHAT_TICKET_INVALID') {
       persistWechatTicket(undefined)
       void load()
     }
-    // 免关注通道要求每票过人机校验：这里不报错，直接弹验证码，验完自动重投这一票。
+    // 免关注通道要求人机校验：初次命中直接弹验证码；若输错验证码则保留弹窗并提示重输。
     if (code === 'CAPTCHA_REQUIRED') {
       savingId.value = ''
+      if (captcha) {
+        toast.add({ title: '验证码不正确或已过期，请重新输入', color: 'warning' })
+        pulseBool('captchaShake', captchaShaking, 380)
+        if (!captchaOpen.value) captchaOpen.value = true
+        await fetchCaptchaChallenge()
+        return
+      }
       await openCaptchaFor(singerId, anchorEl, fallbackOrigin)
       return
     }
+    if (captcha && captchaOpen.value) {
+      captchaOpen.value = false
+      captchaOriginPoint.value = null
+    }
     toast.add({ title: messageOf(caught), color: 'error' })
-    if (err.statusCode === 409 || err.data?.data?.blockCode === 'MISSING_OR_INVALID_PAGE_TICKET' || err.data?.data?.blockCode === 'INVALID_VOTE_PROOF') {
+    if (
+      err.statusCode === 409
+      || code === 'MISSING_OR_INVALID_PAGE_TICKET'
+      || code === 'INVALID_VOTE_PROOF'
+      || code === 'PAGE_TICKET_REPLAYED'
+      || code === 'MISSING_DEVICE_COOKIE'
+    ) {
       void load()
     }
   } finally {
@@ -786,7 +810,6 @@ onMounted(async () => {
   primePopularityFingerprint()
   void reportVisit()
   void load()
-  void syncWechatShare()
   timer = setInterval(() => {
     now.value = Date.now()
   }, 1000)
