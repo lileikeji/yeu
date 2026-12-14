@@ -155,6 +155,9 @@ const mapViewMode = ref<'geographic' | 'official-plan'>(
       })
     : 'geographic'
 )
+const MapCampus3dView = defineAsyncComponent(() => import('~/components/map/Campus3dView.vue'))
+const campus3dActive = ref(mapQueryValue(route.query.view) === '3d')
+const campus3dMounted = ref(campus3dActive.value)
 // 手机端一进来先把地点栏收起来：半屏面板会把地图压到两百多像素，
 // 楼栋图标全在面板底下，点了当然没反应。收起来后地图全屏可点，列表往上拖就有。
 // SSR 拿不到 window，先按桌面给 half；挂载后再在手机端收起（见 onMounted），
@@ -1311,6 +1314,21 @@ function setMapViewMode(nextMode: 'geographic' | 'official-plan') {
       }
     }
   }
+}
+
+function setCampus3dActive(next: boolean): void {
+  if (next) {
+    campus3dMounted.value = true
+    campus3dActive.value = true
+    displaySettingsOpen.value = false
+    mobileSheetState.value = 'collapsed'
+    return
+  }
+  if (!campus3dActive.value) return
+  campus3dActive.value = false
+  void nextTick(() => {
+    mapProvider.value?.resize()
+  })
 }
 
 function maybeAutoSelectDeepLink(): void {
@@ -2498,6 +2516,7 @@ function resolvePinPlace(selection: PinSelection): { poi?: MapPoi, place?: Publi
 }
 
 const pinCard = computed<PinCardModel | null>(() => {
+  if (campus3dActive.value) return null
   const selection = pinSelection.value
   if (!selection) return null
 
@@ -3177,7 +3196,7 @@ const mapDockGlassEligible = computed(() =>
   && (shellDockSheet.value === 'collapsed' || shellDockSheet.value === 'detached')
 )
 const floatBandVisible = computed(() =>
-  sheetHydrated.value && mobileSheetState.value === 'collapsed' && mapSheetView.value !== 'bus'
+  sheetHydrated.value && mobileSheetState.value === 'collapsed' && mapSheetView.value !== 'bus' && !campus3dActive.value
 )
 const shellDockSearch = useState<string>('shell-dock-search', () => deepLinkSearchQuery)
 // T-033 R2：定位钮的只读态回流给 dock（dock 只渲染）。
@@ -4523,6 +4542,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
       <!-- 校车 ETA 胶囊：只在折叠态浮在地图上方；位置由投影 seam 给出，半屏/展开不显示。 -->
       <div
         v-if="mobileSheetState === 'collapsed'"
+        v-show="!campus3dActive"
         ref="busEtaLayerElement"
         class="pointer-events-none absolute inset-0 z-[var(--z-glass-top)] md:hidden"
         data-bus-eta-layer
@@ -4599,10 +4619,10 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
       />
       <!-- 移动端浮层（<768px）：分类 chips 与底图来源条。桌面端整块 md:hidden，侧栏保持原样。 -->
       <div
-        class="pointer-events-none absolute inset-x-0 top-0 z-[var(--z-overlay)] flex flex-col gap-2 px-[10px] pt-[calc(env(safe-area-inset-top)+8px)] md:hidden"
+        class="campus-3d-switch-layer pointer-events-none absolute inset-x-0 top-0 z-[var(--z-overlay)] flex flex-col gap-2 px-[10px] pt-[calc(env(safe-area-inset-top)+8px)] md:hidden"
       >
         <div
-          v-show="mobileSheetState === 'collapsed'"
+          v-show="mobileSheetState === 'collapsed' && !campus3dActive"
           ref="glassChipsElement"
           data-glass-target="dock"
           class="map-glass-shell pointer-events-auto grid w-full grid-flow-col auto-cols-[calc((100%_-_28px)/5)] grid-rows-1 gap-[7px] overflow-x-auto overscroll-x-contain rounded-[17px] p-1"
@@ -4629,24 +4649,48 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
           </button>
         </div>
 
-        <div
-          ref="glassSourceElement"
-          data-glass-target="source"
-          class="map-glass-shell pointer-events-auto flex w-fit items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium text-[var(--ink)]"
-          :class="mapGlassActive && !displaySettingsOpen && mobileSheetState === 'collapsed' ? 'map-glass-refracting' : 'map-glass-surface'"
-        >
-          <span
-            class="size-1.5 shrink-0 rounded-full bg-green-600 dark:bg-green-400"
-            aria-hidden="true"
-          />
-          {{ resolveMobileSourceSummary() }}
+        <div class="flex items-center justify-between gap-2">
+          <div
+            v-show="!campus3dActive"
+            ref="glassSourceElement"
+            data-glass-target="source"
+            class="map-glass-shell pointer-events-auto flex w-fit items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium text-[var(--ink)]"
+            :class="mapGlassActive && !displaySettingsOpen && mobileSheetState === 'collapsed' ? 'map-glass-refracting' : 'map-glass-surface'"
+          >
+            <span
+              class="size-1.5 shrink-0 rounded-full bg-green-600 dark:bg-green-400"
+              aria-hidden="true"
+            />
+            {{ resolveMobileSourceSummary() }}
+          </div>
+          <button
+            type="button"
+            class="pointer-events-auto ml-auto flex min-h-9 items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold shadow-sm"
+            :class="campus3dActive
+              ? 'bg-[var(--ink)] text-[var(--surface)]'
+              : ['map-glass-shell text-[var(--ink)]', mapGlassActive && !displaySettingsOpen && mobileSheetState === 'collapsed' ? 'map-glass-refracting' : 'map-glass-surface']"
+            :aria-label="campus3dActive ? '返回 2D 地图' : '切换到 3D 校园'"
+            :aria-pressed="campus3dActive"
+            @click="setCampus3dActive(!campus3dActive)"
+          >
+            <UIcon
+              :name="campus3dActive ? 'i-lucide-map' : 'i-lucide-globe'"
+              class="size-3.5 shrink-0"
+            />
+            {{ campus3dActive ? '返回 2D' : '3D 校园' }}
+          </button>
         </div>
       </div>
 
-      <PublicPageViewStats
-        variant="map-dock"
-        class="map-view-stats-mini"
-      />
+      <div
+        v-show="!campus3dActive"
+        class="campus-3d-wrap"
+      >
+        <PublicPageViewStats
+          variant="map-dock"
+          class="map-view-stats-mini"
+        />
+      </div>
 
       <MapOfficialCampusPlan
         v-if="canShowOfficialPlan && mapViewMode === 'official-plan'"
@@ -4656,11 +4700,22 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
         @select-number="selectOfficialPlanNumber"
       />
 
+      <MapCampus3dView
+        v-if="campus3dMounted"
+        v-show="campus3dActive"
+        :active="campus3dActive"
+        :focus-place-name="selectedPoi?.name ?? null"
+        @close="setCampus3dActive(false)"
+      />
+
       <!-- 徽章区：移动端左上角竖排不动；桌面端右下角，flex-col-reverse 使「长在下短在上」、底部对齐 -->
       <!-- 移动端不再显示这排徽章：新浮层里的「来源条」已经报了同样三条信息（高德 / 公交 / 减速带），
            两处并存会在 390px 宽度下压住搜索胶囊（实测徽章 top=12 与搜索框 top=61 重叠）。
            桌面端位置与内容保持原样。 -->
-      <div class="pointer-events-none absolute inset-x-3 top-3 z-[var(--z-overlay)] hidden flex-col items-start md:inset-x-auto md:right-4 md:top-auto md:bottom-14 md:flex md:items-end">
+      <div
+        v-show="!campus3dActive"
+        class="pointer-events-none absolute inset-x-3 top-3 z-[var(--z-overlay)] hidden flex-col items-start md:inset-x-auto md:right-4 md:top-auto md:bottom-14 md:flex md:items-end"
+      >
         <div class="map-provider-badges flex flex-col items-start gap-1.5 md:flex-col-reverse md:items-end">
           <!-- 桌面端 DOM 顺序按实测宽度从长到短排列：reverse 后视觉上短在上、长在下 -->
           <div
@@ -4736,10 +4791,9 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
       </div>
 
       <!-- 视图切换 + 右侧工具栏：保持在顶部一行（工具栏靠右） -->
-      <div class="pointer-events-none absolute inset-x-3 top-3 z-[var(--z-overlay)] flex items-start justify-end gap-3 md:inset-x-4 md:top-4">
+      <div class="campus-3d-switch-layer pointer-events-none absolute inset-x-3 top-3 z-[var(--z-overlay)] flex items-start justify-end gap-3 md:inset-x-4 md:top-4">
         <div
-          v-if="canShowOfficialPlan"
-          class="pointer-events-auto absolute left-1/2 top-0 flex -translate-x-1/2 overflow-hidden rounded-md border border-white/40 bg-[var(--surface)] shadow-sm"
+          class="pointer-events-auto absolute left-1/2 top-0 hidden -translate-x-1/2 overflow-hidden rounded-md border border-white/40 bg-[var(--surface)] shadow-sm md:flex"
           role="group"
           aria-label="地图显示模式"
         >
@@ -4747,25 +4801,37 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
             icon="i-lucide-map"
             label="地图"
             size="sm"
-            :color="mapViewMode === 'geographic' ? 'primary' : 'neutral'"
-            :variant="mapViewMode === 'geographic' ? 'solid' : 'ghost'"
-            :class="['min-h-11 rounded-none px-3', mapViewMode === 'geographic' ? '!bg-green-800 !text-white' : '']"
-            :aria-pressed="mapViewMode === 'geographic'"
-            @click="setMapViewMode('geographic')"
+            :color="!campus3dActive && mapViewMode === 'geographic' ? 'primary' : 'neutral'"
+            :variant="!campus3dActive && mapViewMode === 'geographic' ? 'solid' : 'ghost'"
+            :class="['min-h-11 rounded-none px-3', !campus3dActive && mapViewMode === 'geographic' ? '!bg-green-800 !text-white' : '']"
+            :aria-pressed="!campus3dActive && mapViewMode === 'geographic'"
+            @click="setCampus3dActive(false); setMapViewMode('geographic')"
           />
           <UButton
+            v-if="canShowOfficialPlan"
             icon="i-lucide-image"
             label="平面图"
             size="sm"
-            :color="mapViewMode === 'official-plan' ? 'primary' : 'neutral'"
-            :variant="mapViewMode === 'official-plan' ? 'solid' : 'ghost'"
-            :class="['min-h-11 rounded-none px-3', mapViewMode === 'official-plan' ? '!bg-green-800 !text-white' : '']"
-            :aria-pressed="mapViewMode === 'official-plan'"
-            @click="setMapViewMode('official-plan')"
+            :color="!campus3dActive && mapViewMode === 'official-plan' ? 'primary' : 'neutral'"
+            :variant="!campus3dActive && mapViewMode === 'official-plan' ? 'solid' : 'ghost'"
+            :class="['min-h-11 rounded-none px-3', !campus3dActive && mapViewMode === 'official-plan' ? '!bg-green-800 !text-white' : '']"
+            :aria-pressed="!campus3dActive && mapViewMode === 'official-plan'"
+            @click="setCampus3dActive(false); setMapViewMode('official-plan')"
+          />
+          <UButton
+            icon="i-lucide-globe"
+            label="3D 校园"
+            size="sm"
+            :color="campus3dActive ? 'primary' : 'neutral'"
+            :variant="campus3dActive ? 'solid' : 'ghost'"
+            class="min-h-11 rounded-none px-3"
+            :class="campus3dActive ? '!bg-green-800 !text-white' : ''"
+            :aria-pressed="campus3dActive"
+            @click="setCampus3dActive(true)"
           />
         </div>
         <div
-          v-if="mapViewMode === 'geographic'"
+          v-if="mapViewMode === 'geographic' && !campus3dActive"
           class="app-bar pointer-events-auto flex flex-col divide-y divide-zinc-200 dark:divide-zinc-800 overflow-hidden rounded-xl border border-zinc-200/90 shadow-lg hidden md:flex"
         >
           <UTooltip :text="transitLinesOpen ? '隐藏 K2 / K6 校外公交线路' : '显示 K2 / K6 校外公交线路'">
@@ -4861,7 +4927,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
         @before-enter="applyDisplaySettingsOrigin"
       >
         <MapDisplaySettingsPanel
-          v-if="mapViewMode === 'geographic' && displaySettingsOpen"
+          v-if="!campus3dActive && mapViewMode === 'geographic' && displaySettingsOpen"
           :base-style="mapBaseStyle"
           :display-options="mapDisplayOptions"
           :glass-refraction="glassEnabled"
@@ -4875,7 +4941,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
       </Transition>
 
       <div
-        v-if="mapViewMode === 'geographic' && routeSummary"
+        v-if="!campus3dActive && mapViewMode === 'geographic' && routeSummary"
         class="app-bar absolute left-1/2 z-[var(--z-overlay)] flex -translate-x-1/2 items-center gap-3 rounded-md border border-green-200 dark:border-green-800 px-4 py-3 shadow-lg md:bottom-14"
         :class="selectedPoi
           ? 'bottom-[calc(var(--mobile-nav-height)+var(--mobile-dock-inset)+var(--mobile-dock-extra,0rem)+min(56dvh,30rem)+1rem)]'
@@ -4961,7 +5027,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
 
       <!-- 路口级步行指引（点路线条展开） -->
       <div
-        v-if="mapViewMode === 'geographic' && routeSummary && routeStepsOpen && routeSteps.length"
+        v-if="!campus3dActive && mapViewMode === 'geographic' && routeSummary && routeStepsOpen && routeSteps.length"
         class="app-bar absolute left-1/2 z-[var(--z-overlay)] w-72 max-w-[calc(100vw-2rem)] -translate-x-1/2 overflow-hidden rounded-md border border-green-200 dark:border-green-800 shadow-lg md:bottom-14"
         :class="selectedPoi
           ? 'bottom-[calc(var(--mobile-nav-height)+var(--mobile-dock-inset)+var(--mobile-dock-extra,0rem)+min(56dvh,30rem)+3.5rem)]'
@@ -4986,7 +5052,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
       </div>
 
       <div
-        v-if="mapViewMode === 'geographic' && mapStatus !== 'ready'"
+        v-if="!campus3dActive && mapViewMode === 'geographic' && mapStatus !== 'ready'"
         class="absolute inset-0 z-10 grid place-items-start p-4 pt-32 text-center md:place-items-center md:p-6"
         :class="mapStatus === 'loading' ? 'pointer-events-auto bg-[var(--page-bg)]/95' : 'pointer-events-none'"
         :role="mapStatus === 'loading' ? 'status' : 'alert'"
@@ -5039,7 +5105,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
       </div>
 
       <div
-        v-else-if="mapViewMode === 'geographic' && filteredMapPois.length === 0"
+        v-else-if="!campus3dActive && mapViewMode === 'geographic' && filteredMapPois.length === 0"
         class="pointer-events-none absolute inset-x-4 top-32 z-10 flex justify-center md:top-20"
         role="status"
       >
@@ -5140,20 +5206,25 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
     </section>
 
     <!-- 掌上公交式校车面板：线路总览 + 车辆进度 + 预计距离 -->
-    <LazyMapBusRoutePanel
-      v-model:open="busPanelOpen"
-      :routes="busRoutes"
-      :buses="busVehicles"
-      :fetched-at="busFetchedAt"
-      :left-offset="sidebarCollapsed ? '1rem' : '19rem'"
-      :user-location="userLocation"
-      @select-route="busSelectedRouteId = $event"
-    />
+    <div
+      v-show="!campus3dActive"
+      class="campus-3d-wrap"
+    >
+      <LazyMapBusRoutePanel
+        v-model:open="busPanelOpen"
+        :routes="busRoutes"
+        :buses="busVehicles"
+        :fetched-at="busFetchedAt"
+        :left-offset="sidebarCollapsed ? '1rem' : '19rem'"
+        :user-location="userLocation"
+        @select-route="busSelectedRouteId = $event"
+      />
+    </div>
 
     <!-- 校外公交面板：K2/K6 方向可展开看站序 -->
 
     <LazyMapTransitPanel
-      v-if="transitLinesOpen && panelIsDesktop"
+      v-if="!campus3dActive && transitLinesOpen && panelIsDesktop"
       v-model:open="transitPanelOpen"
       :directions="transitDirections"
       :fetched-at="transitFetchedAt"
@@ -5998,5 +6069,13 @@ html.dark .map-workspace .maplibregl-ctrl-attrib a {
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
   }
+}
+
+.map-workspace .campus-3d-switch-layer {
+  z-index: calc(var(--z-overlay) + 2);
+}
+
+.map-workspace .campus-3d-wrap {
+  display: contents;
 }
 </style>

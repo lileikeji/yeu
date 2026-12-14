@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>仰恩大学 · 三维校园</title>
+<link rel="stylesheet" href="./viewer.css?v=v4">
+</head>
+<body>
+<canvas aria-label="三维校园视图"></canvas><div id="pins"></div>
+<header>
+<svg viewBox="0 0 72 58" fill="none" stroke="#164c45" stroke-width="3" aria-hidden="true"><path stroke="#bd512e" stroke-width="4" d="M5 39Q35-24 67 39"/><path d="M1 39H71M14 40V24M24 40V14M36 40V9M48 40V14M58 40V24M3 47Q12 43 20 47T37 47T54 47T70 47M15 55Q21 52 28 55T43 55T58 55"/></svg>
+<div><h1>仰恩大学</h1><small>Yang-En University</small></div>
+</header>
+<aside aria-label="视图工具">
+<button id="north" title="朝北俯视" aria-label="朝北俯视"><svg width="32" height="49" viewBox="-16 -24 32 49"><text x="0" y="-10" text-anchor="middle" font-size="11" fill="currentColor">N</text><g id="needle" transform="translate(0 7)"><path d="M0-14L-6 1H6Z" fill="#c55636"/><path d="M0 14L-6 1H6Z" fill="#174c42"/></g></svg></button>
+<hr><button id="plus" title="放大" aria-label="放大"><span>+</span></button><button id="minus" title="缩小" aria-label="缩小"><span>−</span></button>
+<hr><button id="labels" aria-pressed="true" title="地名标注" aria-label="地名标注"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.8"/></svg></button>
+<button id="help" title="资料与说明" aria-label="资料与说明"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65"><circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10v2"/></svg></button>
+</aside>
+<section hidden><button class="close" aria-label="收起详情">×</button><small></small><h2></h2><p></p>
+<div id="visit"><button id="enter">进入楼内　→</button><button id="cut">楼层剖视</button></div></section>
+<div id="examples"><button data-place="仰恩教学楼">进教学楼</button><button data-place="图书馆">逛图书馆</button><button data-place="陕西楼">看宿舍</button></div>
+<button id="busPin" hidden title="跟随叮叮车">叮叮车</button>
+<div id="tours"><button id="ride"><svg width="20" height="20" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.7" fill="none"><path d="M3 5h18M4 5v11h16v-4l-2-7m-7 0v8m-7-1h16"/><circle cx="7" cy="18" r="2"/><circle cx="17" cy="18" r="2"/></svg>跟随叮叮车</button><button id="lakeView">湖畔视角</button></div>
+<div id="journey" hidden>
+  <div id="head"><button id="backMap">‹　校园</button><div><strong id="rideTitle"></strong><small id="rideInfo"></small></div></div>
+  <div id="perspectives"></div>
+  <div id="fleet">
+    <svg id="routeMap" viewBox="0 0 230 148" aria-label="校车线路概览"></svg>
+    <span id="distance"></span>
+  </div>
+  <div id="trip">
+    <div id="track"><input type="range" id="clock" aria-label="调整行驶进度" min="0" step=".1"></div>
+    <div id="buttons"><button id="play"></button><button id="speed"></button>
+    <select id="station" aria-label="跳到校车站点"></select>
+    <button id="reverse">换向 ⇄</button></div>
+  </div>
+  <div id="guideView">拖动画面环顾　·　滚轮拉近　·　Esc 返回校园</div>
+  <div id="shoreTools"><button id="light">切换夜景</button><button id="stepIn">进入楼内　→</button></div>
+</div>
+<div id="walk" hidden>
+<div id="inTop"><button id="exit">‹　校园</button><div><strong id="title"></strong><small id="where"></small></div>
+<select id="level" aria-label="选择楼层"></select></div>
+<button id="mapMode">楼层剖视</button>
+<div id="floorBox"><div id="plan"></div><div id="caption">当前楼层 · 示意布局</div></div>
+<div id="aim"></div><div id="shortcuts"></div><div id="roomTags"></div>
+<div id="pad"><i></i></div>
+<div id="guide">W A S D 或方向键行走　·　拖动看四周　·　Esc 返回校园</div>
+</div>
+<nav aria-label="教学区和地标"><button>全校</button><button>第一教学区</button><button>第二教学区</button><button>第三教学区</button><button>彩虹桥</button></nav>
+<div id="search"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+<input aria-label="搜索地标" type="search" autocomplete="off" placeholder="搜索楼名、操场、桥"><div id="results" hidden></div></div>
+<footer><span>校园示意 · 尺寸估算　<button id="about">资料来源</button></span><span class="tips">拖动旋转　右键平移　滚轮缩放　点击建筑查看</span><span><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors</a><span class="dem"> · Copernicus DEM</span></span></footer>
+<dialog><button class="close" aria-label="关闭说明">×</button><h2>关于这座沙盘</h2>
+<p>按教学区查看，或搜索楼名直达近景。单指拖动旋转，双指平移和缩放。电脑可用右键平移，按 Home 返回全校。</p>
+<p>「跟随叮叮车」按项目保存的双向轨迹和七站顺序模拟行驶。可暂停、调速、换向或选站。站牌投影到模型路肩，图书馆站原标注距线路约 29.5 米。画面不显示实时车位。</p>
+<p>选中楼宇后点「进入楼内」，用方向键或左侧摇杆行走，拖动画面转头。沿前厅楼梯直走可上楼，原路返回可下楼。还可直接切换楼层，点剖视图选房。</p>
+<p>室内按主楼翼建模。除少量已公开的楼层用途外，房间、设施和动线均为设计示意。门牌只用于本模型。</p>
+<p>模型参考<a href="https://www.yeu.edu.cn/xydt/list.htm" target="_blank" rel="noreferrer">学校平面图</a>、<a href="https://zhaosheng.yeu.edu.cn/188/list.htm" target="_blank" rel="noreferrer">校园照片</a>和项目已有地图标注。楼体、道路与林木均作了简化。教师公寓的四幢和 22 层有校方文字依据，其他层数、尺寸和各楼位置是估算值。只供本地浏览及建模参考，不用于导航、测绘或施工。</p>
+<p>湖岸与部分道路参考 <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>（ODbL）。地形采用约 30 米分辨率的 Copernicus GLO-30，并做平滑、局部整平与高程压缩。</p>
+<small>© OpenStreetMap contributors, ODbL https://www.openstreetmap.org/copyright | produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.</small><p>Three.js r185 · MIT</p></dialog>
+<div id="loading">正在载入三维校园…</div>
+<script src="./viewer.bundle.js?v=v4"></script>
+</body>
+</html>

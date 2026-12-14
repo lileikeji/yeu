@@ -42,6 +42,10 @@ export const BASE_SECURITY_HEADERS = {
   'Cross-Origin-Resource-Policy': 'same-site'
 } as const
 
+export function isCampus3dPath(pathname?: string): boolean {
+  return pathname === '/campus-3d' || Boolean(pathname?.startsWith('/campus-3d/'))
+}
+
 /**
  * Production HTTPS sites get upgrade-insecure-requests so mixed-content subresource
  * loads are upgraded. Dev/HTTP stays on the base policy to avoid breaking localhost.
@@ -49,17 +53,25 @@ export const BASE_SECURITY_HEADERS = {
  * The policy is intentionally identical for every path. A route-specific CSP
  * cannot work in a single-page app: the browser applies the policy from the
  * document response, and client-side navigation issues no new document request.
+ * Only the isolated static /campus-3d/ iframe document allows same-origin framing.
  */
 export function resolveSecurityHeaders(options: {
   nodeEnv?: string
   siteUrl?: string
-  /** Accepted for call-site compatibility; the policy no longer varies by path. */
+  /** Accepted for call-site compatibility; only /campus-3d/ relaxes framing to same-origin. */
   pathname?: string
 } = {}): Record<string, string> {
   const headers: Record<string, string> = { ...BASE_SECURITY_HEADERS }
   const nodeEnv = options.nodeEnv ?? process.env.NODE_ENV
   const siteUrl = options.siteUrl ?? process.env.NUXT_PUBLIC_SITE_URL ?? ''
   let contentSecurityPolicy = BASE_SECURITY_HEADERS['Content-Security-Policy']
+  if (isCampus3dPath(options.pathname)) {
+    headers['X-Frame-Options'] = 'SAMEORIGIN'
+    contentSecurityPolicy = contentSecurityPolicy.replace(
+      'frame-ancestors \'none\'',
+      'frame-ancestors \'self\''
+    )
+  }
   const productionHttps = nodeEnv === 'production' && /^https:\/\//i.test(siteUrl.trim())
   if (productionHttps) {
     contentSecurityPolicy += '; upgrade-insecure-requests'

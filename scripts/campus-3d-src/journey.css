@@ -1,0 +1,39 @@
+#tours{display:flex;gap:6px;position:absolute;left:var(--gap);top:calc(var(--gap) + 124px)}
+#tours button,#busPin{font-size:13px;display:flex;gap:7px;align-items:center;padding:9px 13px;background:#fffdf6;color:#12463d;font-weight:600;border-radius:8px;box-shadow:0 3px 18px #09242023}
+#tours #ride,#busPin{background:#a74328;color:white}
+#tours button:hover,#busPin:hover{background:#1a5148;color:white}
+#busPin{position:absolute;border:2px solid ivory;transform:translate(-50%,calc(-100% - 11px));font-size:11px;padding:4px 8px;white-space:nowrap}
+#busPin:after{content:"";width:7px;height:7px;position:absolute;left:calc(50% - 5px);border:2px solid ivory;bottom:-16px;background:#b14924;border-radius:50%}
+body.inside #tours,body.inside #busPin,body.journey>:is(header,#pins,aside,footer,nav,#search,#examples,section,#busPin,#tours),body:has(section:not([hidden])) #tours{display:none}
+#journey{position:absolute;inset:0;pointer-events:none;color:#fffdfa;--panel:#0c2d2ae8;--line:1px solid #fff3;user-select:none}
+#journey button,#journey input,#journey select,#fleet{pointer-events:auto}
+#head,#perspectives,#fleet,#trip,#shoreTools{position:absolute;display:flex;gap:8px;align-items:center;border-radius:16px;border:var(--line);background:var(--panel);box-shadow:0 6px 25px #00190829}
+#head{top:22px;left:26px;gap:16px;padding:12px 17px}
+#head strong{font-size:17px;letter-spacing:.06em}
+#head small{display:block;color:#cbe6de;margin-top:2px}
+#head #backMap{border-right:var(--line);border-radius:0;padding:7px 17px 7px 0}
+#perspectives{top:22px;right:26px;padding:5px;gap:3px}
+#journey button,#journey select{color:inherit;font-size:13px;padding:10px 16px;border-radius:10px;font-weight:600;white-space:nowrap}
+#journey button:hover{color:#ffd69e}
+#journey button.chosen,#journey select,#journey #stepIn{background:#f7f3e2;color:#143c35;border:none}
+#fleet{flex-direction:column;right:26px;bottom:32px;padding:10px;width:224px;gap:3px;font-size:11px;color:#e9f2dd}
+#routeMap{width:100%;display:block}
+#trip,#shoreTools{left:50%;transform:translateX(-50%);bottom:48px;padding:10px 13px}
+#trip{flex-direction:column;width:min(460px,95vw);gap:5px}
+#track,#buttons{display:flex;align-items:center;width:100%;justify-content:space-between}
+#clock{margin:0;width:100%;accent-color:#f0a358;cursor:pointer}
+#journey #play{color:#ffc484}
+#station{max-width:177px;cursor:pointer}
+#guideView{position:absolute;bottom:13px;left:50%;transform:translateX(-50%);border-radius:17px;padding:5px 12px;background:#102821b8;color:#fdfcf2;white-space:nowrap;font-size:11px}
+@media(max-width:1000px){#fleet{top:92px;right:15px;bottom:auto;width:157px}#head{left:14px}#perspectives{right:15px}}
+@media(max-width:720px){
+#tours{top:118px}#tours button{padding:7px 10px;font-size:12px}
+#head{left:10px;right:10px;top:10px;padding:10px 12px;gap:12px}
+#head strong{font-size:15px}#head small{font-size:10px}
+#perspectives{left:10px;top:84px;right:auto;padding:4px;border-radius:12px}
+#journey button,#journey select{padding:8px 10px;font-size:12px}
+#fleet{top:140px;width:123px;right:10px;padding:7px 5px;font-size:9px}
+#trip{padding:9px;bottom:45px}#station{max-width:39vw}
+#guideView{font-size:10px}#journey #backMap{padding-right:11px}
+}
+@media(max-height:510px){#fleet,#guideView{display:none}#trip,#shoreTools{bottom:8px}#perspectives{top:12px;right:12px;left:auto}#head{top:10px;right:auto;padding:7px 10px}#head small{display:none}#head strong{font-size:13px}}
