@@ -4619,7 +4619,8 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
       />
       <!-- 移动端浮层（<768px）：分类 chips 与底图来源条。桌面端整块 md:hidden，侧栏保持原样。 -->
       <div
-        class="campus-3d-switch-layer pointer-events-none absolute inset-x-0 top-0 z-[var(--z-overlay)] flex flex-col gap-2 px-[10px] pt-[calc(env(safe-area-inset-top)+8px)] md:hidden"
+        class="pointer-events-none absolute inset-x-0 top-0 z-[var(--z-overlay)] flex flex-col gap-2 px-[10px] pt-[calc(env(safe-area-inset-top)+8px)] md:hidden"
+        :class="campus3dActive ? 'campus-3d-switch-layer' : ''"
       >
         <div
           v-show="mobileSheetState === 'collapsed' && !campus3dActive"
@@ -4664,6 +4665,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
             {{ resolveMobileSourceSummary() }}
           </div>
           <button
+            v-show="!displaySettingsOpen || campus3dActive"
             type="button"
             class="pointer-events-auto ml-auto flex min-h-9 items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold shadow-sm"
             :class="campus3dActive
