@@ -5223,23 +5223,28 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
 
     <!-- 校外公交面板：K2/K6 方向可展开看站序 -->
 
-    <LazyMapTransitPanel
-      v-if="!campus3dActive && transitLinesOpen && panelIsDesktop"
-      v-model:open="transitPanelOpen"
-      :directions="transitDirections"
-      :fetched-at="transitFetchedAt"
-      :live="transitLive"
-      :departures="transitDepartures"
-      :live-error="transitLiveError"
-      :selected-direction="transitSelectedDirection"
-      :location="transitMyLocation"
-      :left-offset="sidebarCollapsed ? '1rem' : '19rem'"
-      :glass-engine="glassEngine"
-      @focus-stop="focusTransitStop"
-      @focus-vehicle="focusTransitVehicleFromPanel"
-      @select-direction="changeTransitDirection"
-      @change-line="changeTransitLine"
-    />
+    <div
+      v-show="!campus3dActive"
+      class="campus-3d-wrap"
+    >
+      <LazyMapTransitPanel
+        v-if="transitLinesOpen && panelIsDesktop"
+        v-model:open="transitPanelOpen"
+        :directions="transitDirections"
+        :fetched-at="transitFetchedAt"
+        :live="transitLive"
+        :departures="transitDepartures"
+        :live-error="transitLiveError"
+        :selected-direction="transitSelectedDirection"
+        :location="transitMyLocation"
+        :left-offset="sidebarCollapsed ? '1rem' : '19rem'"
+        :glass-engine="glassEngine"
+        @focus-stop="focusTransitStop"
+        @focus-vehicle="focusTransitVehicleFromPanel"
+        @select-direction="changeTransitDirection"
+        @change-line="changeTransitLine"
+      />
+    </div>
   </div>
 </template>
 
