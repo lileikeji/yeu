@@ -1,0 +1,73 @@
+:root{--ink:#133e39;--warm:#ad4e2c;--paper:#fffdf5;--line:#244b3b25;--shade:0 6px 22px #16453b16;--gap:clamp(16px,2.35vw,42px)}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 50% 36%,#f8f7ec,#e1eee8 85%);height:100dvh;overflow:hidden;color:var(--ink);font:14px/1.45 "Microsoft YaHei UI","PingFang SC",sans-serif}
+canvas,#pins{position:absolute;inset:0;display:block;touch-action:none}#pins{pointer-events:none}
+a{color:inherit}button,input{color:inherit;background:none;border:0;font:inherit;padding:0}button{cursor:pointer;touch-action:manipulation}
+button:hover{color:var(--warm)}:focus-visible{outline:3px solid #c06639}
+header,footer,nav,aside,section,#search,#loading{position:absolute;z-index:2}
+header{top:var(--gap);left:var(--gap);display:flex;align-items:center;gap:16px;pointer-events:none;text-shadow:0 1px 3px white}
+h1{margin:0;font:700 clamp(26px,2.15vw,42px)/1.25 "STSong","SimSun",serif;letter-spacing:.135em}
+header small{font:12px Georgia,serif;letter-spacing:.11em}header svg{width:62px;filter:drop-shadow(0 1px #fff)}
+#search,nav,aside,section,#results,dialog{background:var(--paper);border:1px solid var(--line);box-shadow:var(--shade);border-radius:13px}
+#search{top:var(--gap);right:var(--gap);width:267px;display:flex;align-items:center;padding:0 14px;gap:10px}
+svg{display:block}#search input{width:100%;height:45px;min-width:0;outline:0}#search:focus-within{border-color:#357f75}
+#results{position:absolute;top:calc(100% + 7px);width:100%;left:0;padding:5px;max-height:min(44vh,380px);overflow:auto}
+#results button{display:flex;align-items:center;justify-content:space-between;border-radius:8px;padding:10px;width:100%;text-align:left}#results button:hover{background:#edf0e4}#results small{font-size:11px;color:#67857c}
+nav{bottom:38px;left:50%;transform:translateX(-50%);display:flex;padding:5px;gap:4px;white-space:nowrap}nav button{padding:11px 19px;border-radius:9px;font-weight:600}button[aria-pressed=true]{background:var(--ink);color:#fffdf4}
+aside{top:50%;transform:translateY(-50%);right:var(--gap);padding:4px}aside button{width:42px;height:44px;display:grid;place-items:center;border-radius:8px}aside button span{font-size:24px}
+aside button:first-child{height:59px}aside hr{border:0;border-top:1px solid var(--line);margin:3px 5px}
+footer{bottom:10px;left:var(--gap);right:var(--gap);display:flex;justify-content:space-between;color:#365e55;font-size:11px;gap:8px;pointer-events:none;text-shadow:0 1px 2px #fff}
+footer button,footer a{pointer-events:auto;text-decoration:underline;text-underline-offset:3px}
+.pin{position:absolute;white-space:nowrap;font-size:12px;font-weight:600;padding:4px 9px;transform:translate(-50%,calc(-100% - 18px));background:#fffef6f2;box-shadow:0 2px 6px #102b3633;pointer-events:auto;border-radius:5px}
+.pin:before,.pin:after{content:"";position:absolute;left:50%;transform:translateX(-50%);background:var(--ink);width:1px;height:18px;top:100%}
+.pin:after{height:6px;width:6px;border-radius:50%;top:calc(100% + 14px);border:1px solid white}
+.pin.chosen{background:var(--warm);color:white}.chosen:after,.chosen:before{background:var(--warm)}
+section{left:var(--gap);bottom:48px;width:min(320px,24vw);padding:18px 21px}
+h2{font:700 23px/1.35 "STSong","SimSun",serif;margin:6px 0}p{line-height:1.8;margin:5px 0;font-size:13px}
+section small{color:var(--warm)}.close{position:absolute;right:12px;top:9px;font-size:22px;line-height:1.4;width:32px}
+dialog{color:var(--ink);max-width:min(90vw,510px);padding:24px 28px;max-height:85vh}dialog::backdrop{background:#102e2c66}dialog p{margin:12px 0}dialog small{display:block;font-size:11px}
+#loading{top:50%;left:50%;transform:translate(-50%,-50%);background:#fffdf5e8;padding:12px 20px;border-radius:10px;border:1px solid var(--line);box-shadow:var(--shade);white-space:nowrap}
+[hidden]{display:none!important}
+@media(max-width:1050px){section{bottom:112px;width:280px}nav button{padding:11px 12px}footer .tips{display:none}}
+@media(max-width:650px){header{top:19px;gap:9px}header svg{width:37px}h1{font-size:22px}header small{font-size:8px}
+#search{top:14px;width:42%;padding:0 9px;gap:4px;font-size:12px}#search input{height:38px}
+#results{width:225px;left:auto;right:0}aside{right:10px;padding:2px;top:45%}aside button{width:34px;height:37px}
+nav{bottom:42px;gap:0;width:calc(100% - 24px);justify-content:space-around;padding:4px 2px}nav button{padding:10px 6px;font-size:12px}
+section{bottom:105px;width:calc(100% - 32px);padding:12px 16px}section h2{font-size:18px;margin:3px 0}section p{font-size:12px;margin:1px 0}.pin{font-size:11px}footer{font-size:10px}footer .dem{display:none}}
+header:before{content:"";position:absolute;inset:-65px -90px -46px -98px;z-index:-1;background:radial-gradient(ellipse,#f7faf2ed 5%,#f7faf29c 42%,transparent 72%)}
+footer:before{content:"";position:absolute;inset:-15px calc(-1*var(--gap)) -12px;background:linear-gradient(transparent,#f5f7eceb 48%);z-index:-1}
+@media(max-width:370px){nav button{font-size:11px;padding-inline:3px}header small{letter-spacing:0}}
+
+/* 嵌入 /map 视图模式：让位顶部中央 2D/3D 切换器与移动端底部 ShellDock */
+body.embed{--embed-bottom:0px}
+body.embed header{display:none}
+body.embed #examples{top:16px;left:16px}
+body.embed #tours{top:60px;left:16px}
+body.embed #search{top:16px;right:16px}
+@media(max-width:1050px){
+  body.embed #tours{top:58px}
+}
+@media(max-width:767px){
+  body.embed{--embed-bottom:112px}
+  body.embed #search{top:10px;left:10px;right:auto;width:min(56vw,210px);padding:0 10px;font-size:12px}
+  body.embed #search input{height:36px}
+  body.embed #results{left:0;right:auto;width:min(84vw,260px)}
+  body.embed #examples{top:56px;left:10px;gap:5px}
+  body.embed #examples button{padding:7px 10px;font-size:11.5px}
+  body.embed #tours{top:96px;left:10px}
+  body.embed #tours button{padding:7px 10px;font-size:11.5px}
+  body.embed aside{right:10px;top:44%;padding:2px}
+  body.embed aside button{width:34px;height:37px}
+  body.embed nav{bottom:calc(var(--embed-bottom) + 28px);gap:0;width:calc(100% - 20px);justify-content:space-around;padding:4px 2px}
+  body.embed nav button{padding:9px 5px;font-size:12px}
+  body.embed section{left:10px;width:calc(100% - 20px);bottom:calc(var(--embed-bottom) + 84px);padding:12px 15px}
+  body.embed footer{bottom:calc(var(--embed-bottom) + 4px);left:10px;right:10px;font-size:10px}
+  body.embed footer .dem{display:none}
+  body.embed #walk #shortcuts{bottom:calc(var(--embed-bottom) + 30px);max-width:calc(100vw - 20px)}
+  body.embed #walk #pad{bottom:calc(var(--embed-bottom) + 90px);left:16px;width:92px;height:92px}
+  body.embed #walk #guide{bottom:calc(var(--embed-bottom) + 6px)}
+  body.embed #journey #trip,body.embed #journey #shoreTools{bottom:calc(var(--embed-bottom) + 34px)}
+  body.embed #journey #guideView{bottom:calc(var(--embed-bottom) + 6px)}
+  body.embed #journey #head{top:10px;left:10px;right:112px;padding:9px 11px;gap:10px}
+  body.embed #journey #perspectives{top:68px;left:10px;right:auto}
+  body.embed #journey #fleet{top:116px;right:10px}
+}

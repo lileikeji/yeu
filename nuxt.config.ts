@@ -245,6 +245,18 @@ export default defineNuxtConfig({
         'X-Robots-Tag': 'noindex, nofollow'
       }
     },
+    '/campus-3d/**': {
+      headers: {
+        'X-Robots-Tag': 'noindex, nofollow',
+        'X-Frame-Options': 'SAMEORIGIN'
+      }
+    },
+    '/campus-3d/models/**': {
+      headers: {
+        'Cache-Control': 'public, max-age=31536000, immutable',
+        'X-Robots-Tag': 'noindex, nofollow'
+      }
+    },
     '/singer/popularity': {
       headers: {
         'X-Robots-Tag': 'noindex, nofollow'
@@ -429,7 +441,7 @@ export default defineNuxtConfig({
       globPatterns: ['**/*.{css,html,ico,png,svg,webp,woff2}'],
       // Large promotional artwork is fetched on demand; keeping it out of
       // the offline precache avoids exceeding Workbox's per-file limit.
-      globIgnores: ['**/images/posters/freshman-guide-campus-map.png'],
+      globIgnores: ['**/images/posters/freshman-guide-campus-map.png', '**/campus-3d/**'],
       navigateFallback: null,
       manifestTransforms: [async entries => ({ manifest: entries, warnings: [] })],
       cleanupOutdatedCaches: true,

@@ -243,6 +243,21 @@ test('CSP allows the AMap eval requirement on every route, not just /map', () =>
   assert.equal(home['Content-Security-Policy'], map['Content-Security-Policy'])
 })
 
+test('only /campus-3d paths allow same-origin iframe embedding while regular routes stay DENY', () => {
+  for (const path of ['/campus-3d', '/campus-3d/', '/campus-3d/index.html']) {
+    const headers = resolveSecurityHeaders({ pathname: path })
+    assert.equal(headers['X-Frame-Options'], 'SAMEORIGIN')
+    assert.match(headers['Content-Security-Policy'], /frame-ancestors 'self'/)
+    assert.doesNotMatch(headers['Content-Security-Policy'], /frame-ancestors 'none'/)
+  }
+
+  for (const path of ['/', '/map', '/campus-3d-other']) {
+    const headers = resolveSecurityHeaders({ pathname: path })
+    assert.equal(headers['X-Frame-Options'], 'DENY')
+    assert.match(headers['Content-Security-Policy'], /frame-ancestors 'none'/)
+  }
+})
+
 test('framework fingerprint header is stripped by middleware and nitro plugin', () => {
   const middleware = readFileSync(join(process.cwd(), 'server/middleware/request-context.ts'), 'utf8')
   const plugin = readFileSync(join(process.cwd(), 'server/plugins/strip-powered-by.ts'), 'utf8')
