@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>仰恩大学 · 三维校园</title>
-<link rel="stylesheet" href="./viewer.css?v=v4.1">
+<link rel="stylesheet" href="./viewer.css?v=v7.0">
 </head>
 <body>
 <canvas aria-label="三维校园视图"></canvas><div id="pins"></div>
@@ -20,9 +20,28 @@
 </aside>
 <section hidden><button class="close" aria-label="收起详情">×</button><small></small><h2></h2><p></p>
 <div id="visit"><button id="enter">进入楼内　→</button><button id="cut">楼层剖视</button></div></section>
-<div id="examples"><button data-place="仰恩教学楼">进教学楼</button><button data-place="图书馆">逛图书馆</button><button data-place="陕西楼">看宿舍</button></div>
+<div id="examples"><button data-place="仰恩教学楼">进教学楼</button><button data-place="图书馆">逛图书馆</button><button data-place="陕西楼">看宿舍</button><button id="explore">特色空间 ↗</button></div>
 <button id="busPin" hidden title="跟随叮叮车">叮叮车</button>
-<div id="tours"><button id="ride"><svg width="20" height="20" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.7" fill="none"><path d="M3 5h18M4 5v11h16v-4l-2-7m-7 0v8m-7-1h16"/><circle cx="7" cy="18" r="2"/><circle cx="17" cy="18" r="2"/></svg>跟随叮叮车</button><button id="lakeView">湖畔视角</button></div>
+<div id="tours"><button id="ride">实时叮叮车</button><button id="lakeView">湖畔视角</button><button id="paths">路网与海拔</button><button id="closeups">校园近景</button></div>
+<div id="detailView" hidden><div><button id="prevScene" aria-label="上一处">‹</button><select aria-label="选择校园近景"></select><button id="nextScene" aria-label="下一处">›</button><button id="exitScene">返回地图</button></div><p></p></div>
+<svg id="routeHeight" aria-hidden="true" hidden><polyline/><g><circle r="10"/><text y="4">A</text></g><g><circle r="10"/><text y="4">B</text></g></svg>
+<div id="survey" hidden>
+  <div><strong>路网与海拔</strong><button id="done">返回实景 ×</button></div>
+  <select aria-label="选取路段">
+    <option>旧区 · 吉龙楼与礼堂</option><option>礼堂东侧 · 项目标注通道</option>
+    <option>二区 · 校主陵园石阶</option><option>二区 · 图书馆与泽钏楼</option>
+    <option>新区 · 和昌楼与学生街</option><option>新区 · 南侧宿舍小道</option>
+    <option>旧区 · 南门与学生街</option><option>旧区 · 北侧宿舍</option>
+    <option>北侧 · 临水步行线</option><option>第一教学区 · 两座桥</option>
+  </select>
+  <div id="legend"><span>校车</span><span>车行</span><span>步行</span><span>标注小道</span><span>石阶</span></div>
+  <p></p>
+  <div id="profileHeader"><b></b><button id="reversePath">⇄ 反向</button></div>
+  <div id="profileSummary"></div>
+  <svg id="gradeChart" viewBox="0 0 276 62" aria-label="估计地面海拔剖面"></svg>
+  <div id="gradeNote"></div>
+  <output></output>
+</div>
 <div id="journey" hidden>
   <div id="head"><button id="backMap">‹　校园</button><div><strong id="rideTitle"></strong><small id="rideInfo"></small></div></div>
   <div id="perspectives"></div>
@@ -30,12 +49,7 @@
     <svg id="routeMap" viewBox="0 0 230 148" aria-label="校车线路概览"></svg>
     <span id="distance"></span>
   </div>
-  <div id="trip">
-    <div id="track"><input type="range" id="clock" aria-label="调整行驶进度" min="0" step=".1"></div>
-    <div id="buttons"><button id="play"></button><button id="speed"></button>
-    <select id="station" aria-label="跳到校车站点"></select>
-    <button id="reverse">换向 ⇄</button></div>
-  </div>
+  <div id="trip"><select id="car" aria-label="选择实时车辆"></select><span id="liveNote"></span></div>
   <div id="guideView">拖动画面环顾　·　滚轮拉近　·　Esc 返回校园</div>
   <div id="shoreTools"><button id="light">切换夜景</button><button id="stepIn">进入楼内　→</button></div>
 </div>
@@ -54,13 +68,15 @@
 <footer><span>校园示意 · 尺寸估算　<button id="about">资料来源</button></span><span class="tips">拖动旋转　右键平移　滚轮缩放　点击建筑查看</span><span><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors</a><span class="dem"> · Copernicus DEM</span></span></footer>
 <dialog><button class="close" aria-label="关闭说明">×</button><h2>关于这座沙盘</h2>
 <p>按教学区查看，或搜索楼名直达近景。单指拖动旋转，双指平移和缩放。电脑可用右键平移，按 Home 返回全校。</p>
-<p>「跟随叮叮车」按项目保存的双向轨迹和七站顺序模拟行驶。可暂停、调速、换向或选站。站牌投影到模型路肩，图书馆站原标注距线路约 29.5 米。画面不显示实时车位。</p>
+<p>「实时叮叮车」每 5 秒向园项目请求一次校车数据。同步时间为服务端采集时间。车模按上报坐标投影至道路，只在收到有效位置时移动。离线或数据过期时只显示路线。</p>
 <p>选中楼宇后点「进入楼内」，用方向键或左侧摇杆行走，拖动画面转头。沿前厅楼梯直走可上楼，原路返回可下楼。还可直接切换楼层，点剖视图选房。</p>
 <p>室内按主楼翼建模。除少量已公开的楼层用途外，房间、设施和动线均为设计示意。门牌只用于本模型。</p>
 <p>模型参考<a href="https://www.yeu.edu.cn/xydt/list.htm" target="_blank" rel="noreferrer">学校平面图</a>、<a href="https://zhaosheng.yeu.edu.cn/188/list.htm" target="_blank" rel="noreferrer">校园照片</a>和项目已有地图标注。楼体、道路与林木均作了简化。教师公寓的四幢和 22 层有校方文字依据，其他层数、尺寸和各楼位置是估算值。只供本地浏览及建模参考，不用于导航、测绘或施工。</p>
-<p>湖岸与部分道路参考 <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>（ODbL）。地形采用约 30 米分辨率的 Copernicus GLO-30，并做平滑、局部整平与高程压缩。</p>
-<small>© OpenStreetMap contributors, ODbL https://www.openstreetmap.org/copyright | produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.</small><p>Three.js r185 · MIT</p></dialog>
+<p>湖岸参考 <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>（ODbL）。地面估计采用 <a href="https://zenodo.org/records/18887460">GEDTM30 v1.2</a>，以 Copernicus GLO-30 与 Mapzen Skadi 对照坡向。三套栅格间距均约 30 米。剖面表示原始地形估计，场景对基座和车道做了局部整平。高差不能确定是否有台阶。</p>
+<small>© OpenStreetMap contributors, ODbL https://www.openstreetmap.org/copyright | produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved. | GEDTM30 v1.2, Ho &amp; Hengl, doi:10.5281/zenodo.18887460, CC BY 4.0, cropped and adapted. Skadi terrain courtesy of Mapzen and USGS.</small><p>Three.js r185 · MIT</p></dialog>
+<dialog id="gallery" aria-label="特色空间"><button class="close" aria-label="关闭展廊">×</button>
+<h2>走进仰恩</h2><p>选择一张模型实景图，直接进入房间。布局为示意。</p><div id="places"></div></dialog>
 <div id="loading">正在载入三维校园…</div>
-<script src="./viewer.bundle.js?v=v4.1"></script>
+<script src="./viewer.bundle.js?v=v7.0"></script>
 </body>
 </html>

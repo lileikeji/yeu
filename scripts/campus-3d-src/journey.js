@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {plate} from './signs.js'
+import {locateBuses} from './live.mjs'
 import {landscape} from './landscape.js'
 import css from './journey.css'
 
@@ -7,19 +8,29 @@ const $=q=>document.querySelector(q)
 const clamp=T.MathUtils.clamp
 const names=['仰恩教学楼','图书馆','普照彩虹桥']
 const seats=['跟车','车头','乘客','俯瞰']
-export function tours({root,scene,sun,renderer,camera,control,vehicle,visit,draw,focus,closeCard,targets,enter,routes}){
+export function tours({detail,root,scene,sun,renderer,camera,control,vehicle,visit,draw,focus,closeCard,targets,enter,routes}){
   document.head.appendChild(document.createElement('style')).textContent=css
   const canvas=renderer.domElement
   const sky=landscape(scene,root,sun)
   const view=new T.PerspectiveCamera(52,1,.07,4000)
-  const pin=$('#busPin'),mode=$('#perspectives'),station=$('#station'),slider=$('#clock')
-  const wheels=vehicle.children.filter(o=>o.name.startsWith('车轮'))
+  const busApiPath=typeof __BUS_API__!=='undefined'?__BUS_API__:'/api/public/bus-rt-d3e2fd11'
+  const pin=$('#busPin'),mode=$('#perspectives'),selector=$('#car')
   const origin=new T.Vector3(),look=new T.Vector3(),mark=new T.Vector3()
-  const speeds=[1,3,8,20]
-  let running=true,rate=0,clock=routes[0].times[3]+15,dir=0,active='',tab=0,dark=false
+  let active='',tab=0,dark=false,cars=[],status='正在获取车辆位置',revision=0,paused=false,pollTimer=0,refreshing=false
   let last=0,drag,angle=0,tilt=0,zoom=1
   vehicle.traverse(o=>{if(o.isMesh)o.receiveShadow=true})
-  scene.add(vehicle)
+  const fleet=new T.Group()
+  const path=routes[0].frames.filter((_,i)=>i%6===0).map(([,x,z,y])=>new T.Vector3(x,y+1,z))
+  const line=new T.Mesh(new T.TubeGeometry(new T.CatmullRomCurve3(path),path.length,3.3,6),new T.MeshBasicMaterial({color:0xde5628}))
+  for(const {at} of routes[0].stops){
+    const [,x,z,y]=routes[0].frames[Math.round(at)]
+    const stop=new T.Mesh(new T.SphereGeometry(14,16,10),new T.MeshBasicMaterial({color:0xffed9c}))
+    stop.position.set(x,y+6,z)
+    line.add(stop)
+  }
+  line.visible=false
+  scene.add(line)
+  scene.add(fleet)
   for(const s of [-1,1]){
     const sign=plate([.91,.032,.385,1.52,.102,'仰恩大学   ·   校园叮叮车','#155248','#ffefcf',90*s])
     sign.position.x*=s
@@ -32,59 +43,63 @@ export function tours({root,scene,sun,renderer,camera,control,vehicle,visit,draw
   shade.position.y=.053
   vehicle.add(shade)
 
-  function sample(route,t){
-    const f=route.frames
-    let l=0,h=f.length-1
-    while(l+1<h){
-      const m=(l+h)>>1
-      if(f[m][0]<=t)l=m
-      else h=m
-    }
-    const a=f[l],b=f[h],k=clamp((t-a[0])/(b[0]-a[0]),0,1)
-    const v=a.map((num,i)=>num+k*(b[i]-num))
-    const u=f[Math.max(0,l-2)],w=f[Math.min(f.length-1,h+2)]
-    return {p:new T.Vector3(v[1],v[3],v[2]),metres:v[4],yaw:Math.atan2(u[1]-w[1],u[2]-w[2]),
-      pitch:Math.atan2(w[3]-u[3],Math.hypot(w[2]-u[2],w[1]-u[1]))}
-  }
   const xy=(x,z)=>[(x+720)*.152+5,(z+420)*.152+5]
   const xy0=routes[0].frames.filter((_,i)=>i%6===0).map(f=>xy(f[1],f[2]).join(',')).join(' ')
   const chart=$('#routeMap')
   chart.innerHTML='<polyline points="'+xy0+'" fill="none" stroke="#a2bfb3" stroke-width="2.4" stroke-linejoin="round"/>'
   for(const [j,s] of routes[0].stops.entries()){
-    const {p}=sample(routes[0],routes[0].times[j])
-    const [x,z]=xy(p.x,p.z)
-    chart.innerHTML+='<g data-idx="'+j+'" style="cursor:pointer"><circle cx="'+x+'" cy="'+z+'" r="8" fill="#f6f3dc"/><text x="'+x+'" y="'+(z+4)+'" text-anchor="middle" fill="#174439" font-weight="bold" font-size="12">'+(j+1)+'</text></g>'
+    const [,east,south]=routes[0].frames[Math.round(s.at)]
+    const [x,z]=xy(east,south)
+    chart.innerHTML+='<g><circle cx="'+x+'" cy="'+z+'" r="8" fill="#f6f3dc"/><text x="'+x+'" y="'+(z+4)+'" text-anchor="middle" fill="#174439" font-weight="bold" font-size="12">'+(j+1)+'</text></g>'
     const [u,v,yh,yaw]=s.board
     scene.add(plate([u,v,yh,3.6,.382,(j+1)+'   '+s.name.split('（')[0],'#16554c','#fff5d6',yaw*180/Math.PI]))
   }
   chart.innerHTML+='<circle id="spot" r="6.3" fill="#ff8840" stroke="#fff" stroke-width="2" pointer-events="none"/>'
-  chart.onclick=e=>{
-    const hit=e.target.closest('[data-idx]')
-    if(hit)locate(dir?6-Number(hit.dataset.idx):Number(hit.dataset.idx))
+  const time=t=>new Date(t).toLocaleTimeString('zh-CN',{hour12:false,timeZone:'Asia/Shanghai'})
+  function display(list,message){
+    cars=list
+    status=message
+    const chosen=selector.value
+    selector.replaceChildren(...cars.map(({bus})=>new Option(bus.busName,bus.busName)))
+    if(cars.some(c=>c.bus.busName===chosen))selector.value=chosen
+    for(const o of fleet.children)o.visible=false
+    cars.forEach(({point,yaw,pitch},i)=>{
+      if(!fleet.children[i])fleet.add(vehicle.clone())
+      const obj=fleet.children[i]
+      obj.visible=true
+      obj.position.set(point[1],point[3]+.024,point[2])
+      obj.rotation.set(pitch,yaw,0,'YXZ')
+    })
+    revision++
+    if(!active&&!visit.active&&!detail.active)draw()
   }
-  function refresh(){
-    const r=routes[dir]
-    slider.max=r.times.at(-1)
-    station.replaceChildren(...r.stops.map((s,i)=>new Option((i+1)+'  '+s.name.split('（')[0],i)))
-    $('#play').textContent=running?'Ⅱ 暂停':'▷ 继续'
-    $('#speed').textContent=speeds[rate]+'×'
+  selector.onchange=()=>{choose(0);revision++}
+  async function refresh(){
+    clearTimeout(pollTimer)
+    if(!paused&&!document.hidden&&!refreshing){
+      refreshing=true
+      let result
+      try{
+        const response=await fetch(busApiPath,{cache:'no-store',signal:AbortSignal.timeout(8000)})
+        if(!response.ok)throw Error(response.status===403?'请从园项目的三维校园页进入':response.status===503?'校车定位服务未配置':'定位服务暂不可用')
+        const data=await response.json()
+        result=locateBuses(data,routes,Date.now())
+        result.message+=' · '+time(data.fetchedAt)
+      }catch(e){
+        result={cars:[],message:navigator.onLine?(e.name==='Error'?e.message:'未能获取校车定位'):'网络已断开'}
+      }finally{
+        refreshing=false
+      }
+      display(result.cars,result.message)
+    }
+    pollTimer=setTimeout(refresh,5000)
   }
-  function locate(j){
-    clock=Math.max(0,routes[dir].times[j]-(j===0?0:3.9))
-    angle=0;tilt=0
-  }
-  station.onchange=()=>{locate(+station.value);station.blur()}
-  $('#play').onclick=()=>{running=!running;refresh()}
-  $('#speed').onclick=()=>{rate=(rate+1)%speeds.length;refresh()}
-  slider.oninput=()=>{clock=+slider.value}
-  $('#reverse').onclick=()=>{
-    const x=sample(routes[dir],clock).p
-    dir=1-dir
-    const match=routes[dir].frames.reduce((a,b)=>Math.hypot(b[1]-x.x,b[2]-x.z)<Math.hypot(a[1]-x.x,a[2]-x.z)?b:a)
-    clock=match[0]
-    angle=0
-    refresh()
-  }
+  if(new URL(document.baseURI).protocol==='file:')status='离线文件无法获取实时定位'
+  else refresh()
+  window.addEventListener('offline',()=>display([],'网络已断开'))
+  document.addEventListener('visibilitychange',()=>{
+    if(!document.hidden&&cars.length)display([],'正在刷新定位')
+  })
   function choose(j){
     tab=j
     zoom=1;angle=0;tilt=0
@@ -112,11 +127,11 @@ export function tours({root,scene,sun,renderer,camera,control,vehicle,visit,draw
       mode.append(btn)
     }
     dark=false
-    refresh()
     choose(0)
   }
   function leave(){
     active=''
+    line.visible=false
     control.enabled=true
     drag=null
     document.body.classList.remove('journey')
@@ -150,33 +165,38 @@ export function tours({root,scene,sun,renderer,camera,control,vehicle,visit,draw
     zoom=clamp(zoom*Math.exp(.001*e.deltaY),.72,1.67)
   },{passive:false})
 
-  function position(time,idx){
-    const r=routes[idx]
-    const {p,yaw,pitch,metres}=sample(r,time)
-    // 终点停靠四秒中的后三秒转向。下一方向首帧与同一停靠点对齐。
-    const turn=clamp((time-r.times.at(-1)+3)/3,0,1)
-    const heading=yaw+turn*turn*(3-2*turn)*Math.PI
-    vehicle.position.copy(p)
-    vehicle.position.y+=.024
-    vehicle.rotation.set(pitch,heading,0,'YXZ')
-    for(const w of wheels)w.rotation.x=-metres/.337
+  function position(){
+    const index=selector.selectedIndex
+    const car=cars[index]
+    line.visible=active==='bus'&&!car
     const aspect=innerWidth/innerHeight
     view.aspect=aspect
+    view.near=.07
     if(active==='bus'){
-      const i=Math.max(0,r.times.findIndex(t=>t>=time))
-      const waiting=r.times[i]-time<4
-      const here=r.stops[i]
-      $('#rideTitle').textContent=idx?'叮叮车　新区 → 旧区':'叮叮车　旧区 → 新区'
-      $('#rideInfo').textContent='模拟行驶　·　'+(waiting?'停靠 ':'下一站 ')+here.name.split('（')[0]+(waiting?'':'　'+Math.round(Math.max(0,here.at-metres))+' m')
-      $('#distance').textContent=(metres/1000).toFixed(2)+' / '+(r.length/1000).toFixed(2)+' km'
-      station.value=String(i)
-      slider.value=String(time)
+      mode.hidden=!car
+      selector.hidden=!car
+      $('#spot').style.display=car?'':'none'
+      $('#liveNote').textContent=car?'沿线 '+cars.length+' 辆 · 按上报位置显示':'未显示车辆'
+      if(!car){
+        $('#rideTitle').textContent='叮叮车 · 线路概览'
+        $('#rideInfo').textContent=status
+        $('#distance').textContent='双向七站'
+        view.fov=46
+        view.position.set(496,1000,740)
+        view.lookAt(12,0,36)
+        view.near=10
+      }else{
+      const {bus,dir,point:[metres],yaw:heading,pitch}=car
+      const obj=fleet.children[index],p=obj.position
+      $('#rideTitle').textContent=bus.busName+(dir?'　新区 → 旧区':'　旧区 → 新区')
+      $('#rideInfo').textContent='同步 '+time(bus.updatedAt)+(bus.siteName?' · '+bus.siteName:'')
+      $('#distance').textContent=(metres/1000).toFixed(2)+' / '+(routes[dir].length/1000).toFixed(2)+' km'
       const [a,b]=xy(p.x,p.z)
       $('#spot').setAttribute('cx',a)
       $('#spot').setAttribute('cy',b)
       view.fov=tab===2?78:46
       if(tab===2){
-        view.position.copy(origin.set(.324,1.531,.029).applyQuaternion(vehicle.quaternion).add(p))
+        view.position.copy(origin.set(.324,1.531,.029).applyQuaternion(obj.quaternion).add(p))
         view.rotation.set(pitch-tilt,heading-angle,0,'YXZ')
       }else{
         const range=(tab===3?41:7.84)*zoom*Math.max(1,.91/aspect)
@@ -186,7 +206,9 @@ export function tours({root,scene,sun,renderer,camera,control,vehicle,visit,draw
         view.position.setFromSphericalCoords(range,Math.PI/2-el,az).add(look)
         view.lookAt(look)
       }
+      }
     }else if(active==='lake'){
+      mode.hidden=false
       const {x,z,base,angle:az}=targets.find(t=>t.name===names[tab]).data
       const size=[225,191,148][tab]*zoom
       look.set(x,base+[6,7,9][tab],z)
@@ -199,56 +221,40 @@ export function tours({root,scene,sun,renderer,camera,control,vehicle,visit,draw
     if(active){
       view.updateProjectionMatrix()
       sky(view,active==='lake'&&dark,active==='lake')
+      if(line.visible)scene.fog=null
       renderer.render(scene,view)
     }else{
-      const pt=mark.copy(p).project(camera)
+      if(!car){pin.hidden=true;return}
+      const pt=mark.copy(fleet.children[index].position).project(camera)
+      pin.textContent=car.bus.busName
       const x=(1+pt.x)*innerWidth/2,y=(1-pt.y)*innerHeight/2
       pin.hidden=x<34||x>innerWidth-35||y<80||y>innerHeight-94||!$('section').hidden
       pin.style.left=x+'px';pin.style.top=y+'px'
       if(Math.abs(pt.x)<1.03&&Math.abs(pt.y)<1.03&&camera.right*2/camera.zoom<650)renderer.render(scene,camera)
     }
   }
-  let memo='',rafId=0,paused=false
+  let memo=''
   function tick(t){
-    rafId=0
-    if(paused)return
-    rafId=requestAnimationFrame(tick)
-    if(visit.active||document.hidden){last=t;return}
+    requestAnimationFrame(tick)
+    if(paused||visit.active||detail.active||document.hidden){last=t;return}
     if(t-last<(active?29:72))return
-    const delta=Math.min(.24,(t-last)/1000)
     last=t
-    if(running&&active!=='lake'&&location.hash!=='#film'){
-      clock+=delta*speeds[rate]
-      if(clock>=routes[dir].times.at(-1)){
-        clock=0;dir=1-dir
-        refresh()
-      }
-    }
-    const key=[clock,active,tab,angle,tilt,zoom,dir,dark,innerWidth,innerHeight,running,rate].join('/')
-    if(key===memo&&active)return
+    if(cars.some(({bus})=>Date.now()-Date.parse(bus.updatedAt)>15000))display([],'定位已过期')
+    const key=[revision,active,tab,angle,tilt,zoom,dark,innerWidth,innerHeight,...camera.position.toArray(),camera.zoom,$('section').hidden].join('/')
+    if(key===memo)return
     memo=key
-    position(clock,dir)
+    position()
   }
-  rafId=requestAnimationFrame(tick)
-  if(location.hash==='#film')window.rideFrame=([kind,j,t,az,el,dist,evening])=>{
+  requestAnimationFrame(tick)
+  if(location.hash==='#film')window.rideFrame=([kind,j,,az,el,dist,evening])=>{
     if(kind!==active)open(kind)
-    choose(j);clock=t;angle=az;tilt=el;zoom=dist;dark=evening
-    position(t,0)
+    choose(j);angle=az;tilt=el;zoom=dist;dark=evening
+    position()
     return canvas
   }
-  return {
-    get active(){return Boolean(active)},
-    leave,
-    setPaused(next){
-      paused=Boolean(next)
-      if(!paused){
-        last=performance.now()
-        if(!rafId)rafId=requestAnimationFrame(tick)
-        if(active)position(clock,dir)
-      }else if(rafId){
-        cancelAnimationFrame(rafId)
-        rafId=0
-      }
-    }
+  function setPaused(next){
+    paused=Boolean(next)
+    if(!paused&&!document.hidden&&!cars.length)refresh()
   }
+  return {get active(){return Boolean(active)},leave,sky,setPaused}
 }

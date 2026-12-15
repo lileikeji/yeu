@@ -3,7 +3,9 @@ import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
 import {interior} from './walk.js'
 import {tours} from './journey.js'
+import {closeups} from './closeups.js'
 import {plate} from './signs.js'
+import {elevation} from './elevation.js'
 import css from './indoor.css'
 
 if(new URLSearchParams(location.search).get('embed')==='1'){
@@ -24,7 +26,7 @@ control.zoomToCursor=true
 control.zoomSpeed=1.45
 control.rotateSpeed=.68
 control.minZoom=.51
-control.maxZoom=41
+control.maxZoom=90
 const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:true})
 renderer.shadowMap.enabled=true
 renderer.shadowMap.type=T.PCFShadowMap
@@ -46,79 +48,74 @@ ground.receiveShadow=true
 scene.add(ground)
 
 const poses=[
- [-42,122,18,3240,33,46],
- [677,-291,16,1230,15,52],
- [18,53,18,760,9,44],
- [-657,506,17,1250,24,47]
+  [-42,122,18,3240,33,46],
+  [677,-291,16,1230,15,52],
+  [18,53,18,760,9,44],
+  [-657,506,17,1250,24,47]
 ]
 const details={
- main:'临湖立面以浅色阶梯形门楼和高拱窗为特征，两侧为红色教学楼翼。可进楼体验多媒体、阶梯教室与实验室。',
- court:'四边围合的教学楼，中间留出庭院。资料记载一楼设经管实验室、215 设模拟法庭、三楼设语音实验室，可按楼层进楼查看。',
- tower:'学校资料记载为四幢 22 层教师宿舍。编号仅用于区分模型中的四个体块。',
- rainbow:'橙红双拱跨过湖汊，连接第一教学区和对岸运动场一侧。桥跨和吊杆为示意。',
- library:'第二教学区图书馆。校方介绍一楼设微型校史馆，三楼 301 设机房，二楼起设特色阅览区与中图法分类借阅区。',
- heritage:'依据校园风光照片，用红墙、叠檐和金色屋面表现吉龙楼。',
- track:'跑道方向参考项目操场范围，场地尺寸和跑道线为示意。',
- shops:'学生街采用分组街区体块，补充了临街橱窗、店招灯箱、空调外机与旧区学生街入口牌坊。'
+  main:'湖侧有七座高拱窗，下层为三组门和四扇窗。两翼按照片建四层。门楣有照片依据，屋顶牌文与室内平面为示意。',
+  court:'四边围合的教学楼，中间留出庭院。资料记载一楼设经管实验室、215 设模拟法庭、三楼设语音实验室，可按楼层进楼查看。',
+  tower:'学校资料记载为四幢 22 层教师宿舍。编号仅用于区分模型中的四个体块。',
+  rainbow:'橙红双拱跨过湖汊，连接第一教学区和对岸运动场一侧。桥跨和吊杆为示意。',
+  library:'按图书馆照片重建浅色门廊。可看一楼微型校史馆、二楼外文书和三楼 301 机房。圆形书架在二楼作示意。',
+  heritage:'依据校园风光照片，用红墙、叠檐和金色屋面表现吉龙楼。',
+  track:'跑道方向参考项目操场范围，场地尺寸和跑道线为示意。',
+  shops:'街坊沿道路布置，宽街坊中间留有内街。店铺业态参考项目候选点，铺面划分、店招和室内均为示意。'
 }
 const siteNotes={
- '泽钏教学楼':'电脑中心与计算机实验室主要所在楼栋，立面采用米白竖向凸肋与挑高玻璃门廊，室内含网络机房与计算机实验室。',
- '南洋楼':'校团委、学生会办公及团学活动空间，一楼进门设团学活动室与研讨空间。',
- '网络信息中心':'临湖第二教学区信息化枢纽，内设网络机房、服务大厅与办公区。',
- '文体中心':'第三教学区大型综合体育馆与毕业典礼场馆，室内设篮球馆、主席台与观众看台。',
- '普照大礼堂':'红砖与浅灰壁柱相间的礼堂建筑，内设大舞台报告厅与阶梯座席。',
- '东苑餐厅':'旧区主要食堂之一，外立面保留纯白主体与醒目橙红楼梯间塔体。',
- '新区和昌教学楼':'紧邻校车 7 号站，采用灰白现代门楼立面，室内以大阶梯教室和多媒体教室为主。',
- '旧区学生街 1':'旧区学生街东侧入口，保留标志性红色跨街桁架牌坊，底层含饮品轻食店与商铺。',
- '第一教学区南门':'双侧门卫岗亭、红砖门柱与电动道闸，是叮叮车进入旧区湖畔路段的重要节点。'
-}
-const FALLBACK_ASSETS={
- '#model':'./models/YEU.v4.glb.gz',
- '#indoor':'./models/Interiors.v4.glb.gz',
- '#cart':'./models/DingDing.v4.glb.gz',
- '#motion':'./motion.v4.json'
-}
-const SLOT_MAP={
- '#model':'model',
- '#indoor':'indoor',
- '#cart':'cart',
- '#motion':'motion'
-}
-let resolvedAssets={
- version:'v4',
- assets:{
-  model:FALLBACK_ASSETS['#model'],
-  indoor:FALLBACK_ASSETS['#indoor'],
-  cart:FALLBACK_ASSETS['#cart'],
-  motion:FALLBACK_ASSETS['#motion']
- }
-}
-const NAME_ALIASES={
- '仰恩楼':'仰恩教学楼',
- '大礼堂':'普照大礼堂',
- '体育馆':'文体中心',
- '仰恩文体中心':'文体中心',
- '新区体育馆':'文体中心',
- '新区图书馆':'图书馆',
- '仰恩图书馆':'图书馆',
- '泽钏楼':'泽钏教学楼',
- '泽钏电脑中心':'泽钏教学楼',
- '和昌楼':'和昌教学楼',
- '学生街':'旧区学生街 1',
- '旧区学生街':'旧区学生街 1',
- '南门':'第一教学区南门',
- '第一教学区门楼':'第一教学区南门',
- '彩虹桥':'普照彩虹桥',
- '操场':'湖边操场',
- '新区运动场':'新区操场',
- '大学生创业园':'创业园',
- '旧区创业园':'创业园',
- '四大金刚':'教师公寓 1 号体块'
+  '旧区行政楼':'二楼大会议室有长围桌和大屏，中会议室设椭圆桌和金塔挂画。左右位置、门前至 r80 的接路为示意。',
+  '曼谷楼':'按学院资料在二楼布置 210 会议室，一楼设会计教研室。上层用途待核实。',
+  '仰光楼':'按管理学院报道设置二楼 209 会议室，浅色长桌和靠窗边座参照现场照片。上层用途待核实。',
+  '吉龙教学楼':'二楼 208 交流教室参考校方座谈会照片，采用蓝色座椅、单人写字板和投影白板。',
+  '创业园':'旧区创业园入口参照校方开园照片。普贤楼为项目别名，2015 年展室陈设依据旧照，展室和取件区的位置为示意。',
+  '泽钏教学楼':'按校方正面照片建四层、三座拱窗和双语门楣。三楼口语机房按考试照片布置，开间位置为示意。',
+  '南洋楼':'校团委、学生会办公及团学活动空间，一楼进门设团学活动室与研讨空间。',
+  '网络信息中心':'临湖第二教学区信息化枢纽，内设网络机房、服务大厅与办公区。',
+  '文体中心':'第三教学区大型综合体育馆与毕业典礼场馆，室内设篮球馆、主席台与观众看台。',
+  '普照大礼堂':'成对竖窗、弧形挑檐和石阶。观众厅取晚会布置，座椅数量与室内分区为估计。',
+  '长安楼':'第一教学区宿舍。临体育场的立面参考校运会照片，楼层、材质与接路方式待实测。',
+  '东苑餐厅':'门额与顶牌参考义卖合影，就餐区参考 2023 年照片。朝西开门、后厅连廊与上层布局为示意。',
+  '北苑餐厅':'沿校车道路肩放样，台阶数量及立面为估计。',
+  '西苑餐厅':'第三教学区，门廊、花池与路端铺面为示意。',
+  '新区和昌教学楼':'紧邻校车 7 号站，采用灰白现代门楼立面，室内以大阶梯教室和多媒体教室为主。',
+  '旧区学生街 1':'旧区学生街入口，保留标志性红色跨街桁架牌坊，底层含饮品轻食店与商铺。',
+  '新区学生街 5':'西侧北段。端面接纵街，橱窗、遮阳篷及步级均为示意。可进入街坊内景，室内未与各铺逐一对应。',
+  '新区学生街 6':'西侧南段。小吃候选点只用于推测街段业态，铺位和经营情况未核实。',
+  '新区学生街 9':'东侧北段。沿纵街补临街店面和接坡，楼基按模型地形抬高。',
+  '新区学生街 10':'东侧南段。东侧沿街设灯和小桌，内街保留通道。实际店名、开间和楼层未核实。',
+  '第一教学区南门':'南门一侧设值班室和人行闸机，可在「校园近景」中查看外观和室内布置示意。'
 }
 
 const targets=[]
 const gltfCache=new Map()
-let selected,active=0,labels=true,baseWidth=0,visit,trip
+const jsonCache=new Map()
+const SLOT_MAP={
+  '#model':'model',
+  '#indoor':'indoor',
+  '#cart':'cart',
+  '#motion':'motion',
+  '#elevation':'elevation',
+  '#thumbs':'thumbs'
+}
+const FALLBACK_ASSETS={
+  '#model':'/campus-3d/models/v7/YEU.v7.glb.gz',
+  '#indoor':'/campus-3d/models/v7/Interiors.v7.glb.gz',
+  '#cart':'/campus-3d/models/v7/DingDing.v7.glb.gz',
+  '#motion':'/campus-3d/models/v7/motion.v7.json',
+  '#elevation':'/campus-3d/models/v7/elevation.v7.json',
+  '#thumbs':'/campus-3d/models/v7/thumbs.v7.json'
+}
+let resolvedAssets={version:'v7',assets:{
+  model:FALLBACK_ASSETS['#model'],
+  indoor:FALLBACK_ASSETS['#indoor'],
+  cart:FALLBACK_ASSETS['#cart'],
+  motion:FALLBACK_ASSETS['#motion'],
+  elevation:FALLBACK_ASSETS['#elevation'],
+  thumbs:FALLBACK_ASSETS['#thumbs']
+}}
+
+let selected,active=0,labels=true,baseWidth=0,visit,trip,heights,detail,surveyModeFn
 
 function size(){
   const ratio=innerWidth/innerHeight
@@ -161,22 +158,17 @@ function focus(site){
   $('section small').textContent='第'+zone+'教学区  ·  示意模型'
   $('section h2').textContent=site.name
   $('section p').textContent=siteNotes[site.name]||details[kind]||(site.data.floors>=2?'可进楼步行，或剖开楼层选房间。室内布局为示意。':'建筑轮廓、尺寸和位置为估算。')
-  const az=kind==='main'? -angle-18 : tower?38:bridge?13:22-angle
+  const az=kind==='main'?-angle-18:tower?38:bridge?13:22-angle
   pose([x,z,base+(tower?35:bridge?12:10),Math.max(169,Math.max(span,depth)*(innerWidth<650?1.62:2.08)),az,bridge?20:tower?25:31])
 }
 function focusByName(rawName){
-  if(typeof rawName!=='string')return false
-  const cleaned=rawName.trim().replace(/[（(][^）)]*[）)]/g,'').replace(/\s+/g,' ')
-  if(!cleaned)return false
-  const canonical=NAME_ALIASES[cleaned]||cleaned
-  const site=targets.find(t=>t.name===canonical)
-    ||targets.find(t=>t.name.replace(/\s+/g,'')===canonical.replace(/\s+/g,''))
-    ||targets.find(t=>t.name.includes(canonical)||canonical.includes(t.name))
-    ||targets.find(t=>t.search.toLowerCase().includes(canonical.toLowerCase()))
-  if(!site)return false
-  if(trip?.active)trip.leave()
-  focus(site)
-  return true
+  const q=String(rawName||'').trim()
+  if(!q)return false
+  const exact=targets.find(t=>t.name===q)
+  if(exact){focus(exact);return true}
+  const fuzzy=targets.find(t=>t.search.includes(q.toLowerCase()))
+  if(fuzzy){focus(fuzzy);return true}
+  return false
 }
 function openView(i){
   closeCard()
@@ -188,11 +180,13 @@ function openView(i){
 }
 function draw(){
   if(visit?.active||trip?.active)return
+  if(detail?.active){detail.draw();return}
   renderer.render(scene,camera)
+  heights?.project()
   const ang=control.getAzimuthalAngle()
   $('#needle').setAttribute('transform','translate(0 7) rotate('+ang*180/Math.PI+')')
   if(!labels) return
-  const used=[...document.querySelectorAll('header,aside,nav,#search,#tours,#examples:not([hidden]),section:not([hidden])')].map(el=>el.getBoundingClientRect())
+  const used=[...document.querySelectorAll('header,aside,nav,#search,#tours,#examples:not([hidden]),section:not([hidden]),#survey:not([hidden])')].map(el=>el.getBoundingClientRect())
   const width=baseWidth/camera.zoom
   for(const site of selected?[selected,...targets.filter(t=>t!==selected)]:targets){
     const {pin,at}=site
@@ -232,8 +226,9 @@ async function loadManifest(){
     const res=await fetch('/api/public/campus-3d/assets',ctrl?{signal:ctrl.signal}:undefined)
     if(!res.ok)return
     const data=await res.json()
-    if(data&&data.assets&&data.assets.model&&data.assets.indoor&&data.assets.cart&&data.assets.motion){
-      resolvedAssets={version:data.version||'v4',assets:data.assets}
+    const a=data&&data.assets
+    if(a&&a.model&&a.indoor&&a.cart&&a.motion&&a.elevation&&a.thumbs){
+      resolvedAssets={version:data.version||'v7',assets:a}
     }
   }catch{
     // 网络或接口异常时自动回落同源静态资源
@@ -281,7 +276,7 @@ async function readSlotBytes(id,showProgress){
   const fallback=FALLBACK_ASSETS[id]
   if(!slot||!fallback)throw new Error('Unknown asset key: '+id)
   const primary=resolvedAssets.assets[slot]||fallback
-  const version=resolvedAssets.version||'v4'
+  const version=resolvedAssets.version||'v7'
   const cache=await openAssetCache(version)
   const cacheUrl=new URL('/campus-3d/__cache__/'+version+'/'+slot,location.origin).href
   if(cache){
@@ -304,7 +299,8 @@ async function readSlotBytes(id,showProgress){
       const bytes=await readStreamWithProgress(res,showProgress)
       if(cache){
         try{
-          const ct=slot==='motion'?'application/json; charset=utf-8':'application/octet-stream'
+          const isJson=slot==='motion'||slot==='elevation'||slot==='thumbs'
+          const ct=isJson?'application/json; charset=utf-8':'application/octet-stream'
           await cache.put(cacheUrl,new Response(bytes.slice().buffer,{headers:{'Content-Type':ct}}))
         }catch{
           // 隐私模式或配额不足时跳过写缓存
@@ -339,27 +335,39 @@ async function unpack(id,showProgress=false){
   }
   return await gltfCache.get(id)
 }
-async function loadMotion(){
-  const bytes=await readSlotBytes('#motion',false)
-  const buf=await gunzipIfNeeded(bytes)
-  return JSON.parse(new TextDecoder().decode(buf))
+async function loadJson(id){
+  if(!FALLBACK_ASSETS[id])throw new Error('Unknown json key: '+id)
+  if(!jsonCache.has(id)){
+    const promise=(async()=>{
+      const bytes=await readSlotBytes(id,false)
+      const buf=await gunzipIfNeeded(bytes)
+      return JSON.parse(new TextDecoder().decode(buf))
+    })().catch(err=>{
+      jsonCache.delete(id)
+      throw err
+    })
+    jsonCache.set(id,promise)
+  }
+  return await jsonCache.get(id)
 }
+
 async function start(){
   await loadManifest()
-  const [{scene:root},{scene:vehicle},routes]=await Promise.all([
+  const [{scene:root},{scene:vehicle},routes,elevationData]=await Promise.all([
     unpack('#model',true),
     unpack('#cart',false),
-    loadMotion()
+    loadJson('#motion'),
+    loadJson('#elevation')
   ])
   scene.add(root)
   visit=interior(renderer,root,unpack,()=>{control.enabled=true;draw()})
-  async function enter(cut){
+  async function enter(cut,place){
     control.enabled=false
     $('#loading').textContent='正在载入室内…'
     $('#loading').hidden=false
     $('#visit').inert=true
     try{
-      await visit.enter(selected,cut)
+      await visit.enter(selected,cut,place)
     }finally{
       $('#visit').inert=false
       $('#loading').hidden=true
@@ -367,9 +375,69 @@ async function start(){
   }
   $('#enter').onclick=()=>enter(false)
   $('#cut').onclick=()=>enter(true)
-  for(const b of document.querySelectorAll('#examples button')){
+
+  const gallery=$('#gallery')
+  const placesBox=$('#places')
+  const change=$('#explore').cloneNode(true)
+  change.id='change'
+  $('#walk').append(change)
+  const FEATURED_PLACES=[
+    ['普照教学楼',2,'moot','215 模拟法庭'],['图书馆',2,'roundread','圆形书架阅览区'],['吉龙教学楼',2,'blue','208 交流教室'],
+    ['普照大礼堂',1,'grand','礼堂观众席'],['曼谷楼',2,'ledger','210 会议室'],['仰光楼',2,'council','209 会议室'],
+    ['图书馆',3,'edit','301 影像工作站'],['图书馆',2,'foreign','外文书区'],['普照教学楼',3,'lang','语音实验室'],
+    ['文体中心',1,'ping','乒乓球室'],['创业园',1,'post','邮政取件区'],['陕西楼',1,'suite5','五人寝室'],
+    ['东苑餐厅',1,'eastmeal','东苑就餐区'],['旧区学生街 1',1,'coffee','烘焙铺'],['新区行政楼',1,'career','就业与资助咨询'],
+    ['西苑餐厅',1,'canteen','自选餐区'],
+    ['新区和昌教学楼',1,'studioTV','录播教室'],['图书馆',1,'history','微型校史馆'],['普照教学楼',1,'finlab','经管仿真实验室'],
+    ['旧区行政楼',2,'conference','大会议室'],['旧区行政楼',2,'boardroom','中会议室'],
+    ['泽钏教学楼',3,'speechlab','301 口语机房'],['泽钏教学楼',3,'examlab','309 计算机考场'],
+    ['共和教学楼',2,'twinclass','203 双屏教室'],['共和教学楼',2,'contest','220 答辩教室'],
+    ['创业园',1,'maker','2015 开园展室'],
+    ['长春楼',2,'circle','团体辅导室'],['长春楼',2,'sand','沙盘游戏室']
+  ]
+  let galleryReady=false
+  async function openGallery(){
+    gallery.showModal()
+    if(galleryReady)return
+    if(!placesBox.childElementCount){
+      const msg=document.createElement('p')
+      msg.className='places-loading'
+      msg.textContent='正在载入特色空间图览…'
+      placesBox.replaceChildren(msg)
+    }
+    try{
+      const thumbs=await loadJson('#thumbs')
+      if(galleryReady)return
+      placesBox.replaceChildren()
+      for(const place of FEATURED_PLACES){
+        const [name,floor,key,title]=place
+        const button=document.createElement('button')
+        button.dataset.room=key
+        button.innerHTML='<img alt=""><span>'+name+'　/　'+floor+'F</span><b>'+title+'</b>'
+        if(thumbs[key])button.firstChild.src=thumbs[key]
+        button.onclick=()=>{
+          gallery.close()
+          if(visit.active)visit.exit()
+          focus(targets.find(t=>t.name===name))
+          enter(false,place)
+        }
+        placesBox.append(button)
+      }
+      galleryReady=true
+    }catch{
+      const errMsg=document.createElement('p')
+      errMsg.className='places-loading'
+      errMsg.textContent='特色空间图览载入失败，请稍后重试。'
+      placesBox.replaceChildren(errMsg)
+    }
+  }
+  change.onclick=$('#explore').onclick=()=>openGallery()
+  $('#gallery .close').onclick=()=>gallery.close()
+
+  for(const b of document.querySelectorAll('#examples [data-place]')){
     b.onclick=()=>{focus(targets.find(t=>t.name===b.dataset.place));enter(false)}
   }
+
   const landmarks=['普照彩虹桥','仰恩教学楼','图书馆','吉龙教学楼','普照教学楼','湖边操场','文体中心','新区操场','泽钏教学楼','仰恩桥']
   root.traverse(obj=>{
     if(!obj.isMesh) return
@@ -384,40 +452,33 @@ async function start(){
     pins.append(pin)
     const rank=landmarks.indexOf(name)
     const at=new T.Box3().setFromObject(obj).max
-    const shift=({main:16,library:-24,curve:2})[data.kind]||0
+    const shift=({main:16,library:12})[data.kind]||0
     const rad=data.angle*Math.PI/180
-    const extra={library:' 校史馆',tower:' 四大金刚 教工宿舍',dorm:' 宿舍',track:' 体育场 操场',rainbow:' 彩虹桥',main:' 仰恩楼'}
+    const extra={library:' 校史馆',tower:' 四大金刚 教工宿舍',dorm:' 宿舍',track:' 体育场 操场',rainbow:' 彩虹桥',main:' 仰恩楼',zechuan:' 泽钏楼 泽钏电脑中心 机房',park:' 普贤楼 大学生创业园'}
     const site={obj,name,data,pin,search:name+' 第'+data.zone+'教学区'+(extra[data.kind]||''),
       at:new T.Vector3(data.x-shift*Math.sin(rad),at.y,data.z+shift*Math.cos(rad)),half:pin.offsetWidth/2+2,
       rank:rank<0?100:rank,max:rank>=0?(rank<6?8000:2400):data.kind==='shops'?270:data.kind==='dorm'?980:1450}
-    pin.onclick=()=>focus(site)
+    pin.onclick=()=>{if(!survey.hidden)surveyModeFn(false);focus(site)}
     targets.push(site)
   })
   targets.sort((a,b)=>a.rank-b.rank)
+
   const plaques={
-    '仰恩教学楼':{off:22.965,y:6.34,w:7.1,text:'仰恩教学楼',bg:'#803d2d',fg:'#ffe0a0'},
-    '图书馆':{off:-6.2,y:12,w:14,text:'仰恩图书馆',bg:'#803d2d',fg:'#ffe0a0'},
-    '吉龙教学楼':{off:14.4,y:11,w:11,text:'吉龙教学楼',bg:'#803d2d',fg:'#ffe0a0'},
+    // 仰恩楼的门楣和楼顶字、图书馆馆名已随三维模型导入。
+    '吉龙教学楼':{off:12.9,y:11,w:11,text:'吉龙教学楼',bg:'#803d2d',fg:'#ffe0a0'},
     '普照教学楼':{off:0,y:4.75,w:8.8,text:'普照教学楼',bg:'#803d2d',fg:'#ffe0a0',shiftX:65.65,side:-90},
-    '普照大礼堂':{off:25.1,y:7.1,w:11.5,text:'普照大礼堂',bg:'#8c2f24',fg:'#ffe4a8'},
     '旧区行政楼':{off:12.6,y:4.7,w:7.2,text:'行政楼',bg:'#ebe4d2',fg:'#8b3326'},
     '新区行政楼':{off:13.1,y:4.7,w:7.2,text:'行政楼',bg:'#ebe4d2',fg:'#8b3326'},
     '网络信息中心':{off:11.7,y:4.7,w:7.8,text:'网络信息中心',bg:'#1b4d6d',fg:'#fff3d6'},
-    '泽钏教学楼':{off:13.3,y:4.9,w:8.2,text:'泽钏电脑中心',bg:'#1d4b63',fg:'#ffe39e'},
     '文体中心':{off:32.4,y:6.2,w:12.5,text:'仰恩文体中心',bg:'#3a4348',fg:'#f7d688'},
     '新区和昌教学楼':{off:19.08,y:5.05,w:8.4,text:'和昌教学楼',bg:'#e2ddd0',fg:'#8b3326'},
     '和昌教学楼':{off:24.08,y:5.05,w:8.6,text:'和昌教学楼',bg:'#e2ddd0',fg:'#8b3326'},
-    '创业园':{off:13.2,y:4.7,w:7.4,text:'大学生创业园',bg:'#175447',fg:'#ffe4a6'},
     '南洋楼':{off:10.0,y:4.6,w:6.2,text:'南洋楼',bg:'#803d2d',fg:'#ffe0a0'},
     '祥贤楼':{off:13.5,y:4.6,w:7.4,text:'祥贤楼',bg:'#803d2d',fg:'#ffe0a0'},
-    '东苑餐厅':{off:16.25,y:4.35,w:7.6,text:'东苑餐厅',bg:'#c9542b',fg:'#fff8ea'},
-    '北苑餐厅':{off:10.85,y:4.35,w:7.2,text:'北苑餐厅',bg:'#1a5c4c',fg:'#fff8ea'},
-    '西苑餐厅':{off:18.35,y:4.35,w:7.6,text:'西苑餐厅',bg:'#1a5c4c',fg:'#fff8ea'},
-    '第一教学区南门':{off:5.02,y:5.25,w:7.6,text:'第一教学区',bg:'#f2ead8',fg:'#963628',shiftX:-12,side:0},
-    '旧区学生街 1':{off:0,y:13.4,w:9.6,text:'仰恩学生街',bg:'#9e291d',fg:'#ffe28a',shiftX:-19.25,side:90}
+    '旧区学生街 1':{off:0,y:6.83,w:6.35,text:'仰恩学生街',bg:'#9e291d',fg:'#ffe28a',shiftX:-18.96,side:90}
   }
   for(const site of targets){
-    const {kind,x,z,angle,base,depth}=site.data
+    const {x,z,angle,base,depth}=site.data
     const a=angle*Math.PI/180
     const cfg=plaques[site.name]
     if(cfg){
@@ -427,24 +488,72 @@ async function start(){
       const sign=plate([0,0,0,cfg.w,cfg.w*.235,cfg.text,cfg.bg,cfg.fg,-angle-extra])
       sign.position.set(x+lx*Math.cos(a)-lz*Math.sin(a),base+cfg.y,z+lx*Math.sin(a)+lz*Math.cos(a))
       scene.add(sign)
-    }else if(kind==='dorm' && ['衡山楼','长安楼','长春楼','仰光楼','甘肃楼','安徽楼','陕西楼','辽宁楼'].includes(site.name)){
-      const lz=depth/2+1.95
+    }else if(['曼谷楼','仰光楼'].includes(site.name)){
+      const lz=depth/2+2.96
       const sign=plate([0,0,0,4.6,1.05,site.name,'#e4dfd0','#263638',-angle])
       sign.position.set(x-lz*Math.sin(a),base+3.55,z+lz*Math.cos(a))
       scene.add(sign)
     }
   }
-  trip=tours({root,scene,sun,renderer,camera,control,vehicle,visit,draw,focus,closeCard,targets,enter,routes})
+
+  detail=closeups({root,renderer,scene,canvas,control,draw,sky:view=>trip.sky(view,false,false)})
+  trip=tours({detail,root,scene,sun,renderer,camera,control,vehicle,visit,draw,focus,closeCard,targets,enter,routes})
   renderer.shadowMap.needsUpdate=true
   size()
   const initialFocus=new URLSearchParams(location.search).get('focus')
   if(!initialFocus||!focusByName(initialFocus)){
     openView(0)
   }
+
+  const survey=$('#survey'),area=$('#survey select')
+  heights=elevation(camera,elevationData)
+  const layers=['叮叮车道与站台','车行路网','步行小道','项目标注通道','校主陵园石阶'].map((name,i)=>{
+    const obj=root.getObjectByName(name)
+    const color=['#cf4221','#445765','#047c82','#b32377','#6740bb'][i]
+    $('#legend').children[i].style.setProperty('--swatch',color)
+    return {obj,original:obj.material,highlight:new T.MeshBasicMaterial({color,side:T.DoubleSide})}
+  })
+  for(const t of targets.filter(t=>['bridge','rainbow'].includes(t.data.kind))){
+    layers.push({obj:t.obj,original:t.obj.material,highlight:layers[1].highlight})
+  }
+  const trees=root.getObjectByName('植被示意')
+  const views=[
+    [552,-158,255,'吉龙楼与曼谷楼之间有斜向支路。点任一路面查看对应的高程曲线。'],
+    [638,-277,152,'粉色折线来自项目「这里有路」的区域标注。南端接礼堂东侧步行线，宽度为估算。'],
+    [115,30,293,'校方确认石牌坊与百级石阶。紫色范围含平台，入口朝向和分段为示意。'],
+    [-45,47,412,'图书馆东侧支路连到临湖校车线，通往泽钏楼的支路按步行线表示。'],
+    [-773,426,618,'学生街外围车行线与和昌楼前的校车终点。'],
+    [-650,815,494,'青色是仅在步行规划中出现的路线，坡度来自地形，台阶位置待核实。'],
+    [536,31,333,'南门附近有弯道和交叉口，校车沿项目保存的线路行驶。'],
+    [653,-501,457,'教学楼与宿舍间的细路采用窄铺面。步行结果没有明确的台阶标记。'],
+    [837,-682,191,'步行线与湖岸重叠，在模型中用架空步道衔接。现场是堤岸还是桥面仍待核实。'],
+    [799,-88,775,'仰恩桥和普照彩虹桥按高德过桥折线调整。桥头高差和桥宽为估算。']
+  ]
+  const choices=['r45','r0','stairs','r132','r119','r131','r10','r136','r145','rainbow']
+  area.onchange=()=>{
+    const [x,z,w,note]=views[area.selectedIndex]
+    $('#survey p').textContent=note
+    $('#survey output').textContent='点路面看剖面 · A 为起点，B 为终点'
+    heights.select(choices[area.selectedIndex])
+    const width=innerWidth<700?w*.79:w
+    pose([x,z+(innerWidth<700?width*.27:0),12,width,0,89])
+  }
+  surveyModeFn=function surveyMode(on){
+    survey.hidden=!on
+    $('#routeHeight').toggleAttribute('hidden',!on)
+    if(trees)trees.visible=!on
+    for(const layer of layers)layer.obj.material=on?layer.highlight:layer.original
+    renderer.shadowMap.needsUpdate=true
+    if(on){closeCard();selectTab(-1);area.onchange()}
+    else draw()
+  }
+  $('#paths').onclick=()=>surveyModeFn(true)
+  $('#done').onclick=()=>surveyModeFn(false)
+
   window.shotView=view=>{labels=false;pose(view);return canvas}
   $('#loading').hidden=true
   control.addEventListener('change',draw)
-  window.onresize=()=>{size();if(trip.active)return;if(visit.active)visit.resize();else if(active>=0&&active<4)openView(active);else draw()}
+  window.onresize=()=>{size();if(detail.active){detail.draw();return}if(trip.active)return;if(visit.active)visit.resize();else if(active>=0&&active<4)openView(active);else draw()}
   nav.forEach((btn,i)=>btn.onclick=()=>openView(i))
   $('#labels').onclick=()=>{labels=!labels;pins.hidden=!labels;$('#labels').setAttribute('aria-pressed',String(labels));draw()}
   $('#north').onclick=()=>{const t=control.target;pose([t.x,t.z,t.y,baseWidth/camera.zoom/Math.max(1,innerWidth/innerHeight/1.62),0,89])}
@@ -460,20 +569,35 @@ async function start(){
   input.onkeydown=e=>{if(e.key==='Enter')results.querySelector('button')?.click()}
   document.addEventListener('pointerdown',e=>{if(!$('#search').contains(e.target))results.hidden=true})
   document.addEventListener('keydown',e=>{
+    if(detail.active){if(e.key==='Escape')detail.exit();return}
     if(visit.active)return
     if(trip.active){if(e.key==='Escape')trip.leave();return}
+    if(!survey.hidden && ['Escape','Home'].includes(e.key))surveyModeFn(false)
     if(e.key==='Escape'){results.hidden=true;closeCard();draw()}
     if(e.key==='Home'&&e.target!==input) openView(0)
   })
   let down
   canvas.addEventListener('pointerdown',e=>{down=e})
   canvas.addEventListener('pointerup',e=>{
-    if(visit.active||trip.active||e.button!==0||!down||Math.hypot(e.clientX-down.clientX,e.clientY-down.clientY)>4)return
+    if(visit.active||trip.active||detail.active||e.button!==0||!down||Math.hypot(e.clientX-down.clientX,e.clientY-down.clientY)>4)return
     const ray=new T.Raycaster()
     ray.setFromCamera({x:e.clientX/innerWidth*2-1,y:1-e.clientY/innerHeight*2},camera)
+    if(!survey.hidden){
+      const [road]=ray.intersectObjects(layers.map(l=>l.obj),false)
+      if(road){
+        const {x,z}=road.point
+        heights.click(road.object.name,x,z)
+        $('#survey output').textContent=road.object.name+'　东 '+Math.round(x)+' m　南 '+Math.round(z)+' m'
+        return
+      }
+    }
     const [hit]=ray.intersectObjects(targets.map(t=>t.obj),false)
-    if(hit) focus(targets.find(t=>t.obj===hit.object))
+    if(hit){
+      if(!survey.hidden)surveyModeFn(false)
+      focus(targets.find(t=>t.obj===hit.object))
+    }
   })
+
   window.addEventListener('message',e=>{
     if(e.origin!==window.location.origin)return
     const msg=e.data
@@ -489,7 +613,9 @@ async function start(){
         else draw()
       }
     }else if(msg.type==='campus3d:reset'){
+      if(detail?.active)detail.exit()
       if(trip?.active)trip.leave()
+      if(!survey.hidden)surveyModeFn(false)
       openView(0)
     }
   })
