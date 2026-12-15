@@ -17,23 +17,25 @@ const threeLicensePath = join(repoRoot, 'node_modules', 'three', 'LICENSE')
 
 mkdirSync(outDir, { recursive: true })
 
-const bundleCode = execFileSync(
-  esbuildBin,
-  [
-    join(srcDir, 'viewer.js'),
-    '--bundle',
-    '--format=iife',
-    '--minify',
-    '--legal-comments=none',
-    '--loader:.css=text'
-  ],
-  {
-    cwd: repoRoot,
-    encoding: 'utf8',
-    maxBuffer: 32 * 1024 * 1024,
-    shell: process.platform === 'win32'
-  }
-)
+const bundleArgs = [
+  join(srcDir, 'viewer.js'),
+  '--bundle',
+  '--format=iife',
+  '--minify',
+  '--legal-comments=none',
+  '--loader:.css=text'
+]
+const bundleCode = process.platform === 'win32'
+  ? execFileSync('cmd.exe', ['/d', '/c', esbuildBin, ...bundleArgs], {
+      cwd: repoRoot,
+      encoding: 'utf8',
+      maxBuffer: 32 * 1024 * 1024
+    })
+  : execFileSync(esbuildBin, bundleArgs, {
+      cwd: repoRoot,
+      encoding: 'utf8',
+      maxBuffer: 32 * 1024 * 1024
+    })
 
 const license = readFileSync(threeLicensePath, 'utf8').trim()
 writeFileSync(join(outDir, 'viewer.bundle.js'), `/*!\n${license}\n*/\n${bundleCode}`, 'utf8')

@@ -72,10 +72,26 @@ const siteNotes={
  '旧区学生街 1':'旧区学生街东侧入口，保留标志性红色跨街桁架牌坊，底层含饮品轻食店与商铺。',
  '第一教学区南门':'双侧门卫岗亭、红砖门柱与电动道闸，是叮叮车进入旧区湖畔路段的重要节点。'
 }
-const ASSET_URLS={
+const FALLBACK_ASSETS={
  '#model':'./models/YEU.v4.glb.gz',
  '#indoor':'./models/Interiors.v4.glb.gz',
- '#cart':'./models/DingDing.v4.glb.gz'
+ '#cart':'./models/DingDing.v4.glb.gz',
+ '#motion':'./motion.v4.json'
+}
+const SLOT_MAP={
+ '#model':'model',
+ '#indoor':'indoor',
+ '#cart':'cart',
+ '#motion':'motion'
+}
+let resolvedAssets={
+ version:'v4',
+ assets:{
+  model:FALLBACK_ASSETS['#model'],
+  indoor:FALLBACK_ASSETS['#indoor'],
+  cart:FALLBACK_ASSETS['#cart'],
+  motion:FALLBACK_ASSETS['#motion']
+ }
 }
 const NAME_ALIASES={
  '仰恩楼':'仰恩教学楼',
@@ -209,11 +225,32 @@ function list(){
   if(!found.length) results.textContent='　未收录该名称，可试试“图书馆”'
   results.hidden=false
 }
-async function readBinaryWithProgress(url,showProgress){
-  const res=await fetch(url)
-  if(!res.ok)throw new Error('HTTP '+res.status+' '+url)
+async function loadManifest(){
+  const ctrl=typeof AbortController!=='undefined'?new AbortController():null
+  const timer=ctrl?setTimeout(()=>ctrl.abort(),4000):0
+  try{
+    const res=await fetch('/api/public/campus-3d/assets',ctrl?{signal:ctrl.signal}:undefined)
+    if(!res.ok)return
+    const data=await res.json()
+    if(data&&data.assets&&data.assets.model&&data.assets.indoor&&data.assets.cart&&data.assets.motion){
+      resolvedAssets={version:data.version||'v4',assets:data.assets}
+    }
+  }catch{
+    // 网络或接口异常时自动回落同源静态资源
+  }finally{
+    if(timer)clearTimeout(timer)
+  }
+}
+async function openAssetCache(version){
+  try{
+    if(typeof caches==='undefined')return null
+    return await caches.open('yeu-campus-3d-'+version)
+  }catch{
+    return null
+  }
+}
+async function readStreamWithProgress(res,showProgress){
   const total=Number(res.headers.get('content-length'))||0
-  let bytes
   if(res.body&&showProgress){
     const reader=res.body.getReader()
     const chunks=[]
@@ -229,15 +266,58 @@ async function readBinaryWithProgress(url,showProgress){
         ?`正在载入三维校园… ${mb} / ${(total/1048576).toFixed(1)} MB`
         :`正在载入三维校园… ${mb} MB`
     }
-    bytes=new Uint8Array(loaded)
+    const bytes=new Uint8Array(loaded)
     let offset=0
     for(const chunk of chunks){
       bytes.set(chunk,offset)
       offset+=chunk.byteLength
     }
-  }else{
-    bytes=new Uint8Array(await res.arrayBuffer())
+    return bytes
   }
+  return new Uint8Array(await res.arrayBuffer())
+}
+async function readSlotBytes(id,showProgress){
+  const slot=SLOT_MAP[id]
+  const fallback=FALLBACK_ASSETS[id]
+  if(!slot||!fallback)throw new Error('Unknown asset key: '+id)
+  const primary=resolvedAssets.assets[slot]||fallback
+  const version=resolvedAssets.version||'v4'
+  const cache=await openAssetCache(version)
+  const cacheUrl=new URL('/campus-3d/__cache__/'+version+'/'+slot,location.origin).href
+  if(cache){
+    try{
+      const hit=await cache.match(cacheUrl)
+      if(hit){
+        return new Uint8Array(await hit.arrayBuffer())
+      }
+    }catch{
+      // 忽略异常缓存记录，继续走网络
+    }
+  }
+  const candidates=primary===fallback?[fallback]:[primary,fallback]
+  let lastErr
+  for(const url of candidates){
+    try{
+      const isCrossOrigin=/^https?:\/\//i.test(url)&&!url.startsWith(location.origin)
+      const res=await fetch(url,isCrossOrigin?{mode:'cors'}:undefined)
+      if(!res.ok)throw new Error('HTTP '+res.status+' '+url)
+      const bytes=await readStreamWithProgress(res,showProgress)
+      if(cache){
+        try{
+          const ct=slot==='motion'?'application/json; charset=utf-8':'application/octet-stream'
+          await cache.put(cacheUrl,new Response(bytes.slice().buffer,{headers:{'Content-Type':ct}}))
+        }catch{
+          // 隐私模式或配额不足时跳过写缓存
+        }
+      }
+      return bytes
+    }catch(err){
+      lastErr=err
+    }
+  }
+  throw lastErr||new Error('Failed to load asset: '+id)
+}
+async function gunzipIfNeeded(bytes){
   if(bytes.length>=2&&bytes[0]===0x1f&&bytes[1]===0x8b){
     const raw=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))
     return await new Response(raw).arrayBuffer()
@@ -245,27 +325,32 @@ async function readBinaryWithProgress(url,showProgress){
   return bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength)
 }
 async function unpack(id,showProgress=false){
-  const url=ASSET_URLS[id]
-  if(!url)throw new Error('Unknown model key: '+id)
-  if(!gltfCache.has(url)){
+  if(!FALLBACK_ASSETS[id])throw new Error('Unknown model key: '+id)
+  if(!gltfCache.has(id)){
     const promise=(async()=>{
-      const buf=await readBinaryWithProgress(url,showProgress)
+      const bytes=await readSlotBytes(id,showProgress)
+      const buf=await gunzipIfNeeded(bytes)
       return await new GLTFLoader().parseAsync(buf,'')
     })().catch(err=>{
-      gltfCache.delete(url)
+      gltfCache.delete(id)
       throw err
     })
-    gltfCache.set(url,promise)
+    gltfCache.set(id,promise)
   }
-  return await gltfCache.get(url)
+  return await gltfCache.get(id)
+}
+async function loadMotion(){
+  const bytes=await readSlotBytes('#motion',false)
+  const buf=await gunzipIfNeeded(bytes)
+  return JSON.parse(new TextDecoder().decode(buf))
 }
 async function start(){
-  const [{scene:root},motionRes]=await Promise.all([
+  await loadManifest()
+  const [{scene:root},{scene:vehicle},routes]=await Promise.all([
     unpack('#model',true),
-    fetch('./motion.v4.json')
+    unpack('#cart',false),
+    loadMotion()
   ])
-  if(!motionRes.ok)throw new Error('HTTP '+motionRes.status+' motion.v4.json')
-  const routes=await motionRes.json()
   scene.add(root)
   visit=interior(renderer,root,unpack,()=>{control.enabled=true;draw()})
   async function enter(cut){
@@ -349,7 +434,6 @@ async function start(){
       scene.add(sign)
     }
   }
-  const {scene:vehicle}=await unpack('#cart')
   trip=tours({root,scene,sun,renderer,camera,control,vehicle,visit,draw,focus,closeCard,targets,enter,routes})
   renderer.shadowMap.needsUpdate=true
   size()
