@@ -12,6 +12,7 @@ import {
   shouldDisableCache,
   shouldDisableDocumentCache
 } from '../server/utils/request-context'
+import { resolveCampus3dAssets } from '../server/utils/campus-3d-assets'
 
 test('request IDs accept a restricted proxy-safe format and replace untrusted values', () => {
   assert.equal(normalizeIncomingRequestId('edge-01:abc_123.9'), 'edge-01:abc_123.9')
@@ -283,4 +284,28 @@ test('admin UI and admin API route rules force no-store and noindex', () => {
   assert.match(nuxtConfig, /'\/api\/admin\/\*\*'/)
   assert.match(nuxtConfig, /Cache-Control': 'private, no-store'/)
   assert.match(nuxtConfig, /X-Robots-Tag': 'noindex, nofollow'/)
+})
+
+test('resolveCampus3dAssets returns local assets without COS and signed CDN URLs with COS', () => {
+  const localManifest = resolveCampus3dAssets(null)
+  assert.equal(localManifest.source, 'local')
+  assert.equal(localManifest.assets.model, '/campus-3d/models/YEU.v4.glb.gz')
+  assert.equal(localManifest.assets.indoor, '/campus-3d/models/Interiors.v4.glb.gz')
+  assert.equal(localManifest.assets.cart, '/campus-3d/models/DingDing.v4.glb.gz')
+  assert.equal(localManifest.assets.motion, '/campus-3d/motion.v4.json')
+
+  const cdnManifest = resolveCampus3dAssets({
+    bucket: 'bucket-test',
+    region: 'ap-shanghai',
+    secretId: 'AKIDtest',
+    secretKey: 'test-secret-key',
+    prefix: 'competition/accompaniment',
+    cdnHost: 'cdn.huiliyill.cn',
+    cdnSignMode: 'cdnd',
+    cdnAuthKey: 'test-cdn-auth-key'
+  })
+  assert.equal(cdnManifest.source, 'cos-cdn')
+  assert.match(cdnManifest.assets.model, /^https:\/\/cdn\.huiliyill\.cn\/campus-3d\/v4\/YEU\.v4\.glb\.gz\?/)
+  assert.match(cdnManifest.assets.model, /&t=\d+&sign=[0-9a-f]{32}$/)
+  assert.match(cdnManifest.assets.motion, /^https:\/\/cdn\.huiliyill\.cn\/campus-3d\/v4\/motion\.v4\.json\?/)
 })
