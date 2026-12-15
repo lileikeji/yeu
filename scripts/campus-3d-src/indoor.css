@@ -1,4 +1,22 @@
 #visit,#examples{display:flex;gap:9px}
+#examples #explore{background:#ab4c2e;color:#fff}
+#gallery{padding:22px;width:808px;max-width:95vw;max-height:85dvh}
+#gallery h2{font:700 25px 'SimSun',serif;letter-spacing:.08em;margin:0}
+#gallery p{font-size:13px;margin:8px 0 16px;color:#526960}
+#places{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:17px 14px}
+#places button{text-align:left;overflow:hidden;border-radius:9px;background:#f0eee4}
+#places img{display:block;width:100%;aspect-ratio:1.73;object-fit:cover;background:#c2d2c8}
+#places b,#places span{display:block;margin:7px 11px}
+#places span{font-size:11px;color:#4d665c}
+#places b{font-size:14px;margin-top:0}
+#places button:hover{box-shadow:0 0 0 2px #9a4a30}
+#change{position:absolute;top:82px;left:26px;background:#102d29ed;color:white;border-radius:11px;padding:9px 16px}
+@media(max-width:690px){
+ #gallery{padding:16px}#places{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+ #change{left:10px;top:125px;font-size:12px;padding:8px 13px}
+ #examples button{padding-inline:8px!important}
+}
+@media(max-width:365px){#examples button:nth-child(3){display:none}}
 #visit{margin-top:14px}#visit button,#examples button{border-radius:8px;font-weight:600}
 #visit button{padding:11px 14px;background:#eee9dd;font-size:13px}
 #visit button:first-child,#examples button:first-child{background:#174940;color:#fffef6}
@@ -59,4 +77,4 @@ body.inside>:is(header,#pins,aside,footer,nav,#search,#examples,section){display
 #pad{bottom:109px;left:20px;width:94px;height:94px}
 #visit{margin-top:8px}#visit button{padding:8px 13px}
 }
-@media(max-height:505px){#shortcuts{bottom:7px;max-width:66vw}#guide,#floorBox{display:none}#pad{bottom:20px}#inTop{top:8px;left:10px;padding:8px 12px}#mapMode{right:10px;top:8px;left:auto}#examples{top:80px}section{bottom:92px}}
+@media(max-height:505px){#roomTags button{font-size:clamp(10px,2.88vh,12px);padding:7px 5px}#shortcuts{bottom:7px;max-width:66vw}#guide,#floorBox{display:none}#pad{bottom:20px}#inTop{top:8px;left:10px;padding:8px 12px}#mapMode{right:10px;top:8px;left:auto}#examples{top:80px}section{bottom:92px}}

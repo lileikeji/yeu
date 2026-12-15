@@ -26,6 +26,7 @@ h2{font:700 23px/1.35 "STSong","SimSun",serif;margin:6px 0}p{line-height:1.8;mar
 section small{color:var(--warm)}.close{position:absolute;right:12px;top:9px;font-size:22px;line-height:1.4;width:32px}
 dialog{color:var(--ink);max-width:min(90vw,510px);padding:24px 28px;max-height:85vh}dialog::backdrop{background:#102e2c66}dialog p{margin:12px 0}dialog small{display:block;font-size:11px}
 #loading{top:50%;left:50%;transform:translate(-50%,-50%);background:#fffdf5e8;padding:12px 20px;border-radius:10px;border:1px solid var(--line);box-shadow:var(--shade);white-space:nowrap}
+.places-loading{grid-column:1/-1;margin:8px 0;font-size:13px;color:#526960;text-align:center}
 [hidden]{display:none!important}
 @media(max-width:1050px){section{bottom:112px;width:280px}nav button{padding:11px 12px}footer .tips{display:none}}
 @media(max-width:650px){header{top:19px;gap:9px}header svg{width:37px}h1{font-size:22px}header small{font-size:8px}
@@ -36,13 +37,22 @@ section{bottom:105px;width:calc(100% - 32px);padding:12px 16px}section h2{font-s
 header:before{content:"";position:absolute;inset:-65px -90px -46px -98px;z-index:-1;background:radial-gradient(ellipse,#f7faf2ed 5%,#f7faf29c 42%,transparent 72%)}
 footer:before{content:"";position:absolute;inset:-15px calc(-1*var(--gap)) -12px;background:linear-gradient(transparent,#f5f7eceb 48%);z-index:-1}
 @media(max-width:370px){nav button{font-size:11px;padding-inline:3px}header small{letter-spacing:0}}
+body.closeup>:is(header,aside,nav,section,footer,#tours,#pins,#busPin,#examples,#search){display:none!important}
+#detailView{position:absolute;bottom:var(--gap);left:50%;transform:translateX(-50%);width:min(470px,96%);padding:10px;border-radius:15px;background:#fffcf2f5;box-shadow:0 5px 30px #102b3726;z-index:3}
+#detailView div{display:flex;align-items:center;gap:5px}
+#detailView select{background:none;flex:1;border:none;color:inherit;font:600 15px "Microsoft YaHei";min-width:0}
+#detailView button{background:#e2ebdf;border-radius:8px;font-size:24px;width:36px;height:36px}
+#detailView #exitScene{font-size:13px;color:white;background:#164c45;width:80px}
+#detailView p{text-align:center;font-size:12px;line-height:1.5;margin:8px 0 0}
+@media(max-width:480px){body #tours{gap:4px;max-width:calc(100vw - 24px);flex-wrap:wrap}body #tours button{padding:8px 7px;gap:4px}}
 
 /* 嵌入 /map 视图模式：让位顶部中央 2D/3D 切换器与移动端底部 ShellDock */
 body.embed{--embed-bottom:0px}
 body.embed header{display:none}
 body.embed #examples{top:16px;left:16px}
-body.embed #tours{top:60px;left:16px}
+body.embed #tours{top:62px;left:16px}
 body.embed #search{top:16px;right:16px}
+body.embed #survey{top:110px;left:16px}
 @media(max-width:1050px){
   body.embed #tours{top:58px}
 }
@@ -51,17 +61,20 @@ body.embed #search{top:16px;right:16px}
   body.embed #search{top:10px;left:10px;right:auto;width:min(56vw,210px);padding:0 10px;font-size:12px}
   body.embed #search input{height:36px}
   body.embed #results{left:0;right:auto;width:min(84vw,260px)}
-  body.embed #examples{top:56px;left:10px;gap:5px}
-  body.embed #examples button{padding:7px 10px;font-size:11.5px}
-  body.embed #tours{top:96px;left:10px}
-  body.embed #tours button{padding:7px 10px;font-size:11.5px}
-  body.embed aside{right:10px;top:44%;padding:2px}
+  body.embed #examples{top:54px;left:10px;max-width:calc(100vw - 20px);flex-wrap:wrap;gap:5px}
+  body.embed #examples button{padding:6px 8px;font-size:11px}
+  body.embed #tours{top:92px;left:10px;max-width:calc(100vw - 20px);flex-wrap:wrap;gap:4px}
+  body.embed #tours button{padding:6px 8px;font-size:11px}
+  body.embed aside{right:10px;top:48%;padding:2px}
   body.embed aside button{width:34px;height:37px}
   body.embed nav{bottom:calc(var(--embed-bottom) + 28px);gap:0;width:calc(100% - 20px);justify-content:space-around;padding:4px 2px}
   body.embed nav button{padding:9px 5px;font-size:12px}
   body.embed section{left:10px;width:calc(100% - 20px);bottom:calc(var(--embed-bottom) + 84px);padding:12px 15px}
   body.embed footer{bottom:calc(var(--embed-bottom) + 4px);left:10px;right:10px;font-size:10px}
   body.embed footer .dem{display:none}
+  body.embed #survey{top:auto;left:10px;bottom:calc(var(--embed-bottom) + 18px);width:calc(100% - 20px);max-height:40dvh}
+  body.embed #detailView{bottom:calc(var(--embed-bottom) + 12px);width:calc(100% - 20px)}
+  body.embed #walk #change{top:128px;left:10px}
   body.embed #walk #shortcuts{bottom:calc(var(--embed-bottom) + 30px);max-width:calc(100vw - 20px)}
   body.embed #walk #pad{bottom:calc(var(--embed-bottom) + 90px);left:16px;width:92px;height:92px}
   body.embed #walk #guide{bottom:calc(var(--embed-bottom) + 6px)}

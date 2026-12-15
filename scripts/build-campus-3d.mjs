@@ -14,6 +14,12 @@ const esbuildBin = join(
   process.platform === 'win32' ? 'esbuild.cmd' : 'esbuild'
 )
 const threeLicensePath = join(repoRoot, 'node_modules', 'three', 'LICENSE')
+const serverConstPath = join(repoRoot, 'shared', 'constants', 'server.ts')
+const busApiMatch = readFileSync(serverConstPath, 'utf8').match(/BUS_POSITIONS_API_PATH\s*=\s*'([^']+)'/)
+if (!busApiMatch) {
+  throw new Error(`Unable to locate BUS_POSITIONS_API_PATH in ${serverConstPath}`)
+}
+const busApiPath = busApiMatch[1]
 
 mkdirSync(outDir, { recursive: true })
 
@@ -23,7 +29,8 @@ const bundleArgs = [
   '--format=iife',
   '--minify',
   '--legal-comments=none',
-  '--loader:.css=text'
+  '--loader:.css=text',
+  `--define:__BUS_API__=${JSON.stringify(busApiPath)}`
 ]
 const bundleCode = process.platform === 'win32'
   ? execFileSync('cmd.exe', ['/d', '/c', esbuildBin, ...bundleArgs], {
