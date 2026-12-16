@@ -76,7 +76,7 @@ export function landscape(scene,root,sun){
   for(const mat of buildings){
     mat.onBeforeCompile=s=>{
       s.uniforms.night=night
-      s.vertexShader='varying vec3 sitePos;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nsitePos=position;')
+      s.vertexShader='varying vec3 sitePos;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nsitePos=(modelMatrix*vec4(position,1.)).xyz;')
       s.fragmentShader='varying vec3 sitePos;uniform float night;\n'+s.fragmentShader.replace('#include <emissivemap_fragment>',`
         #include <emissivemap_fragment>
         vec3 dye=diffuseColor.rgb;
