@@ -6092,10 +6092,15 @@ html.dark .map-workspace .maplibregl-ctrl-attrib a {
 }
 
 @media (max-width: 767px), (pointer: coarse) and (max-height: 560px) {
+  header:has(+ main.map-page .map-workspace[data-campus-3d='on']),
   body:has(.map-workspace[data-campus-3d='on']) .shell-dock-root,
   .map-workspace[data-campus-3d='on'] .map-sheet-stage,
   .map-workspace[data-campus-3d='on'] .campus-3d-switch-layer {
     display: none;
+  }
+
+  main.map-page:has(.map-workspace[data-campus-3d='on']) {
+    height: 100dvh;
   }
 
   .map-workspace[data-campus-3d='on'] {
