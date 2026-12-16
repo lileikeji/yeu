@@ -3697,6 +3697,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
     class="map-workspace relative h-full min-h-0 overflow-hidden bg-[var(--surface)] overscroll-none md:grid md:grid-rows-1"
     :class="sidebarCollapsed ? 'md:grid-cols-1' : 'md:grid-cols-[18rem_minmax(0,1fr)]'"
     :data-glass-ready="mapGlassActive ? 'on' : 'off'"
+    :data-campus-3d="campus3dActive ? 'on' : 'off'"
     :data-glass-engine="glassEngine"
     :data-glass-fps="mapGlassFps"
     :data-sheet-state="sheetHydrated ? mobileSheetState : 'collapsed'"
@@ -6088,5 +6089,21 @@ html.dark .map-workspace .maplibregl-ctrl-attrib a {
 
 .map-workspace .campus-3d-wrap {
   display: contents;
+}
+
+@media (max-width: 767px), (pointer: coarse) and (max-height: 560px) {
+  body:has(.map-workspace[data-campus-3d='on']) .shell-dock-root,
+  .map-workspace[data-campus-3d='on'] .map-sheet-stage,
+  .map-workspace[data-campus-3d='on'] .campus-3d-switch-layer {
+    display: none;
+  }
+
+  .map-workspace[data-campus-3d='on'] {
+    grid-template-columns: 1fr;
+  }
+
+  .map-workspace[data-campus-3d='on'] .campus-3d-layer {
+    inset: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
 }
 </style>
