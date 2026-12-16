@@ -16,6 +16,24 @@ document.head.appendChild(document.createElement('style')).textContent=css
 const $=q=>document.querySelector(q)
 const canvas=$('canvas'),pins=$('#pins'),input=$('#search input'),results=$('#results'),info=$('section')
 const nav=[...document.querySelectorAll('nav button')]
+const mobile=matchMedia('(max-width:767px),(pointer:coarse) and (max-height:560px)')
+const browse=$('#browse')
+$('#return2d').onclick=()=>window.parent.postMessage({type:'campus3d:close'},location.origin)
+for(const [i,zone] of ['一','二','三'].entries()){
+  const button=nav[i+1]
+  button.setAttribute('aria-label',button.textContent)
+  const label=()=>{button.textContent=mobile.matches?zone+'区':button.getAttribute('aria-label')}
+  label()
+  mobile.addEventListener('change',label)
+}
+browse.onclick=()=>browse.setAttribute('aria-expanded',String(browse.getAttribute('aria-expanded')!=='true'))
+document.addEventListener('pointerdown',e=>{
+  if(!$('#search').contains(e.target))results.hidden=true
+  if(!browse.contains(e.target)&&!$('#options').contains(e.target))browse.setAttribute('aria-expanded','false')
+})
+$('#options').addEventListener('click',e=>{
+  if(e.target.closest('button'))browse.setAttribute('aria-expanded','false')
+})
 const scene=new T.Scene()
 const camera=new T.OrthographicCamera(-1,1,1,-1,2,13000)
 const control=new OrbitControls(camera,canvas)
@@ -34,7 +52,7 @@ renderer.shadowMap.autoUpdate=false
 const sun=new T.DirectionalLight(0xfff1d6,2.13)
 sun.position.set(-1400,2200,900)
 sun.castShadow=true
-sun.shadow.mapSize.setScalar(innerWidth>740?4096:2048)
+sun.shadow.mapSize.setScalar(mobile.matches?2048:4096)
 Object.assign(sun.shadow.camera,{left:-1720,right:1720,bottom:-1640,top:1640,near:220,far:5500})
 sun.shadow.camera.updateProjectionMatrix()
 sun.shadow.bias=-.00022
@@ -86,7 +104,7 @@ const siteNotes={
   '新区学生街 6':'西侧南段。小吃候选点只用于推测街段业态，铺位和经营情况未核实。',
   '新区学生街 9':'东侧北段。沿纵街补临街店面和接坡，楼基按模型地形抬高。',
   '新区学生街 10':'东侧南段。东侧沿街设灯和小桌，内街保留通道。实际店名、开间和楼层未核实。',
-  '第一教学区南门':'南门一侧设值班室和人行闸机，可在「校园近景」中查看外观和室内布置示意。'
+  '第一教学区南门':'南门在站亭斜对面的斑马线旁。出门下几级台阶，沿围墙外的下坡路可到旧区学生街尾部。台阶数和高差为估计。'
 }
 
 const targets=[]
@@ -100,15 +118,15 @@ const SLOT_MAP={
   '#elevation':'elevation',
   '#thumbs':'thumbs'
 }
-const ASSET_VERSION='v7r22'
-const MANIFEST_SS_KEY='yeu-campus-3d-manifest-v7r22'
+const ASSET_VERSION='v7r27'
+const MANIFEST_SS_KEY='yeu-campus-3d-manifest-v7r27'
 const FALLBACK_ASSETS={
-  '#model':'/campus-3d/models/v7r22/YEU.v7r22.glb',
+  '#model':'/campus-3d/models/v7r27/YEU.v7r27.glb.gz',
   '#indoor':'/campus-3d/models/v7r22/Interiors.v7r22.glb',
   '#cart':'/campus-3d/models/v7r22/DingDing.v7r22.glb',
   '#motion':'/campus-3d/models/v7r22/motion.v7r22.json',
   '#elevation':'/campus-3d/models/v7r22/elevation.v7r22.json',
-  '#thumbs':'/campus-3d/models/v7r22/thumbs.v7r22.json'
+  '#thumbs':'/campus-3d/models/v7r27/thumbs.v7r27.json'
 }
 let resolvedAssets={version:ASSET_VERSION,assets:{
   model:FALLBACK_ASSETS['#model'],
@@ -127,7 +145,7 @@ function size(){
   baseWidth=3240*Math.max(1,ratio/2.2)
   Object.assign(camera,{left:-baseWidth/2,right:baseWidth/2,top:baseWidth/ratio/2,bottom:-baseWidth/ratio/2})
   camera.updateProjectionMatrix()
-  renderer.setPixelRatio(Math.min(devicePixelRatio,2))
+  renderer.setPixelRatio(Math.min(devicePixelRatio,mobile.matches?1.5:2))
   renderer.setSize(innerWidth,innerHeight,false)
 }
 function pose([x,z,y,width,az,el]){
@@ -180,7 +198,7 @@ function openView(i){
   if(i===4) return focus(targets.find(t=>t.data.kind==='rainbow'))
   selectTab(i)
   if(!i&&innerWidth/innerHeight<.85){
-    pose([-42,122,18,Math.max(1720,innerWidth/innerHeight*3040),123,59])
+    pose([62,282,18,Math.max(1720,innerWidth/innerHeight*3040),123,59])
   }else pose(poses[i])
 }
 function draw(){
@@ -191,7 +209,7 @@ function draw(){
   const ang=control.getAzimuthalAngle()
   $('#needle').setAttribute('transform','translate(0 7) rotate('+ang*180/Math.PI+')')
   if(!labels) return
-  const used=[...document.querySelectorAll('header,aside,nav,#search,#tours,#examples:not([hidden]),section:not([hidden]),#survey:not([hidden])')].map(el=>el.getBoundingClientRect())
+  const used=[...document.querySelectorAll('header,aside,nav,#search,#browse,#return2d,#tours,#examples:not([hidden]),section:not([hidden]),#survey:not([hidden])')].map(el=>el.getBoundingClientRect())
   const width=baseWidth/camera.zoom
   for(const site of selected?[selected,...targets.filter(t=>t!==selected)]:targets){
     const {pin,at}=site
@@ -218,7 +236,7 @@ function list(){
     const zone=document.createElement('small')
     zone.textContent='第'+site.data.zone+'教学区'
     el.append(zone)
-    el.onclick=()=>{results.hidden=true;input.value='';focus(site)}
+    el.onclick=()=>{results.hidden=true;input.value='';input.blur();focus(site)}
     results.append(el)
   }
   if(!found.length) results.textContent='　未收录该名称，可试试“图书馆”'
@@ -242,7 +260,7 @@ async function loadManifest(){
   const ctrl=typeof AbortController!=='undefined'?new AbortController():null
   const timer=ctrl?setTimeout(()=>ctrl.abort(),4000):0
   try{
-    const res=await fetch('/api/public/campus-3d/assets',ctrl?{signal:ctrl.signal}:undefined)
+    const res=await fetch('/api/public/campus-3d/assets?v='+ASSET_VERSION,ctrl?{signal:ctrl.signal}:undefined)
     if(!res.ok)return
     const data=await res.json()
     const a=data&&data.assets
@@ -551,12 +569,13 @@ async function start(){
     [-45,47,412,'图书馆东侧支路连到临湖校车线，通往泽钏楼的支路按步行线表示。'],
     [-773,426,618,'学生街外围车行线与和昌楼前的校车终点。'],
     [-650,815,494,'青色是仅在步行规划中出现的路线，坡度来自地形，台阶位置待核实。'],
-    [536,31,333,'南门附近有弯道和交叉口，校车沿项目保存的线路行驶。'],
+    [536,31,333,'下层校外水泥路全段等高。校车沿上层弯道行驶，两侧高处沿边设围墙。'],
     [653,-501,457,'教学楼与宿舍间的细路采用窄铺面。步行结果没有明确的台阶标记。'],
     [837,-682,191,'步行线与湖岸重叠，在模型中用架空步道衔接。现场是堤岸还是桥面仍待核实。'],
-    [799,-88,775,'仰恩桥和普照彩虹桥按高德过桥折线调整。桥头高差和桥宽为估算。']
+    [799,-88,775,'仰恩桥和普照彩虹桥按高德过桥折线调整。桥头高差和桥宽为估算。'],
+    [461,86,395,'从南门外沿围墙下坡，绕到旧区学生街尾部。桥下的水泥路另行等高。']
   ]
-  const choices=['r45','r0','stairs','r132','r119','r131','r10','r136','r145','rainbow']
+  const choices=['r45','r0','stairs','r132','r119','r131','r10','r136','r145','rainbow','r25']
   area.onchange=()=>{
     const [x,z,w,note]=views[area.selectedIndex]
     $('#survey p').textContent=note
@@ -594,19 +613,23 @@ async function start(){
   $('dialog .close').onclick=()=>$('dialog').close()
   input.oninput=input.onfocus=list
   input.onkeydown=e=>{if(e.key==='Enter')results.querySelector('button')?.click()}
-  document.addEventListener('pointerdown',e=>{if(!$('#search').contains(e.target))results.hidden=true})
   document.addEventListener('keydown',e=>{
     if(detail.active){if(e.key==='Escape')detail.exit();return}
     if(visit.active)return
     if(trip.active){if(e.key==='Escape')trip.leave();return}
     if(!survey.hidden && ['Escape','Home'].includes(e.key))surveyModeFn(false)
-    if(e.key==='Escape'){results.hidden=true;closeCard();draw()}
+    if(e.key==='Escape'){results.hidden=true;browse.setAttribute('aria-expanded','false');closeCard();draw()}
     if(e.key==='Home'&&e.target!==input) openView(0)
   })
   let down
-  canvas.addEventListener('pointerdown',e=>{down=e})
+  canvas.addEventListener('pointerdown',e=>{down=e.isPrimary?e:null})
+  canvas.addEventListener('pointercancel',()=>{down=null})
+  canvas.addEventListener('pointermove',e=>{
+    if(down&&Math.hypot(e.clientX-down.clientX,e.clientY-down.clientY)>(e.pointerType==='touch'?8:4))down=null
+  })
   canvas.addEventListener('pointerup',e=>{
-    if(visit.active||trip.active||detail.active||e.button!==0||!down||Math.hypot(e.clientX-down.clientX,e.clientY-down.clientY)>4)return
+    if(visit.active||trip.active||detail.active||e.button!==0||e.pointerId!==down?.pointerId)return
+    down=null
     const ray=new T.Raycaster()
     ray.setFromCamera({x:e.clientX/innerWidth*2-1,y:1-e.clientY/innerHeight*2},camera)
     if(!survey.hidden){

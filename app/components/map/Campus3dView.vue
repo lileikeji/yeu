@@ -9,7 +9,7 @@ const emit = defineEmits<{
   ready: []
 }>()
 
-const iframeSrc = '/campus-3d/?v=v7.22&embed=1'
+const iframeSrc = '/campus-3d/?v=v7.27m1&embed=1'
 const frameRef = ref<HTMLIFrameElement | null>(null)
 const iframeReady = ref(false)
 let lastSentFocus = ''

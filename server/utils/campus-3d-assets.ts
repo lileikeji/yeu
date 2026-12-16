@@ -1,6 +1,6 @@
 import { cosConfig, presignCosGet, type CosConfig } from './cos-storage'
 
-export const CAMPUS_3D_VERSION = 'v7r22'
+export const CAMPUS_3D_VERSION = 'v7r27'
 
 export interface Campus3dAssetsManifest {
   source: 'cos-cdn' | 'local'
@@ -16,21 +16,21 @@ export interface Campus3dAssetsManifest {
 }
 
 const LOCAL_CAMPUS_3D_ASSETS: Campus3dAssetsManifest['assets'] = {
-  model: '/campus-3d/models/v7r22/YEU.v7r22.glb',
+  model: '/campus-3d/models/v7r27/YEU.v7r27.glb.gz',
   indoor: '/campus-3d/models/v7r22/Interiors.v7r22.glb',
   cart: '/campus-3d/models/v7r22/DingDing.v7r22.glb',
   motion: '/campus-3d/models/v7r22/motion.v7r22.json',
   elevation: '/campus-3d/models/v7r22/elevation.v7r22.json',
-  thumbs: '/campus-3d/models/v7r22/thumbs.v7r22.json'
+  thumbs: '/campus-3d/models/v7r27/thumbs.v7r27.json'
 }
 
 const COS_CAMPUS_3D_KEYS = {
-  model: { key: 'campus-3d/v7r22/YEU.v7r22.glb', contentType: 'model/gltf-binary' },
+  model: { key: 'campus-3d/v7r27/YEU.v7r27.glb.gz', contentType: 'model/gltf-binary' },
   indoor: { key: 'campus-3d/v7r22/Interiors.v7r22.glb', contentType: 'model/gltf-binary' },
   cart: { key: 'campus-3d/v7r22/DingDing.v7r22.glb', contentType: 'model/gltf-binary' },
   motion: { key: 'campus-3d/v7r22/motion.v7r22.json', contentType: 'application/json; charset=utf-8' },
   elevation: { key: 'campus-3d/v7r22/elevation.v7r22.json', contentType: 'application/json; charset=utf-8' },
-  thumbs: { key: 'campus-3d/v7r22/thumbs.v7r22.json', contentType: 'application/json; charset=utf-8' }
+  thumbs: { key: 'campus-3d/v7r27/thumbs.v7r27.json', contentType: 'application/json; charset=utf-8' }
 } as const
 
 const COS_GET_EXPIRES_SECONDS = 6 * 60 * 60

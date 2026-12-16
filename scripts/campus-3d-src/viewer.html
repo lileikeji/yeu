@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>仰恩大学 · 三维校园</title>
-<link rel="stylesheet" href="./viewer.css?v=v7.22">
+<link rel="stylesheet" href="./viewer.css?v=v7.27m1">
 </head>
 <body>
 <canvas aria-label="三维校园视图"></canvas><div id="pins"></div>
@@ -20,9 +20,14 @@
 </aside>
 <section hidden><button class="close" aria-label="收起详情">×</button><small></small><h2></h2><p></p>
 <div id="visit"><button id="enter">进入楼内　→</button><button id="cut">楼层剖视</button></div></section>
+<button id="return2d" aria-label="返回 2D 地图"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m3 5 6-2 6 2 6-2v16l-6 2-6-2-6 2zM9 3v16m6-14v16"/></svg>2D</button>
+<button id="browse" aria-expanded="false" aria-controls="options"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="m16 8-2.5 5.5L8 16l2.5-5.5z"/></svg>探索</button>
+<div id="options">
 <div id="examples"><button data-place="仰恩教学楼">进教学楼</button><button data-place="图书馆">逛图书馆</button><button data-place="陕西楼">看宿舍</button><button id="explore">特色空间 ↗</button></div>
-<button id="busPin" hidden title="跟随叮叮车">叮叮车</button>
 <div id="tours"><button id="ride">实时叮叮车</button><button id="lakeView">湖畔视角</button><button id="paths">路网与海拔</button><button id="closeups">校园近景</button></div>
+<p>单指旋转 · 双指移动或缩放 · 点建筑查看</p>
+</div>
+<button id="busPin" hidden title="跟随叮叮车">叮叮车</button>
 <div id="detailView" hidden><div><button id="prevScene" aria-label="上一处">‹</button><select aria-label="选择校园近景"></select><button id="nextScene" aria-label="下一处">›</button><button id="exitScene">返回地图</button></div><p></p></div>
 <svg id="routeHeight" aria-hidden="true" hidden><polyline/><g><circle r="10"/><text y="4">A</text></g><g><circle r="10"/><text y="4">B</text></g></svg>
 <div id="survey" hidden>
@@ -33,6 +38,7 @@
     <option>新区 · 和昌楼与学生街</option><option>新区 · 南侧宿舍小道</option>
     <option>旧区 · 南门与学生街</option><option>旧区 · 北侧宿舍</option>
     <option>北侧 · 临水步行线</option><option>第一教学区 · 两座桥</option>
+    <option>南门外 · 沿墙下坡至学生街尾</option>
   </select>
   <div id="legend"><span>校车</span><span>车行</span><span>步行</span><span>标注小道</span><span>石阶</span></div>
   <p></p>
@@ -64,7 +70,7 @@
 </div>
 <nav aria-label="教学区和地标"><button>全校</button><button>第一教学区</button><button>第二教学区</button><button>第三教学区</button><button>彩虹桥</button></nav>
 <div id="search"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
-<input aria-label="搜索地标" type="search" autocomplete="off" placeholder="搜索楼名、操场、桥"><div id="results" hidden></div></div>
+<input aria-label="搜索地标" type="search" autocomplete="off" placeholder="搜索校园" enterkeyhint="search"><div id="results" hidden></div></div>
 <footer><span>校园示意 · 尺寸估算　<button id="about">资料来源</button></span><span class="tips">拖动旋转　右键平移　滚轮缩放　点击建筑查看</span><span><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors</a><span class="dem"> · Copernicus DEM</span></span></footer>
 <dialog><button class="close" aria-label="关闭说明">×</button><h2>关于这座沙盘</h2>
 <p>按教学区查看，或搜索楼名直达近景。单指拖动旋转，双指平移和缩放。电脑可用右键平移，按 Home 返回全校。</p>
@@ -77,6 +83,6 @@
 <dialog id="gallery" aria-label="特色空间"><button class="close" aria-label="关闭展廊">×</button>
 <h2>走进仰恩</h2><p>选择一张模型实景图，直接进入房间。布局为示意。</p><div id="places"></div></dialog>
 <div id="loading">正在载入三维校园…</div>
-<script src="./viewer.bundle.js?v=v7.22"></script>
+<script src="./viewer.bundle.js?v=v7.27m1"></script>
 </body>
 </html>

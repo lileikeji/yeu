@@ -289,13 +289,13 @@ test('admin UI and admin API route rules force no-store and noindex', () => {
 test('resolveCampus3dAssets returns local assets without COS and signed CDN URLs with COS', () => {
   const localManifest = resolveCampus3dAssets(null)
   assert.equal(localManifest.source, 'local')
-  assert.equal(localManifest.version, 'v7r22')
-  assert.equal(localManifest.assets.model, '/campus-3d/models/v7r22/YEU.v7r22.glb')
+  assert.equal(localManifest.version, 'v7r27')
+  assert.equal(localManifest.assets.model, '/campus-3d/models/v7r27/YEU.v7r27.glb.gz')
   assert.equal(localManifest.assets.indoor, '/campus-3d/models/v7r22/Interiors.v7r22.glb')
   assert.equal(localManifest.assets.cart, '/campus-3d/models/v7r22/DingDing.v7r22.glb')
   assert.equal(localManifest.assets.motion, '/campus-3d/models/v7r22/motion.v7r22.json')
   assert.equal(localManifest.assets.elevation, '/campus-3d/models/v7r22/elevation.v7r22.json')
-  assert.equal(localManifest.assets.thumbs, '/campus-3d/models/v7r22/thumbs.v7r22.json')
+  assert.equal(localManifest.assets.thumbs, '/campus-3d/models/v7r27/thumbs.v7r27.json')
 
   const cdnManifest = resolveCampus3dAssets({
     bucket: 'bucket-test',
@@ -308,12 +308,12 @@ test('resolveCampus3dAssets returns local assets without COS and signed CDN URLs
     cdnAuthKey: 'test-cdn-auth-key'
   })
   assert.equal(cdnManifest.source, 'cos-cdn')
-  assert.equal(cdnManifest.version, 'v7r22')
-  assert.match(cdnManifest.assets.model, /^https:\/\/cdn\.huiliyill\.cn\/campus-3d\/v7r22\/YEU\.v7r22\.glb\?/)
+  assert.equal(cdnManifest.version, 'v7r27')
+  assert.match(cdnManifest.assets.model, /^https:\/\/cdn\.huiliyill\.cn\/campus-3d\/v7r27\/YEU\.v7r27\.glb\.gz\?/)
   assert.match(cdnManifest.assets.model, /&t=\d+&sign=[0-9a-f]{32}$/)
   assert.match(cdnManifest.assets.indoor, /^https:\/\/cdn\.huiliyill\.cn\/campus-3d\/v7r22\/Interiors\.v7r22\.glb\?/)
   assert.match(cdnManifest.assets.cart, /^https:\/\/cdn\.huiliyill\.cn\/campus-3d\/v7r22\/DingDing\.v7r22\.glb\?/)
   assert.match(cdnManifest.assets.motion, /^https:\/\/cdn\.huiliyill\.cn\/campus-3d\/v7r22\/motion\.v7r22\.json\?/)
   assert.match(cdnManifest.assets.elevation, /^https:\/\/cdn\.huiliyill\.cn\/campus-3d\/v7r22\/elevation\.v7r22\.json\?/)
-  assert.match(cdnManifest.assets.thumbs, /^https:\/\/cdn\.huiliyill\.cn\/campus-3d\/v7r22\/thumbs\.v7r22\.json\?/)
+  assert.match(cdnManifest.assets.thumbs, /^https:\/\/cdn\.huiliyill\.cn\/campus-3d\/v7r27\/thumbs\.v7r27\.json\?/)
 })
