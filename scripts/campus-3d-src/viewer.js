@@ -57,7 +57,8 @@ const details={
   main:'湖侧有七座高拱窗，下层为三组门和四扇窗。两翼按照片建四层。门楣有照片依据，屋顶牌文与室内平面为示意。',
   court:'四边围合的教学楼，中间留出庭院。资料记载一楼设经管实验室、215 设模拟法庭、三楼设语音实验室，可按楼层进楼查看。',
   tower:'学校资料记载为四幢 22 层教师宿舍。编号仅用于区分模型中的四个体块。',
-  rainbow:'橙红双拱跨过湖汊，连接第一教学区和对岸运动场一侧。桥跨和吊杆为示意。',
+  rainbow:'向内收拢的两道红色拱肋跨过湖汊，深色细索交叉连接桥面。拱高、桥宽与索距为估算。',
+  bridge:'仰恩桥从旧区跨向对岸。三道低拱和拱上开孔参照航拍，桥墩间距和高程为估算。',
   library:'按图书馆照片重建浅色门廊。可看一楼微型校史馆、二楼外文书和三楼 301 机房。圆形书架在二楼作示意。',
   heritage:'依据校园风光照片，用红墙、叠檐和金色屋面表现吉龙楼。',
   track:'跑道方向参考项目操场范围，场地尺寸和跑道线为示意。',
@@ -73,12 +74,13 @@ const siteNotes={
   '南洋楼':'校团委、学生会办公及团学活动空间，一楼进门设团学活动室与研讨空间。',
   '网络信息中心':'临湖第二教学区信息化枢纽，内设网络机房、服务大厅与办公区。',
   '文体中心':'第三教学区大型综合体育馆与毕业典礼场馆，室内设篮球馆、主席台与观众看台。',
-  '普照大礼堂':'成对竖窗、弧形挑檐和石阶。观众厅取晚会布置，座椅数量与室内分区为估计。',
+  '普照大礼堂':'长边有金字门额，短边有五列竖窗和另一处门廊。观众厅取晚会布置，座椅数量与室内分区为估计。',
   '长安楼':'第一教学区宿舍。临体育场的立面参考校运会照片，楼层、材质与接路方式待实测。',
   '东苑餐厅':'门额与顶牌参考义卖合影，就餐区参考 2023 年照片。朝西开门、后厅连廊与上层布局为示意。',
   '北苑餐厅':'沿校车道路肩放样，台阶数量及立面为估计。',
   '西苑餐厅':'第三教学区，门廊、花池与路端铺面为示意。',
-  '新区和昌教学楼':'紧邻校车 7 号站，采用灰白现代门楼立面，室内以大阶梯教室和多媒体教室为主。',
+  '新区和昌教学楼':'校车 7 号站附近的四翼讲堂。四块浅蓝扇顶围绕八角天窗，门前有一对石狮。室内分层和教室位置为示意。',
+  '和昌教学楼':'旧区的和昌阶梯教学楼。引桥通往上层，浅色弧形外墙下有连续窗带。背翼与室内分层为推测。',
   '旧区学生街 1':'旧区学生街入口，保留标志性红色跨街桁架牌坊，底层含饮品轻食店与商铺。',
   '新区学生街 5':'西侧北段。端面接纵街，橱窗、遮阳篷及步级均为示意。可进入街坊内景，室内未与各铺逐一对应。',
   '新区学生街 6':'西侧南段。小吃候选点只用于推测街段业态，铺位和经营情况未核实。',
@@ -98,15 +100,17 @@ const SLOT_MAP={
   '#elevation':'elevation',
   '#thumbs':'thumbs'
 }
+const ASSET_VERSION='v7r22'
+const MANIFEST_SS_KEY='yeu-campus-3d-manifest-v7r22'
 const FALLBACK_ASSETS={
-  '#model':'/campus-3d/models/v7/YEU.v7.glb.gz',
-  '#indoor':'/campus-3d/models/v7/Interiors.v7.glb.gz',
-  '#cart':'/campus-3d/models/v7/DingDing.v7.glb.gz',
-  '#motion':'/campus-3d/models/v7/motion.v7.json',
-  '#elevation':'/campus-3d/models/v7/elevation.v7.json',
-  '#thumbs':'/campus-3d/models/v7/thumbs.v7.json'
+  '#model':'/campus-3d/models/v7r22/YEU.v7r22.glb',
+  '#indoor':'/campus-3d/models/v7r22/Interiors.v7r22.glb',
+  '#cart':'/campus-3d/models/v7r22/DingDing.v7r22.glb',
+  '#motion':'/campus-3d/models/v7r22/motion.v7r22.json',
+  '#elevation':'/campus-3d/models/v7r22/elevation.v7r22.json',
+  '#thumbs':'/campus-3d/models/v7r22/thumbs.v7r22.json'
 }
-let resolvedAssets={version:'v7',assets:{
+let resolvedAssets={version:ASSET_VERSION,assets:{
   model:FALLBACK_ASSETS['#model'],
   indoor:FALLBACK_ASSETS['#indoor'],
   cart:FALLBACK_ASSETS['#cart'],
@@ -114,6 +118,7 @@ let resolvedAssets={version:'v7',assets:{
   elevation:FALLBACK_ASSETS['#elevation'],
   thumbs:FALLBACK_ASSETS['#thumbs']
 }}
+let oldCacheCleaned=false
 
 let selected,active=0,labels=true,baseWidth=0,visit,trip,heights,detail,surveyModeFn
 
@@ -220,6 +225,20 @@ function list(){
   results.hidden=false
 }
 async function loadManifest(){
+  try{
+    if(typeof sessionStorage!=='undefined'){
+      const cached=sessionStorage.getItem(MANIFEST_SS_KEY)
+      if(cached){
+        const parsed=JSON.parse(cached)
+        if(parsed&&parsed.exp>Date.now()&&parsed.data?.assets){
+          resolvedAssets={version:parsed.data.version||ASSET_VERSION,assets:parsed.data.assets}
+          return
+        }
+      }
+    }
+  }catch{
+    // 隐私模式或解析失败时忽略 sessionStorage 缓存
+  }
   const ctrl=typeof AbortController!=='undefined'?new AbortController():null
   const timer=ctrl?setTimeout(()=>ctrl.abort(),4000):0
   try{
@@ -228,7 +247,14 @@ async function loadManifest(){
     const data=await res.json()
     const a=data&&data.assets
     if(a&&a.model&&a.indoor&&a.cart&&a.motion&&a.elevation&&a.thumbs){
-      resolvedAssets={version:data.version||'v7',assets:a}
+      resolvedAssets={version:data.version||ASSET_VERSION,assets:a}
+      try{
+        if(typeof sessionStorage!=='undefined'){
+          sessionStorage.setItem(MANIFEST_SS_KEY,JSON.stringify({exp:Date.now()+300000,data:resolvedAssets}))
+        }
+      }catch{
+        // 忽略存储限额
+      }
     }
   }catch{
     // 网络或接口异常时自动回落同源静态资源
@@ -239,13 +265,19 @@ async function loadManifest(){
 async function openAssetCache(version){
   try{
     if(typeof caches==='undefined')return null
-    return await caches.open('yeu-campus-3d-'+version)
+    const keep='yeu-campus-3d-'+version
+    if(!oldCacheCleaned){
+      oldCacheCleaned=true
+      void caches.keys().then(names=>Promise.all(names.filter(n=>n.startsWith('yeu-campus-3d-')&&n!==keep).map(n=>caches.delete(n)))).catch(()=>{})
+    }
+    return await caches.open(keep)
   }catch{
     return null
   }
 }
 async function readStreamWithProgress(res,showProgress){
   const total=Number(res.headers.get('content-length'))||0
+  const isEncoded=Boolean(res.headers.get('content-encoding'))
   if(res.body&&showProgress){
     const reader=res.body.getReader()
     const chunks=[]
@@ -257,7 +289,7 @@ async function readStreamWithProgress(res,showProgress){
       chunks.push(value)
       loaded+=value.byteLength
       const mb=(loaded/1048576).toFixed(1)
-      loading.textContent=total
+      loading.textContent=!isEncoded&&total>0&&loaded<=total
         ?`正在载入三维校园… ${mb} / ${(total/1048576).toFixed(1)} MB`
         :`正在载入三维校园… ${mb} MB`
     }
@@ -276,7 +308,7 @@ async function readSlotBytes(id,showProgress){
   const fallback=FALLBACK_ASSETS[id]
   if(!slot||!fallback)throw new Error('Unknown asset key: '+id)
   const primary=resolvedAssets.assets[slot]||fallback
-  const version=resolvedAssets.version||'v7'
+  const version=resolvedAssets.version||ASSET_VERSION
   const cache=await openAssetCache(version)
   const cacheUrl=new URL('/campus-3d/__cache__/'+version+'/'+slot,location.origin).href
   if(cache){
@@ -298,13 +330,9 @@ async function readSlotBytes(id,showProgress){
       if(!res.ok)throw new Error('HTTP '+res.status+' '+url)
       const bytes=await readStreamWithProgress(res,showProgress)
       if(cache){
-        try{
-          const isJson=slot==='motion'||slot==='elevation'||slot==='thumbs'
-          const ct=isJson?'application/json; charset=utf-8':'application/octet-stream'
-          await cache.put(cacheUrl,new Response(bytes.slice().buffer,{headers:{'Content-Type':ct}}))
-        }catch{
-          // 隐私模式或配额不足时跳过写缓存
-        }
+        const isJson=slot==='motion'||slot==='elevation'||slot==='thumbs'
+        const ct=isJson?'application/json; charset=utf-8':'model/gltf-binary'
+        void cache.put(cacheUrl,new Response(bytes.slice().buffer,{headers:{'Content-Type':ct}})).catch(()=>{})
       }
       return bytes
     }catch(err){
@@ -452,6 +480,7 @@ async function start(){
     pins.append(pin)
     const rank=landmarks.indexOf(name)
     const at=new T.Box3().setFromObject(obj).max
+    if(data.kind==='rainbow')at.y+=18
     const shift=({main:16,library:12})[data.kind]||0
     const rad=data.angle*Math.PI/180
     const extra={library:' 校史馆',tower:' 四大金刚 教工宿舍',dorm:' 宿舍',track:' 体育场 操场',rainbow:' 彩虹桥',main:' 仰恩楼',zechuan:' 泽钏楼 泽钏电脑中心 机房',park:' 普贤楼 大学生创业园'}
@@ -471,8 +500,6 @@ async function start(){
     '新区行政楼':{off:13.1,y:4.7,w:7.2,text:'行政楼',bg:'#ebe4d2',fg:'#8b3326'},
     '网络信息中心':{off:11.7,y:4.7,w:7.8,text:'网络信息中心',bg:'#1b4d6d',fg:'#fff3d6'},
     '文体中心':{off:32.4,y:6.2,w:12.5,text:'仰恩文体中心',bg:'#3a4348',fg:'#f7d688'},
-    '新区和昌教学楼':{off:19.08,y:5.05,w:8.4,text:'和昌教学楼',bg:'#e2ddd0',fg:'#8b3326'},
-    '和昌教学楼':{off:24.08,y:5.05,w:8.6,text:'和昌教学楼',bg:'#e2ddd0',fg:'#8b3326'},
     '南洋楼':{off:10.0,y:4.6,w:6.2,text:'南洋楼',bg:'#803d2d',fg:'#ffe0a0'},
     '祥贤楼':{off:13.5,y:4.6,w:7.4,text:'祥贤楼',bg:'#803d2d',fg:'#ffe0a0'},
     '旧区学生街 1':{off:0,y:6.83,w:6.35,text:'仰恩学生街',bg:'#9e291d',fg:'#ffe28a',shiftX:-18.96,side:90}

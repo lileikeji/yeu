@@ -29,6 +29,9 @@ export function interior(renderer,world,unpack,leave){
   for(const obj of world.children){
     if(obj.name==='沙盘底座')continue
     const m=new T.Mesh(obj.geometry,obj.material)
+    m.position.copy(obj.position)
+    m.quaternion.copy(obj.quaternion)
+    m.scale.copy(obj.scale)
     m.userData.owner=obj.userData.owner
     m.userData.courtyard=obj.userData.courtyard||obj.userData.diningExterior
     context.add(m)

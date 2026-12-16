@@ -70,6 +70,10 @@ useSeoMeta({
   robots: 'noindex, nofollow'
 })
 
+useHead({
+  link: [{ rel: 'preconnect', href: 'https://cdn.huiliyill.cn', crossorigin: '' }]
+})
+
 const route = useRoute()
 // R1 探针入口：只改 dev 下打开哪个玻璃面板，不参与生产状态机。
 const glassPanelParam = import.meta.dev && import.meta.client
