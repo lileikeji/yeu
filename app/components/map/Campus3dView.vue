@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import type { Campus3dCatalog, Campus3dSelection } from '~/utils/campus3d-map'
+import { buildCampus3dCatalog, type Campus3dCatalogInput, type Campus3dSelection } from '~/utils/campus3d-map'
 
 const props = defineProps<{
   active: boolean
-  catalog: Campus3dCatalog
+  catalog: Campus3dCatalogInput
 }>()
 
 const emit = defineEmits<{
@@ -13,6 +13,7 @@ const emit = defineEmits<{
   clear: []
 }>()
 
+const catalog = computed(() => buildCampus3dCatalog(props.catalog))
 const transitActive = ref(false)
 const iframeSrc = computed(() => transitActive.value
   ? '/campus-3d/?v=v7.27m3&embed=1'
@@ -29,7 +30,7 @@ function postToFrame(payload: Record<string, unknown>): void {
 }
 
 function syncCatalog(): void {
-  if (!transitActive.value) postToFrame({ type: 'campus3d:catalog', ...props.catalog })
+  if (!transitActive.value) postToFrame({ type: 'campus3d:catalog', ...catalog.value })
 }
 
 function handleMessage(event: MessageEvent): void {
@@ -69,7 +70,7 @@ watch(() => props.active, (active) => {
   postToFrame({ type: 'campus3d:visibility', active })
 })
 
-watch(() => props.catalog, syncCatalog)
+watch(catalog, syncCatalog)
 
 onMounted(() => {
   window.addEventListener('message', handleMessage)

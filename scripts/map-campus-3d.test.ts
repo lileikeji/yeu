@@ -49,6 +49,8 @@ test('三维校园和地图用同一份目录与选中 ID，不再按同名地�
   assert.match(view, /campus3d:clear/)
   assert.doesNotMatch(view, /lastSentFocus|focusPlaceName/)
   const source = readFileSync('app/pages/map/index.vue', 'utf8')
+  assert.doesNotMatch(source, /\bbuildCampus3dCatalog\b/)
+  assert.match(view, /buildCampus3dCatalog\(props\.catalog\)/)
   assert.match(source, /:catalog="campus3dCatalog"/)
   assert.match(source, /@select="selectCampus3dItem"/)
   assert.match(source, /@clear="clearCampus3dItem"/)

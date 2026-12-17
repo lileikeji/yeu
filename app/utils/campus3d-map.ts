@@ -21,8 +21,7 @@ function areaPaths(area: MapArea): Position[][] {
   return area.paths.map(path => path.map(wgsPoint)).filter((path): path is Position[] => path.every(p => p !== null))
 }
 
-// 用地图已经合并的公开目录。只投递可克隆的展示字段，不把 Vue 响应式对象传入 iframe。
-export function buildCampus3dCatalog(input: {
+export type Campus3dCatalogInput = {
   places: PublicMapPlace[]
   visiblePlaces: PublicMapPlace[]
   nativePlaces: PublicMapPlace[]
@@ -30,7 +29,10 @@ export function buildCampus3dCatalog(input: {
   visibleAreas: MapArea[]
   selectedPoi: PublicMapPlace | null
   selectedArea: MapArea | null
-}) {
+}
+
+// 用地图已经合并的公开目录。只投递可克隆的展示字段，不把 Vue 响应式对象传入 iframe。
+export function buildCampus3dCatalog(input: Campus3dCatalogInput) {
   const { selectedPoi, selectedArea } = input
   const all = new Map(input.places.map(p => [p.id, p]))
   for (const p of input.nativePlaces) all.set(p.id, p)
@@ -68,5 +70,3 @@ export function buildCampus3dCatalog(input: {
   ]
   return { items, selected }
 }
-
-export type Campus3dCatalog = ReturnType<typeof buildCampus3dCatalog>

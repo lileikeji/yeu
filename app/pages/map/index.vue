@@ -27,7 +27,7 @@ import { campusMapReferencePlaces } from '~~/data/seeds/preview-places'
 import { amapImportedPlaces } from '~~/data/seeds/amap-imported-places'
 import { amapImportedAreas } from '~~/data/seeds/amap-imported-areas'
 import type { PublicMapPlace } from '~/utils/public-catalog'
-import { buildCampus3dCatalog, type Campus3dSelection } from '~/utils/campus3d-map'
+import type { Campus3dSelection } from '~/utils/campus3d-map'
 import { mergeAmapImportedPlacesWithDrafts, mergePublicMapPlaces } from '~/utils/public-catalog'
 import { mapQueryValue, mapRouteScope } from '~/utils/map-route-state'
 import {
@@ -1321,7 +1321,7 @@ function setMapViewMode(nextMode: 'geographic' | 'official-plan') {
   }
 }
 
-const campus3dCatalog = computed(() => buildCampus3dCatalog({
+const campus3dCatalog = computed(() => ({
   places: places.value,
   visiblePlaces: filteredPois.value,
   nativePlaces: nativeSearchResults.value,
@@ -4727,7 +4727,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
         />
       </div>
 
-      <MapOfficialCampusPlan
+      <LazyMapOfficialCampusPlan
         v-if="canShowOfficialPlan && mapViewMode === 'official-plan'"
         :selected-map-number="selectedOfficialPlanNumber(selectedPoi)"
         :selected-reference-label="selectedPoi?.referenceLabel"
