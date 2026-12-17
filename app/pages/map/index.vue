@@ -27,6 +27,7 @@ import { campusMapReferencePlaces } from '~~/data/seeds/preview-places'
 import { amapImportedPlaces } from '~~/data/seeds/amap-imported-places'
 import { amapImportedAreas } from '~~/data/seeds/amap-imported-areas'
 import type { PublicMapPlace } from '~/utils/public-catalog'
+import { buildCampus3dCatalog, type Campus3dSelection } from '~/utils/campus3d-map'
 import { mergeAmapImportedPlacesWithDrafts, mergePublicMapPlaces } from '~/utils/public-catalog'
 import { mapQueryValue, mapRouteScope } from '~/utils/map-route-state'
 import {
@@ -1318,6 +1319,33 @@ function setMapViewMode(nextMode: 'geographic' | 'official-plan') {
       }
     }
   }
+}
+
+const campus3dCatalog = computed(() => buildCampus3dCatalog({
+  places: places.value,
+  visiblePlaces: filteredPois.value,
+  nativePlaces: nativeSearchResults.value,
+  areas: providerAreas.value,
+  visibleAreas: searchQuery.value.trim() ? filteredAreas.value : providerAreas.value,
+  selectedPoi: selectedPoi.value,
+  selectedArea: selectedArea.value
+}))
+
+function selectCampus3dItem({ kind, id }: Campus3dSelection): void {
+  if (kind === 'area') {
+    const area = providerAreas.value.find(item => item.id === id)
+    if (area) selectArea(area)
+    return
+  }
+  const place = mapPlaceLookup.value.get(id)
+    ?? nativeSearchResults.value.find(item => item.id === id)
+    ?? (selectedNativePlace.value?.id === id ? selectedNativePlace.value : null)
+  if (place) selectPoi(place)
+}
+
+function clearCampus3dItem(): void {
+  if (selectedPoi.value) clearPoi()
+  if (selectedArea.value) closeAreaDetails()
 }
 
 function setCampus3dActive(next: boolean): void {
@@ -4711,7 +4739,9 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
         v-if="campus3dMounted"
         v-show="campus3dActive"
         :active="campus3dActive"
-        :focus-place-name="selectedPoi?.name ?? null"
+        :catalog="campus3dCatalog"
+        @select="selectCampus3dItem"
+        @clear="clearCampus3dItem"
         @close="setCampus3dActive(false)"
       />
 
@@ -4800,6 +4830,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
       <!-- 视图切换 + 右侧工具栏：保持在顶部一行（工具栏靠右） -->
       <div class="campus-3d-switch-layer pointer-events-none absolute inset-x-3 top-3 z-[var(--z-overlay)] flex items-start justify-end gap-3 md:inset-x-4 md:top-4">
         <div
+          v-show="!campus3dActive"
           class="pointer-events-auto absolute left-1/2 top-0 hidden -translate-x-1/2 overflow-hidden rounded-md border border-white/40 bg-[var(--surface)] shadow-sm md:flex"
           role="group"
           aria-label="地图显示模式"
@@ -5140,7 +5171,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
       </div>
 
       <section
-        v-if="selectedArea"
+        v-if="selectedArea && !campus3dActive"
         class="absolute left-3 z-[var(--z-sheet)] w-[min(22rem,calc(100%-1.5rem))] rounded-lg border border-zinc-200 dark:border-zinc-800 bg-[var(--surface)] p-4 shadow-xl md:bottom-12 md:left-4"
         :class="mobileSheetState === 'collapsed' || selectedPoi
           ? 'bottom-[calc(var(--mobile-nav-height)+var(--mobile-dock-inset)+var(--mobile-dock-extra,0rem)+0.75rem)] md:bottom-12'
@@ -5190,7 +5221,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
       </section>
 
       <MapPlaceDetailsPanel
-        v-if="selectedPoi && panelIsDesktop"
+        v-if="selectedPoi && panelIsDesktop && !campus3dActive"
         variant="desktop"
         :place="selectedPoi"
         :category-label="categoryLabel(selectedPoi.category)"

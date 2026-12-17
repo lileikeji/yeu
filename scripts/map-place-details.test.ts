@@ -2,6 +2,9 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import test from 'node:test'
+import { mergePublicMapPlaces } from '../app/utils/public-catalog'
+import { amapImportedPlaces } from '../data/seeds/amap-imported-places'
+import { campusMapReferencePlaces } from '../data/seeds/preview-places'
 
 const pageSource = readFileSync(resolve('app/pages/map/index.vue'), 'utf8')
 // 选点后收起底部列表的行为搬进了 useMapPoi（selectPoi），断言跟着实现走。
@@ -14,11 +17,21 @@ const e2eFixtureSource = readFileSync(resolve('scripts/prepare-e2e-database.ts')
 // 展开/收起过渡期不暂停绘制、只冻结纹理上传；纹理降本都在这个 composable 里。
 const glassSource = readFileSync(resolve('app/composables/useMapGlassRefraction.ts'), 'utf8')
 
+test('操场旁的 18 号共和教学楼和 32 号共和楼保留各自的地图编号和地点 ID', () => {
+  const places = mergePublicMapPlaces(campusMapReferencePlaces, [], amapImportedPlaces)
+  const gonghe = places.filter(p => p.name === '共和教学楼' || p.name === '共和楼')
+  assert.deepEqual(gonghe.map(p => [p.name, p.officialPlanNumber, p.id]), [
+    ['共和教学楼', '18', 'amap-import-row-009'],
+    ['共和楼', '32', 'campus-map-32']
+  ])
+  assert.ok(gonghe[0]!.point)
+})
+
 test('map place details use compact mobile and desktop-only floating panels', () => {
   // 拆分后整棵面板只挂一份，variant 由 matchMedia 断点切换：两份并挂会把同一地点在 DOM 里渲染两遍。
   assert.equal(pageSource.match(/<MapPlaceDetailsPanel\b/g)?.length, 1)
   // T-028：手机不再有底部详情卡，整棵面板只挂桌面分支。
-  assert.match(pageSource, /v-if="selectedPoi && panelIsDesktop"/)
+  assert.match(pageSource, /v-if="selectedPoi && panelIsDesktop && !campus3dActive"/)
   assert.match(pageSource, /const PANEL_DESKTOP_MEDIA_QUERY = '\(min-width: 768px\)'/)
   assert.doesNotMatch(pageSource, /variant="mobile"/)
   assert.match(pageSource, /^\s+variant="desktop"$/m)

@@ -436,6 +436,8 @@ function normalizeName(value: string): string {
 
 function equivalentPlaceNames(value: string): string[] {
   const normalized = normalizeName(value)
+  // 校图 18 号与 32 号分属两栋楼，不能用“教学楼”和“楼”互换名称。
+  if (normalized === '共和教学楼' || normalized === '共和楼') return [normalized]
   const names = new Set([normalized])
 
   if (normalized.includes('教学楼')) {

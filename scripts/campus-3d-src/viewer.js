@@ -37,6 +37,15 @@ $('#options').addEventListener('click',e=>{
 const scene=new T.Scene()
 const camera=new T.OrthographicCamera(-1,1,1,-1,2,13000)
 const control=new OrbitControls(camera,canvas)
+if(document.body.classList.contains('embed')){
+  control.mouseButtons.LEFT=T.MOUSE.PAN
+  control.mouseButtons.RIGHT=T.MOUSE.ROTATE
+  control.touches.ONE=T.TOUCH.PAN
+  control.touches.TWO=T.TOUCH.DOLLY_ROTATE
+  $('#options p').textContent='单指平移 · 双指缩放或转动 · 点建筑查看'
+  $('footer .tips').textContent='拖动平移　右键旋转　滚轮缩放　点击建筑查看'
+  $('dialog p').textContent='单指平移，双指缩放或转动。电脑可用左键平移、右键旋转、滚轮缩放，按 Home 返回全校。'
+}
 control.minPolarAngle=.01
 control.maxPolarAngle=1.43
 control.screenSpacePanning=false
@@ -648,11 +657,22 @@ async function start(){
     }
   })
 
+  if(window.parent!==window){
+    for(const host of [$('#tours'),$('#journey #head')]){
+      const campus=document.createElement('button')
+      campus.textContent='精细校园'
+      campus.onclick=()=>window.parent.postMessage({type:'campus3d:campus'},location.origin)
+      host.prepend(campus)
+    }
+    $('#backMap').textContent='沿线地图'
+  }
   window.addEventListener('message',e=>{
-    if(e.origin!==window.location.origin)return
+    if(e.origin!==window.location.origin||e.source!==window.parent)return
     const msg=e.data
     if(!msg||typeof msg!=='object')return
-    if(msg.type==='campus3d:focus'){
+    if(msg.type==='campus3d:transit'){
+      $('#ride').click()
+    }else if(msg.type==='campus3d:focus'){
       focusByName(msg.name)
     }else if(msg.type==='campus3d:visibility'){
       const activeState=Boolean(msg.active)

@@ -1,18 +1,25 @@
 <script setup lang="ts">
+import type { Campus3dCatalog, Campus3dSelection } from '~/utils/campus3d-map'
+
 const props = defineProps<{
   active: boolean
-  focusPlaceName?: string | null
+  catalog: Campus3dCatalog
 }>()
 
 const emit = defineEmits<{
   close: []
   ready: []
+  select: [selection: Campus3dSelection]
+  clear: []
 }>()
 
-const iframeSrc = '/campus-3d/?v=v7.27m1&embed=1'
+const transitActive = ref(false)
+const iframeSrc = computed(() => transitActive.value
+  ? '/campus-3d/?v=v7.27m3&embed=1'
+  : '/campus-3d/v8/?embed=1')
 const frameRef = ref<HTMLIFrameElement | null>(null)
+const listening = ref(false)
 const iframeReady = ref(false)
-let lastSentFocus = ''
 
 function postToFrame(payload: Record<string, unknown>): void {
   if (!iframeReady.value) return
@@ -21,47 +28,52 @@ function postToFrame(payload: Record<string, unknown>): void {
   targetWindow.postMessage(payload, window.location.origin)
 }
 
-function syncFocusToFrame(rawName: string | null | undefined): void {
-  const name = rawName?.trim() ?? ''
-  if (!name || name === lastSentFocus) return
-  lastSentFocus = name
-  postToFrame({ type: 'campus3d:focus', name })
+function syncCatalog(): void {
+  if (!transitActive.value) postToFrame({ type: 'campus3d:catalog', ...props.catalog })
 }
 
 function handleMessage(event: MessageEvent): void {
   if (typeof window === 'undefined') return
   if (event.origin !== window.location.origin) return
   if (event.source !== frameRef.value?.contentWindow) return
-  const data = event.data as { type?: unknown } | null
+  const data = event.data as { type?: unknown, kind?: unknown, id?: unknown } | null
   if (!data || typeof data !== 'object') return
 
   if (data.type === 'campus3d:ready') {
     iframeReady.value = true
     emit('ready')
     postToFrame({ type: 'campus3d:visibility', active: props.active })
-    if (props.focusPlaceName) {
-      syncFocusToFrame(props.focusPlaceName)
+    if (transitActive.value) {
+      postToFrame({ type: 'campus3d:transit' })
+    } else {
+      syncCatalog()
     }
+  } else if (data.type === 'campus3d:select' || data.type === 'campus3d:clear') {
+    if (!props.active || !iframeReady.value || transitActive.value) return
+    if (data.type === 'campus3d:clear') emit('clear')
+    else if ((data.kind === 'poi' || data.kind === 'area') && typeof data.id === 'string') {
+      emit('select', { kind: data.kind, id: data.id })
+    }
+  } else if (data.type === 'campus3d:transit' || data.type === 'campus3d:campus') {
+    if (!props.active || !iframeReady.value) return
+    const transit = data.type === 'campus3d:transit'
+    if (transit === transitActive.value) return
+    iframeReady.value = false
+    transitActive.value = transit
   } else if (data.type === 'campus3d:close') {
     emit('close')
   }
 }
 
 watch(() => props.active, (active) => {
-  if (!iframeReady.value) return
   postToFrame({ type: 'campus3d:visibility', active })
-  if (active && props.focusPlaceName) {
-    syncFocusToFrame(props.focusPlaceName)
-  }
 })
 
-watch(() => props.focusPlaceName, (name) => {
-  if (!props.active || !iframeReady.value) return
-  syncFocusToFrame(name)
-})
+watch(() => props.catalog, syncCatalog)
 
 onMounted(() => {
   window.addEventListener('message', handleMessage)
+  listening.value = true
 })
 
 onBeforeUnmount(() => {
@@ -90,6 +102,8 @@ onBeforeUnmount(() => {
       </p>
     </div>
     <iframe
+      v-if="listening"
+      :key="iframeSrc"
       ref="frameRef"
       :src="iframeSrc"
       title="仰恩大学三维校园交互沙盘"
