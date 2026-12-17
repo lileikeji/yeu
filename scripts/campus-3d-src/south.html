@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>仰恩大学三维校园</title>
+<script>
+  const query = new URLSearchParams(location.search)
+  const spot = query.get('focus') === 'street' ? 'shops' : 'gate'
+  query.delete('focus')
+  location.replace('../?' + query + '#campus/' + spot)
+</script>
+<a href="../#campus/gate">进入校园南门</a>
+</html>

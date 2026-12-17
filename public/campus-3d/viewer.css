@@ -49,7 +49,13 @@ body.closeup>:is(header,aside,nav,section,footer,#tours,#pins,#busPin,#examples,
 body.embed header,#browse,#return2d,#options p{display:none}
 body.embed #examples{top:16px;left:16px;bottom:auto}
 body.embed #tours{top:62px;left:16px}
+body.embed #tours :is(#lakeView,#paths,#closeups){display:none}
 body.embed #survey{top:110px;left:16px}
+body.embed #journey #head button:first-child{background:#e4f0e7;color:#15463c;padding:8px;min-height:44px}
+body.embed #journey #backMap{order:1;border:none;padding:6px;margin-left:auto}
+body.embed #journey #head{gap:8px;padding:8px}
+body.embed #journey #head strong{font-size:14px}
+@media(min-width:768px) and (min-height:561px){body.embed:not(.journey,.inside,.closeup) #return2d{display:flex;align-items:center;gap:6px;position:absolute;right:var(--gap);bottom:42px;background:var(--paper);border-radius:12px;min-height:44px;padding:0 14px;box-shadow:var(--shade)}}
 body:is(.inside,.journey,.closeup) #options,body:has(#survey:not([hidden])) #options{display:none}
 @media(max-width:767px),(pointer:coarse) and (max-height:560px){
   body{--gap:10px;--paper:#fffef9;--shade:0 2px 9px #173e3421;overscroll-behavior:none;-webkit-tap-highlight-color:transparent}

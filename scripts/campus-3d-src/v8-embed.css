@@ -1,0 +1,116 @@
+#head {
+  grid-template-areas: "brand actions nav tools";
+  grid-template-columns: auto auto minmax(0,1fr) auto;
+  column-gap: clamp(8px, 1.2vw, 20px);
+}
+body[data-mode=campus] #dock { display: none }
+#brand { grid-area: brand }
+#rightHead { grid-area: tools }
+#nav { grid-area: nav; justify-content: center }
+#campusActions {
+  grid-area: actions;
+  display: flex;
+  gap: 3px;
+  align-items: center;
+}
+#campusActions :is(button,a) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 11px;
+  gap: 5px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--green);
+  white-space: nowrap;
+  border-radius: 11px;
+  text-decoration: none;
+  touch-action: manipulation;
+}
+#campusActions svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.8;
+}
+#campusActions #return2d { background: var(--green); color: white; padding-left: 7px }
+#campusActions #transitLink { background: var(--mint) }
+#campusActions [hidden] { display: none }
+#mapOutline { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1 }
+#mapOutline path { fill: #08a48b24; fill-rule: evenodd; stroke: #ffcf62; stroke-width: 2.5; stroke-linejoin: round; filter: drop-shadow(0 1px 2px #17382c99) }
+.cleanView #mapOutline { display: none }
+#labels .pin { max-width: min(210px, 55vw); text-overflow: ellipsis }
+#labels .pin.hasActivity::before, .listHit.hasActivity strong::after {
+  content: ""; display: inline-block; width: 7px; height: 7px; margin: 0 4px;
+  border-radius: 50%; background: #e85340; box-shadow: 0 0 0 1.5px white;
+}
+#panel.campusPanel.mapSelection {
+  flex-direction: column; background: var(--card); border: 1px solid #ffffffbf;
+  border-radius: 16px; box-shadow: var(--shadow); overflow: hidden; pointer-events: auto;
+}
+#mapDetails { display: grid; grid-template-columns: minmax(0,1fr) 44px; align-items: center; padding: 6px 6px 12px 16px }
+#mapDetails:has(+ .locationBox .actionPair [data-act=section]) { padding-bottom: 8px }
+#panel.mapSelection .locationBox { background: transparent; box-shadow: none; border: none }
+#mapDetails strong { font-size: 17px; line-height: 1.3; overflow-wrap: anywhere }
+#mapDetails small { grid-column: 1/-1; font-size: 12px; color: var(--sub); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden }
+#mapDetails button { width: 44px; height: 44px }
+#panel.mapSelection .locationBox > :not(.actionPair),
+#panel.mapSelection .locationBox:has([data-act=sources]) { display: none }
+#panel.mapSelection .locationBox { padding-top: 0 }
+#panel.mapSelection .actionPair { margin-top: 0 }
+body[data-mode=campus] #instructions { font-size: 12px; color: white; text-shadow: 0 1px 4px #163531 }
+@media (max-width:760px) {
+  #panel.campusPanel.mapSelection { bottom: calc(14px + var(--safeB)); width: min(330px, calc(100% - 24px)) }
+  #mapDetails { padding: 3px 6px 10px 14px }
+  #mapDetails strong { font-size: 15px }
+  #mapDetails small { -webkit-line-clamp: 1 }
+  #nav:not(.routeNav) { grid-template-columns: repeat(3, minmax(0,1fr)) }
+}
+@media (max-width:1370px) {
+  #searchOpen { width: 40px; justify-content: center; padding: 0; border: 0; background: transparent }
+  #searchOpen span, #searchOpen kbd { display: none }
+  #nav { gap: 5px }
+  #nav button { padding-inline: 6px; gap: 5px }
+}
+@media (max-width:1120px) {
+  #brand .wordmark { display: none }
+  #campusActions :is(button,a) { padding: 0 8px; font-size: 13px }
+  #head { column-gap: 6px }
+}
+@media (max-width:930px) {
+  #nav svg { display: none }
+  #nav button { padding-inline: 4px }
+  #nav { gap: 3px; margin: 0 }
+}
+@media (max-width:760px) and (min-height:541px) {
+  #head {
+    grid-template-areas: "actions actions tools" "brand nav nav";
+    grid-template-columns: auto 1fr auto;
+    grid-template-rows: 55px 47px;
+    padding-inline: max(10px,env(safe-area-inset-left)) max(10px,env(safe-area-inset-right));
+  }
+  #brand { min-width: 40px; height: 44px }
+  #brand .mark { width: 30px; height: 30px }
+  #nav button { padding: 0 }
+  #nav { justify-content: space-between }
+  #rightHead { gap: 0 }
+}
+@media (max-width:395px), (max-height:540px) and (max-width:720px) {
+  #campusActions svg { display: none }
+  #campusActions :is(button,a) { padding-inline: 6px }
+}
+@media (max-width:359px), (max-height:540px) and (max-width:610px) {
+  #campusActions :is(button,a) { padding-inline: 4px; font-size: 12px }
+  #head { padding-inline: 6px; column-gap: 2px }
+  #nav button { font-size: 12px; padding-inline: 1px }
+}
+@media (max-height:540px) and (max-width:530px) {
+  #head { grid-template-areas: "actions nav tools"; grid-template-columns: auto 1fr auto }
+  #brand { display: none }
+  #nav { justify-content: safe flex-start; overflow-x: auto; scrollbar-width: none }
+  #nav button { flex: none; min-width: 57px }
+}
