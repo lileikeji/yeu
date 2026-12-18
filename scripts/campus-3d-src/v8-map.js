@@ -44,5 +44,17 @@ window.campusMapEntry = (item, spots, byNumber, viewer) => {
   if (key === 'gate' && south === 'steps') shot = [1616, -765, 4, 32, 26, 34]
   const pin = key && (!paths.length || key === 'shops') && south !== 'bridge' && south !== 'steps'
     ? spots[key].p : shot && viewer.cam.position.clone().set(shot[0], shot[1], shot[2] + 5)
+  // 对面楼离入口很近，定位时用现场通道内的固定距离，之后仍由原相机自由控制。
+  if (item.id === 'amap-import-row-024') {
+    return { ...item, key, title, zone, paths, searchText: (item.searchText || '') + ' 项目路演厅 旧区报告厅',
+      shot: Object.assign([1889.285, -544.241, 15.9, 47.29, 21, 18], { approach: 18 }),
+      pin: viewer.cam.position.clone().set(1884.215, -539.561, 21.2) }
+  }
+  if (item.id === 'amap-import-row-023') {
+    return { ...item, key, title, zone, paths,
+      shot: Object.assign([1845.36, -545.54, 14, 29, 22, 34], { approach: 34 }),
+      pin: viewer.cam.position.clone().set(1849.417, -542.589, 14.4) }
+  }
+  if (item.id === 'amap-import-row-027') shot = Object.assign([1930.476, -534.632, 12.9, 227.29, 46, 24], { approach: 22 })
   return { ...item, key, title, zone, shot, pin, paths }
 }
