@@ -4,10 +4,10 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 // 和总图共用同一 canvas、相机、轨道控制器及逐帧渲染。局部 Z=0 为桥下路面。
 window.installCampusSouth = async viewer => {
   const base = '/campus-3d/v8/south/'
-  const [model, lights] = await Promise.all(['south.glb.gz', 'lights.json'].map(async file => {
+  const [model, lights] = await Promise.all(['south.glb.gz?v=v8r19', 'lights.json?v=v8r19'].map(async file => {
     const res = await fetch(base + file)
     if (!res.ok) throw Error(file + ' ' + res.status)
-    return file.endsWith('.json') ? res.json() : res.arrayBuffer()
+    return file.includes('.json') ? res.json() : res.arrayBuffer()
   }))
   const bytes = new Uint8Array(model)[0] === 31
     ? await new Response(new Blob([model]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()

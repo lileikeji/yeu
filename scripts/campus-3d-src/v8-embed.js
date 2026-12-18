@@ -143,7 +143,7 @@ window.mountCampusV8 = ({ viewer, spots, focus, state, redraw, labels, renderSea
     if (!southStarted && campus && Math.hypot(cam.position.x - 1584, cam.position.y + 748, cam.position.z) < 410) {
       southStarted = true
       const script = document.createElement('script')
-      script.src = './south/south.js'
+      script.src = './south/south.js?v=v8r19'
       function failed(error) {
         console.error('南门局部加载失败', error)
         toast('南门细节加载失败，已保留全校模型')
