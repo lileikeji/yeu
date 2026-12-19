@@ -86,6 +86,7 @@ patch('u.visible=v<h+191,d&&(d.visible=u.visible&&!r&&v<(a?163:293)', 'u.visible
 
 // 以实际相机变化覆盖惯性、滚轮、触控、飞行和室内外行走。静止后仅补绘一次。
 patch('this.forceLow=!1,this.U=', 'this.fullRatio=this.render.getPixelRatio(),this.forceLow=!1,this.U=')
+patch('innerWidth<780?1.75:1.55', 'innerWidth<780?2:1.55')
 patch('draw(t){if(this.frameID=0,!this.loaded)return;', `updateMotionQuality(){
   const camera = this.cam
   if (!this.lastPose) this.lastPose = camera.matrixWorld.clone()
@@ -101,7 +102,9 @@ patch('draw(t){if(this.frameID=0,!this.loaded)return;', `updateMotionQuality(){
   this.lastFov = camera.fov
   if (this.forceLow === !!this.settleTimer) return
   this.forceLow = !!this.settleTimer
-  this.render.setPixelRatio(this.forceLow ? Math.min(this.fullRatio, .9) : this.fullRatio)
+  this.render.setPixelRatio(this.forceLow
+    ? (innerWidth < 780 ? Math.min(this.fullRatio, 1.4) : Math.min(this.fullRatio, .9))
+    : this.fullRatio)
   this.render.getDrawingBufferSize(this.U.viewSize.value)
 }
 draw(t){if(this.frameID=0,!this.loaded)return;`)

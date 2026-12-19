@@ -10,6 +10,7 @@ const page = readFileSync(root + 'index.html', 'utf8')
 test('精细校园入口小于 1 MB，首屏不内嵌室内、地形或图集', () => {
   assert.ok(Buffer.byteLength(page) < 1_000_000, '精细版仍在首屏传输整座校园')
   assert.doesNotMatch(page, /id="bin-(outside|landscape|interior|grade|atlas)"/)
+  assert.ok(page.includes('innerWidth<780?2:1.55'))
   assert.match(page, /async obInside\(\)[\s\S]{0,300}await [^(]+\(["']interior["']\)/)
 })
 test('分包保留已验收的建筑、树木、路面高程、室内网格和无损贴图', () => {
