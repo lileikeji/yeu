@@ -46,6 +46,7 @@ patch('async mount(){let t=new Pr("outside");', `async mount(){
 patch('new Pr("landscape")', 'new Pr("landscape",landscape)')
 patch('new Pr("interior")', 'new Pr("interior",await loadPack("interior"))')
 patch('./south/south.js?v=v8r21', './south/south.js?v=v8r23')
+patch('https://cdn.huiliyill.cn/campus-3d/v8r22/south/', 'https://cdn.huiliyill.cn/campus-3d/v8r23/south/')
 
 // 仅在构建时为远景移动生成索引。沿用原树的顶点、颜色、法线与全部实例位置。
 const trees = JSON.parse(execFileSync('python', ['-B', '-c', `
