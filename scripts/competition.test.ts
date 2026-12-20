@@ -1006,9 +1006,10 @@ test('数据库：届次/赛程/表单字段可配置，预报名带自选天，
   const day2Entries = roundView(getAdminCompetitionPayload(client, musicId), 'prelim').entries
   assert.equal(day2Entries.find(entry => entry.singer.name === '现场甲')?.contestDay, 2)
 
-  // 换到跟今天无关的日子，才能稳定验证「非初赛日现场不收人」。
+  // 固定届次，避免运行当天恰好落在 12 月 20 日或 21 日。
   updateCompetitionEvent(client, event, {
     title: '新声歌手大赛',
+    edition: PINNED_EDITION,
     registrationOpen: true,
     dimensions: DEFAULT_COMPETITION_DIMENSIONS,
     schedule: [
