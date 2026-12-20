@@ -1,0 +1,142 @@
+// 输入为 R21 或 R26 的内嵌版目录。保留原件，生成网站入口和独立分包。
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { MeshoptSimplifier } from 'three/addons/libs/meshopt_simplifier.module.js'
+
+const [, , input, output] = process.argv
+if (!input || !output) throw Error('用法：node scripts/optimize-campus-v8.mjs <内嵌版目录> <精细校园目录>')
+let html = readFileSync(join(input, 'index.html'), 'utf8').replaceAll('\r\n', '\n')
+const south = readFileSync(join(input, 'south/south.js'), 'utf8').replaceAll('\r\n', '\n')
+
+function patch(from, to) {
+  if (html.indexOf(from) < 0 || html.indexOf(from) !== html.lastIndexOf(from)) throw Error('原包入口已变更 ' + from)
+  html = html.replace(from, () => to)
+}
+
+const assets = new Map()
+html = html.replace(/<script type="application\/octet-stream" id="bin-(outside|landscape|grade|interior|atlas)">([^<]+)<\/script>/g, (_, key, data) => {
+  assets.set(key === 'atlas' ? 'atlas.texture' : key + '.bin', Buffer.from(data.split(',').at(-1), 'base64'))
+  return ''
+})
+if (assets.size !== 5) throw Error('缺少精细校园分包')
+const game = html.includes('function campusPlay(')
+if (game) {
+  const radar = html.match(/<script type="application\/octet-stream" id="radarTexture">([^<]+)<\/script>/)
+  if (!radar) throw Error('缺少校园游戏雷达图')
+  assets.set('radar.webp', execFileSync('python', ['-B', '-c', `
+import io, sys
+from PIL import Image
+Image.open(io.BytesIO(sys.stdin.buffer.read())).save(sys.stdout.buffer, format='WEBP', quality=40, method=5)
+`], { input: Buffer.from(radar[1], 'base64') }))
+  patch(radar[0], '')
+  patch("  $('playPlan').setAttribute('href','data:image/webp;base64,'+$('radarTexture').textContent)\n", '')
+  patch('    models ||= actors(v,T)', `    if (!models) $('playPlan').setAttribute('href', assetRoot + 'radar.webp')
+    models ||= actors(v,T)`)
+}
+patch('可离线打开。', '')
+patch('function bc(i){', `
+const assetRoot = location.protocol === 'https:' && location.hostname.endsWith('.huiliyill.cn')
+  ? 'https://cdn.huiliyill.cn/campus-3d/${game ? 'v8r26' : 'v8r23'}/assets/' : './assets/'
+async function loadPack(name) {
+  const response = await fetch(assetRoot + name + '.bin')
+  if (!response.ok) throw Error(name + ' ' + response.status)
+  return new Uint8Array(await response.arrayBuffer())
+}
+let gradeBytes
+function bc(i){
+  if (i === 'grade') {
+    const field = ed(gradeBytes)
+    gradeBytes = null
+    return field
+  }
+`)
+patch('at("bin-atlas").textContent.trim()', 'assetRoot+"atlas.texture"')
+patch('constructor(t){let e=bc(t),n=new DataView(e.buffer,e.byteOffset)', 'constructor(t,bytes){let e=ed(bytes),n=new DataView(e.buffer,e.byteOffset)')
+patch('async mount(){let t=new Pr("outside");', `async mount(){
+  const [outside, landscape, heights] = await Promise.all(['outside','landscape','grade'].map(loadPack))
+  gradeBytes = heights
+  let t=new Pr("outside",outside);`)
+patch('new Pr("landscape")', 'new Pr("landscape",landscape)')
+patch('new Pr("interior")', 'new Pr("interior",await loadPack("interior"))')
+patch('./south/south.js?v=v8r21', './south/south.js?v=v8r23')
+if (game) {
+  patch("script.src = './south/south.js?v=v8r23'", `window.CAMPUS_3D_ASSET_BASE = location.protocol === 'https:' && location.hostname.endsWith('.huiliyill.cn')
+        ? 'https://cdn.huiliyill.cn/campus-3d/v8r23/south/'
+        : '/campus-3d/v8/south/'
+      script.src = './south/south.js?v=v8r23'`)
+} else {
+  patch('https://cdn.huiliyill.cn/campus-3d/v8r22/south/', 'https://cdn.huiliyill.cn/campus-3d/v8r23/south/')
+}
+
+// 仅在构建时为远景移动生成索引。沿用原树的顶点、颜色、法线与全部实例位置。
+const trees = JSON.parse(execFileSync('python', ['-B', '-c', `
+import sys, json, zlib
+from campus_pack import Pack
+pack = Pack(zlib.decompress(sys.stdin.buffer.read()))
+trees = {}
+for _, key, _ in pack.header['trees']:
+    vertices, _, faces = pack.read(key)
+    trees[key] = [vertices.ravel().tolist(), faces.ravel().tolist()]
+print(json.dumps(trees))
+`], { cwd: new URL('./campus-3d-src/', import.meta.url), input: assets.get('outside.bin'), encoding: 'utf8' }))
+await MeshoptSimplifier.ready
+const treeIndices = {}
+for (const [key, [vertices, faces]] of Object.entries(trees)) {
+  const [indices] = MeshoptSimplifier.simplify(Uint16Array.from(faces), Float32Array.from(vertices), 3, 96, .18, ['Prune'])
+  treeIndices[key] = Array.from(indices)
+}
+// 全景按树种合批。近景仍使用原包的 213 米分区和高清树冠。
+patch('this.veget=Os(this.world)', 'this.veget=Os(this.world),this.farVeget=Os(this.world)')
+patch('for(let[n,s,r]of t.treeInfo){', 'const treeIndices=' + JSON.stringify(treeIndices) + ';for(let[n,s,r]of t.treeInfo){')
+patch('if(s!==n&&t.read(s).computeVertexNormals(),t.read(n).computeVertexNormals(),o)for', `
+  const tree = t.read(s)
+  tree.computeVertexNormals()
+  if (s !== n) t.read(n).computeVertexNormals()
+  Fs(this.farVeget,tree,this.mats.main,r,{k:"forest",full:tree,light:tree.clone().setIndex(treeIndices[s])})
+  if(o)for`)
+patch(game ? 'r=this.soft,a=r||this.forceLow||this.moving===1||!!this.transition' : 'r=this.soft,a=r||this.moving===1||!!this.transition', 'r=this.soft,a=r||this.forceLow')
+patch(game ? 'let I=f*((r||this.forceLow)?1.86:1)' : 'let I=f*(r?1.86:1)', 'let I=f*(a?1.86:1)')
+patch('for(let{low:u,hi:d,p,far:g}of this.groves){', `
+  this.farVeget.visible = n === 'campus' && c > 1200 && this.cam.position.z > 300
+  this.veget.visible = !this.farVeget.visible
+  if (this.farVeget.visible) for (const tree of this.farVeget.children)
+    tree.geometry = this.forceLow ? tree.userData.light : tree.userData.full
+  if (this.veget.visible) for(let{low:u,hi:d,p,far:g}of this.groves){`)
+patch(game ? 'u.visible=v<(this.forceLow?720:h+191),d&&(d.visible=u.visible&&!r&&v<(this.forceLow?85:a?163:293)' : 'u.visible=v<h+191,d&&(d.visible=u.visible&&!r&&v<(a?163:293)', 'u.visible=v<(this.forceLow&&this.walking?720:h+191),d&&(d.visible=u.visible&&!r&&v<(a?85:293)')
+
+// 以实际相机变化覆盖惯性、滚轮、触控、飞行和室内外行走。静止后仅补绘一次。
+patch('this.forceLow=!1,this.U=', 'this.fullRatio=this.render.getPixelRatio(),this.forceLow=!1,this.U=')
+if (!game) patch('innerWidth<780?1.75:1.55', 'innerWidth<780?2:1.55')
+patch('draw(t){if(this.frameID=0,!this.loaded)return;', `updateMotionQuality(){
+  if (document.body.classList.contains('playing')) return
+  const camera = this.cam
+  if (!this.lastPose) this.lastPose = camera.matrixWorld.clone()
+  else if (this.lastFov !== camera.fov || this.lastPose.elements.some((value, i) =>
+    Math.abs(value - camera.matrixWorld.elements[i]) > (i >= 12 ? .001 : .00001))) {
+    this.lastPose.copy(camera.matrixWorld)
+    clearTimeout(this.settleTimer)
+    this.settleTimer = setTimeout(() => {
+      this.settleTimer = 0
+      this.request()
+    }, 160)
+  }
+  this.lastFov = camera.fov
+  if (this.forceLow === !!this.settleTimer) return
+  this.forceLow = !!this.settleTimer
+  this.render.setPixelRatio(this.forceLow
+    ? (innerWidth < 780 ? Math.min(this.fullRatio, 1.4) : Math.min(this.fullRatio, .9))
+    : this.fullRatio)
+  this.render.getDrawingBufferSize(this.U.viewSize.value)
+}
+draw(t){if(this.frameID=0,!this.loaded)return;`)
+patch('this.cam.updateMatrixWorld(),this.selectLOD(),this.shadowPass(this.needDepth),this.needDepth=!1,',
+  'this.cam.updateMatrixWorld(),this.updateMotionQuality(),this.selectLOD(),this.forceLow&&this.lastLight||(this.shadowPass(this.needDepth),this.needDepth=!1),')
+
+const base = 'let e="/campus-3d/v8/south/"'
+if (!south.includes(base)) throw Error('找不到南门资源入口')
+mkdirSync(join(output, 'assets'), { recursive: true })
+mkdirSync(join(output, 'south'), { recursive: true })
+for (const [file, bytes] of assets) writeFileSync(join(output, 'assets', file), bytes)
+writeFileSync(join(output, 'south/south.js'), south.replace(base, 'let e=window.CAMPUS_3D_ASSET_BASE||"/campus-3d/v8/south/"'))
+writeFileSync(join(output, 'index.html'), html)
