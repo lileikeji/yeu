@@ -2,10 +2,45 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { runInNewContext } from 'node:vm'
 import { inflateSync } from 'node:zlib'
 
 const root = 'public/campus-3d/v8/'
 const page = readFileSync(root + 'index.html', 'utf8')
+
+test('启动时读取的楼栋、图标和照片数据均可解码', () => {
+  const nodes = new Map([...page.matchAll(/<script [^>]*id="([^"]+)">([\s\S]*?)<\/script>/g)].map(m => [m[1], m[2]]))
+  for (const [, key] of page.matchAll(/JSON\.parse\(at\("([^"]+)"\)\.textContent\)/g)) {
+    assert.ok(nodes.has(key), key)
+    JSON.parse(nodes.get(key)!)
+  }
+  const decode = (key: string) => {
+    const data = nodes.get('bin-' + key)
+    assert.ok(data, key)
+    return JSON.parse(inflateSync(Buffer.from(data, 'base64')).toString())
+  }
+  const ids = decode('model').buildings.map((b: { id: string }) => b.id)
+  assert.equal(ids.length, 10)
+  assert.ok(ids.includes('gh') && ids.includes('jl'))
+  assert.ok(decode('icons').MapPin)
+  assert.equal(Object.keys(JSON.parse(nodes.get('photos')!)).length, 147)
+})
+
+test('南门上坡的车道和路肩沿用打包后沥青三角面的标高', () => {
+  const methods = page.slice(page.indexOf('loadHeights(){'), page.indexOf('findStart(t,e,'))
+  const field = inflateSync(readFileSync(root + 'assets/grade.bin'))
+  const ground = runInNewContext('new class { ' + methods + ' }', { bc: () => field })
+  ground.loadHeights()
+  for (const [x, y, z] of [
+    [1618.428528, -677.092019, 14.227377],
+    [1613.64676238, -672.01345399, 13.82565588],
+    [1614.404186, -671.632226, 14.057224],
+    [1621.715447, -669.312772, 15.393611]
+  ]) {
+    const actual = ground.grade(x, y)
+    assert.ok(Math.abs(actual - z) < .01, `${x}, ${y} 路面 ${z}，落脚点 ${actual}`)
+  }
+})
 
 test('精细校园入口小于 1 MB，首屏不内嵌室内、地形或图集', () => {
   assert.ok(Buffer.byteLength(page) < 1_000_000, '精细版仍在首屏传输整座校园')
@@ -15,7 +50,7 @@ test('精细校园入口小于 1 MB，首屏不内嵌室内、地形或图集', 
 })
 test('分包保留已验收的建筑、树木、路面高程、室内网格和无损贴图', () => {
   const hashes = {
-    'outside.bin': '4d6057eb380b8a74550c69ec5ba61a6fe379ef0140315c833f93a3e2159ed6e6',
+    'outside.bin': 'c40c56f8ff53abc9630e91b22ce82ff2fde13bd836476c81df3a7a266ff8402f',
     'landscape.bin': '20cb3f1fb8d6331d2744fbbc6c0328419e1996aae8cebc76fcb831f46caf2670',
     'grade.bin': '09ee40492c6b72cdfce49e86e145ad774d643cee8e5c8a807350dbfa136c509b',
     'interior.bin': '43cae8cdbfc2265ad6e56a127511dd69cc093e5596896a7ca31a454ef33c6132',
@@ -29,7 +64,7 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
 })
 
 test('游戏使用与校碑广场同版的外场、高程和按需加载的雷达图', () => {
-  assert.ok(page.includes('https://cdn.huiliyill.cn/campus-3d/v8r36/assets/'))
+  assert.ok(page.includes('https://cdn.huiliyill.cn/campus-3d/v8r37/assets/'))
   assert.ok(page.includes('campusPlay(st,'))
   assert.doesNotMatch(page, /id="radarTexture"/)
   assert.match(page, /function enter\(\)\{[^}]*assetRoot\s*\+\s*'radar\.webp'/)

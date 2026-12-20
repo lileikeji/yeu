@@ -2,6 +2,7 @@
 import { execFileSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { deflateSync } from 'node:zlib'
 import { MeshoptSimplifier } from 'three/addons/libs/meshopt_simplifier.module.js'
 import { addCampusWeather } from './campus-3d-src/weather-page.mjs'
 
@@ -44,9 +45,14 @@ if (photos) {
 const smallPhotos = html.match(/<script type="application\/json" id="smallPhotos">.*?<\/script>/s)
 if (smallPhotos) {
   html = html.replace(smallPhotos[0], '')
-  html = html.replaceAll('smallPhotos', 'ks')
+  patch('smallPhotos=JSON.parse(at("smallPhotos").textContent),', '')
+  html = html.replaceAll(',"",smallPhotos)', ')')
 }
-html = html.replace(/<script type="application\/octet-stream" id="bin-model">.*?<\/script>/s, '')
+const icons = html.match(/<script type="application\/json" id="icons">(.*?)<\/script>/s)
+if (icons) {
+  patch(icons[0], `<script type="application/octet-stream" id="bin-icons">${deflateSync(icons[1]).toString('base64')}</script>`)
+  patch('JSON.parse(at("icons").textContent)', 'JSON.parse(od.decode(bc("icons")))')
+}
 const game = html.includes('function campusPlay(')
 if (game) {
   const radar = html.match(/<script type="application\/octet-stream" id="radarTexture">([^<]+)<\/script>/)
@@ -64,7 +70,7 @@ Image.open(io.BytesIO(sys.stdin.buffer.read())).save(sys.stdout.buffer, format='
 patch('可离线打开。', '')
 patch('function bc(i){', `
 const assetRoot = location.protocol === 'https:' && location.hostname.endsWith('.huiliyill.cn')
-  ? 'https://cdn.huiliyill.cn/campus-3d/v8r36/assets/' : './assets/'
+  ? 'https://cdn.huiliyill.cn/campus-3d/v8r37/assets/' : './assets/'
 async function loadPack(name) {
   const response = await fetch(assetRoot + name + '.bin')
   if (!response.ok) throw Error(name + ' ' + response.status)
@@ -93,27 +99,48 @@ patch('async mount(){let t=new Pr("outside");', `async mount(){
   let t=new Pr("outside",outside);`)
 patch('new Pr("landscape")', 'new Pr("landscape",landscape)')
 patch('new Pr("interior")', 'new Pr("interior",await loadPack("interior"))')
-patch('./south/south.js?v=v8r21', './south/south.js?v=v8r36')
+patch('./south/south.js?v=v8r21', './south/south.js?v=v8r37')
 if (game) {
-  patch("script.src = './south/south.js?v=v8r36'", `window.CAMPUS_3D_ASSET_BASE = location.protocol === 'https:' && location.hostname.endsWith('.huiliyill.cn')
-        ? 'https://cdn.huiliyill.cn/campus-3d/v8r36/south/'
+  patch("script.src = './south/south.js?v=v8r37'", `window.CAMPUS_3D_ASSET_BASE = location.protocol === 'https:' && location.hostname.endsWith('.huiliyill.cn')
+        ? 'https://cdn.huiliyill.cn/campus-3d/v8r37/south/'
         : '/campus-3d/v8/south/'
-      script.src = './south/south.js?v=v8r36'`)
+      script.src = './south/south.js?v=v8r37'`)
 } else {
-  patch('https://cdn.huiliyill.cn/campus-3d/v8r22/south/', 'https://cdn.huiliyill.cn/campus-3d/v8r36/south/')
+  patch('https://cdn.huiliyill.cn/campus-3d/v8r22/south/', 'https://cdn.huiliyill.cn/campus-3d/v8r37/south/')
 }
 
-// 仅在构建时为远景移动生成索引。沿用原树的顶点、颜色、法线与全部实例位置。
-const trees = JSON.parse(execFileSync('python', ['-B', '-c', `
+// 从同一个外景分包提取远景树木和桥头沥青面，涵盖路肩及岔路。
+const { trees, bend } = JSON.parse(execFileSync('python', ['-B', '-c', `
 import sys, json, zlib
-from campus_pack import Pack
+from campus_pack import Pack, transform
 pack = Pack(zlib.decompress(sys.stdin.buffer.read()))
 trees = {}
 for _, key, _ in pack.header['trees']:
     vertices, _, faces = pack.read(key)
     trees[key] = [vertices.ravel().tolist(), faces.ravel().tolist()]
-print(json.dumps(trees))
+bend = []
+for key, _, _, _, _, label, pose, _ in pack.header['uses']:
+    if not label.startswith('南门实拍 · 桥头弯坡'):
+        continue
+    vertices, colors, faces = pack.read(key)
+    local = transform(transform(vertices, pose), [1584, -712, 0, 31], True)
+    # 消除网格量化带来的亚毫米间隙，与前段坡面共用 x=46 的接缝。
+    local[abs(local[:, 0] - 46) < .001, 0] = 46
+    asphalt = faces[(colors[faces[:, 0]] == [82, 86, 87, 18]).all(axis=1)]
+    for (a, b, c), (p, q, d) in asphalt.reshape(-1, 2, 3):
+        assert a == p and c == q
+        bend.append(local[[b, a, c, d]].round(6).tolist())
+print(json.dumps(dict(trees=trees, bend=bend)))
 `], { cwd: new URL('./campus-3d-src/', import.meta.url), input: assets.get('outside.bin'), encoding: 'utf8' }))
+if (html.includes('southEastRows = ')) {
+  if (!bend.length) throw Error('缺少南门弯道沥青面')
+  const rows = html.match(/southEastRows = .*\nsouthWestRows = (\[[\s\S]*?\n\])/)
+  const west = JSON.parse(rows[1])
+  const westQuads = west.slice(1).map((row, i) => [...west[i], ...row])
+  patch(rows[0], `southEastRows = ${JSON.stringify(bend)}\nsouthWestRows = ${JSON.stringify(westQuads)}`)
+  patch('x>=46 && x<71 && y>3 && y<19', 'x>=46 && x<71 && y>2 && y<19.1')
+  patch('for(let i=1;i<rows.length;i++){\n      const [a,b]=rows[i-1], [c,d]=rows[i]', 'for (const [a,b,c,d] of rows) {')
+}
 await MeshoptSimplifier.ready
 const treeIndices = {}
 for (const [key, [vertices, faces]] of Object.entries(trees)) {
