@@ -1,4 +1,4 @@
-// 输入为 R21 或 R26 的内嵌版目录。保留原件，生成网站入口和独立分包。
+// 输入为 R21、R26 或 R29 的内嵌版目录。保留原件，生成网站入口和独立分包。
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -21,6 +21,19 @@ html = html.replace(/<script type="application\/octet-stream" id="bin-(outside|l
 })
 if (assets.size !== 5) throw Error('缺少精细校园分包')
 const game = html.includes('function campusPlay(')
+const survey = html.includes('id="road29"')
+const assetVersion = survey ? 'v8r29' : game ? 'v8r26' : 'v8r23'
+const southVersion = survey ? 'v8r29' : 'v8r23'
+if (survey) {
+  for (const name of ['survey28', 'road29', 'fold29']) {
+    const tag = html.match(new RegExp(`<script type="application/octet-stream" id="${name}">data:image/webp;base64,([^<]+)</script>`))
+    if (!tag) throw Error('缺少实拍校准贴图 ' + name)
+    // 与 atlas.texture 一样保留原图集像素，路面贴图由南门场景按需加载。
+    assets.set(name + '.texture', Buffer.from(tag[1], 'base64'))
+    patch(tag[0], '')
+    patch(`at(${name === 'road29' ? "'road29'" : JSON.stringify(name)}).textContent.trim()`, `assetRoot+"${name}.texture"`)
+  }
+}
 if (game) {
   const radar = html.match(/<script type="application\/octet-stream" id="radarTexture">([^<]+)<\/script>/)
   if (!radar) throw Error('缺少校园游戏雷达图')
@@ -37,7 +50,7 @@ Image.open(io.BytesIO(sys.stdin.buffer.read())).save(sys.stdout.buffer, format='
 patch('可离线打开。', '')
 patch('function bc(i){', `
 const assetRoot = location.protocol === 'https:' && location.hostname.endsWith('.huiliyill.cn')
-  ? 'https://cdn.huiliyill.cn/campus-3d/${game ? 'v8r26' : 'v8r23'}/assets/' : './assets/'
+  ? 'https://cdn.huiliyill.cn/campus-3d/${assetVersion}/assets/' : './assets/'
 async function loadPack(name) {
   const response = await fetch(assetRoot + name + '.bin')
   if (!response.ok) throw Error(name + ' ' + response.status)
@@ -59,13 +72,13 @@ patch('async mount(){let t=new Pr("outside");', `async mount(){
   let t=new Pr("outside",outside);`)
 patch('new Pr("landscape")', 'new Pr("landscape",landscape)')
 patch('new Pr("interior")', 'new Pr("interior",await loadPack("interior"))')
-patch('./south/south.js?v=v8r21', './south/south.js?v=v8r23')
 if (game) {
-  patch("script.src = './south/south.js?v=v8r23'", `window.CAMPUS_3D_ASSET_BASE = location.protocol === 'https:' && location.hostname.endsWith('.huiliyill.cn')
-        ? 'https://cdn.huiliyill.cn/campus-3d/v8r23/south/'
+  patch(`script.src = './south/south.js?v=${survey ? 'v8r31' : 'v8r21'}'`, `window.CAMPUS_3D_ASSET_BASE = location.protocol === 'https:' && location.hostname.endsWith('.huiliyill.cn')
+        ? 'https://cdn.huiliyill.cn/campus-3d/${southVersion}/south/'
         : '/campus-3d/v8/south/'
-      script.src = './south/south.js?v=v8r23'`)
+      script.src = './south/south.js?v=${southVersion}'`)
 } else {
+  patch('./south/south.js?v=v8r21', './south/south.js?v=v8r23')
   patch('https://cdn.huiliyill.cn/campus-3d/v8r22/south/', 'https://cdn.huiliyill.cn/campus-3d/v8r23/south/')
 }
 
@@ -138,5 +151,8 @@ if (!south.includes(base)) throw Error('找不到南门资源入口')
 mkdirSync(join(output, 'assets'), { recursive: true })
 mkdirSync(join(output, 'south'), { recursive: true })
 for (const [file, bytes] of assets) writeFileSync(join(output, 'assets', file), bytes)
+if (survey) for (const file of ['south.glb.gz', 'lights.json']) {
+  writeFileSync(join(output, 'south', file), readFileSync(join(input, 'south', file)))
+}
 writeFileSync(join(output, 'south/south.js'), south.replace(base, 'let e=window.CAMPUS_3D_ASSET_BASE||"/campus-3d/v8/south/"'))
 writeFileSync(join(output, 'index.html'), html)
