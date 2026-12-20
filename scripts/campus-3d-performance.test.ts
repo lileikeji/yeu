@@ -15,9 +15,9 @@ test('精细校园入口小于 1 MB，首屏不内嵌室内、地形或图集', 
 })
 test('分包保留已验收的建筑、树木、路面高程、室内网格和无损贴图', () => {
   const hashes = {
-    'outside.bin': 'd55184deaac1f068abde3fe54142acc205900ba2a91d0a72858132fdbcfd757c',
-    'landscape.bin': 'ce2ed56c09f2f3327a5f664297a434dba77a759b7c334f584a2fbb32b5f1d316',
-    'grade.bin': 'bb78e7c88cd88130b05b49ec144fe6b6287ff91f9677859273492ff32dfc90db',
+    'outside.bin': '4d6057eb380b8a74550c69ec5ba61a6fe379ef0140315c833f93a3e2159ed6e6',
+    'landscape.bin': '20cb3f1fb8d6331d2744fbbc6c0328419e1996aae8cebc76fcb831f46caf2670',
+    'grade.bin': '09ee40492c6b72cdfce49e86e145ad774d643cee8e5c8a807350dbfa136c509b',
     'interior.bin': '43cae8cdbfc2265ad6e56a127511dd69cc093e5596896a7ca31a454ef33c6132',
     'atlas.texture': 'a59d82137ecb296073137c459a3a7d08f30672a0b239b1b40b3f694358340548'
   }
@@ -29,7 +29,7 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
 })
 
 test('游戏使用与校碑广场同版的外场、高程和按需加载的雷达图', () => {
-  assert.ok(page.includes('https://cdn.huiliyill.cn/campus-3d/v8r26/assets/'))
+  assert.ok(page.includes('https://cdn.huiliyill.cn/campus-3d/v8r36/assets/'))
   assert.ok(page.includes('campusPlay(st,'))
   assert.doesNotMatch(page, /id="radarTexture"/)
   assert.match(page, /function enter\(\)\{[^}]*assetRoot\s*\+\s*'radar\.webp'/)

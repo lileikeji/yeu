@@ -186,6 +186,27 @@ export function presignCosGet(config: CosConfig, key: string, expiresIn = 6 * 60
   return `https://${config.cdnHost}${pathname}?${contentQuery}`
 }
 
+/**
+ * 服务端自己读对象用的地址（ffprobe 探测、转码取源、生成海报、打包 zip）。
+ *
+ * 必须钉在 COS 源站域名上：生产 CVM 与桶同地域，走内网不计流量费；若让它跟着
+ * `presignCosGet` 走 CDN 域名，服务器会把几百 MB 的视频再从公网拉一遍，
+ * CDN 流量与 CVM 出流量两头计费，等于把内网免费的读放大成两份外网成本。
+ */
+export function presignCosGetInternal(
+  config: CosConfig,
+  key: string,
+  expiresIn = 600,
+  contentType?: string
+): string {
+  return signCosUrl(config, {
+    method: 'GET',
+    key,
+    expiresIn,
+    params: { 'response-content-type': contentType || contentTypeForKey(key) }
+  })
+}
+
 /** 按展示文件名（姓名《曲目》.ext）推断播放用的 MIME。 */
 export function contentTypeForName(name: string | null | undefined, fallbackKey?: string): string {
   const value = String(name || '').trim()

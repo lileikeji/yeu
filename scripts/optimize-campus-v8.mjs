@@ -1,8 +1,9 @@
 // 输入为 R21 或 R26 的内嵌版目录。保留原件，生成网站入口和独立分包。
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { MeshoptSimplifier } from 'three/addons/libs/meshopt_simplifier.module.js'
+import { addCampusWeather } from './campus-3d-src/weather-page.mjs'
 
 const [, , input, output] = process.argv
 if (!input || !output) throw Error('用法：node scripts/optimize-campus-v8.mjs <内嵌版目录> <精细校园目录>')
@@ -20,6 +21,32 @@ html = html.replace(/<script type="application\/octet-stream" id="bin-(outside|l
   return ''
 })
 if (assets.size !== 5) throw Error('缺少精细校园分包')
+for (const [id, file] of [['survey28', 'survey28.texture'], ['road29', 'road29.texture'], ['fold29', 'fold29.texture']]) {
+  const match = html.match(new RegExp(`<script type="application/octet-stream" id="${id}">(.*?)<\\/script>`, 's'))
+  if (!match) continue
+  assets.set(file, Buffer.from(match[1].split(',').at(-1), 'base64'))
+  html = html.replace(match[0], '')
+}
+const photos = html.match(/<script type="application\/json" id="photos">(.*?)<\/script>/s)
+const photoFiles = new Map()
+if (photos) {
+  const photoMap = JSON.parse(photos[1])
+  for (const [id, dataUrl] of Object.entries(photoMap)) {
+    const match = String(dataUrl).match(/^data:image\/(webp|png|jpe?g);base64,(.+)$/s)
+    if (!match) throw Error('照片资源格式不支持 ' + id)
+    const extension = match[1] === 'jpeg' ? 'jpg' : match[1]
+    const file = `${id}.${extension}`
+    photoFiles.set(file, Buffer.from(match[2], 'base64'))
+    photoMap[id] = `./photos/${file}`
+  }
+  html = html.replace(photos[0], `<script type="application/json" id="photos">${JSON.stringify(photoMap)}</script>`)
+}
+const smallPhotos = html.match(/<script type="application\/json" id="smallPhotos">.*?<\/script>/s)
+if (smallPhotos) {
+  html = html.replace(smallPhotos[0], '')
+  html = html.replaceAll('smallPhotos', 'ks')
+}
+html = html.replace(/<script type="application\/octet-stream" id="bin-model">.*?<\/script>/s, '')
 const game = html.includes('function campusPlay(')
 if (game) {
   const radar = html.match(/<script type="application\/octet-stream" id="radarTexture">([^<]+)<\/script>/)
@@ -37,7 +64,7 @@ Image.open(io.BytesIO(sys.stdin.buffer.read())).save(sys.stdout.buffer, format='
 patch('可离线打开。', '')
 patch('function bc(i){', `
 const assetRoot = location.protocol === 'https:' && location.hostname.endsWith('.huiliyill.cn')
-  ? 'https://cdn.huiliyill.cn/campus-3d/${game ? 'v8r26' : 'v8r23'}/assets/' : './assets/'
+  ? 'https://cdn.huiliyill.cn/campus-3d/v8r36/assets/' : './assets/'
 async function loadPack(name) {
   const response = await fetch(assetRoot + name + '.bin')
   if (!response.ok) throw Error(name + ' ' + response.status)
@@ -52,6 +79,13 @@ function bc(i){
   }
 `)
 patch('at("bin-atlas").textContent.trim()', 'assetRoot+"atlas.texture"')
+for (const [from, to] of [
+  ['at("fold29").textContent.trim()', 'assetRoot+"fold29.texture"'],
+  ['at("survey28").textContent.trim()', 'assetRoot+"survey28.texture"'],
+  ["at('road29').textContent.trim()", 'assetRoot+"road29.texture"']
+]) {
+  if (html.includes(from)) patch(from, to)
+}
 patch('constructor(t){let e=bc(t),n=new DataView(e.buffer,e.byteOffset)', 'constructor(t,bytes){let e=ed(bytes),n=new DataView(e.buffer,e.byteOffset)')
 patch('async mount(){let t=new Pr("outside");', `async mount(){
   const [outside, landscape, heights] = await Promise.all(['outside','landscape','grade'].map(loadPack))
@@ -59,14 +93,14 @@ patch('async mount(){let t=new Pr("outside");', `async mount(){
   let t=new Pr("outside",outside);`)
 patch('new Pr("landscape")', 'new Pr("landscape",landscape)')
 patch('new Pr("interior")', 'new Pr("interior",await loadPack("interior"))')
-patch('./south/south.js?v=v8r21', './south/south.js?v=v8r23')
+patch('./south/south.js?v=v8r21', './south/south.js?v=v8r36')
 if (game) {
-  patch("script.src = './south/south.js?v=v8r23'", `window.CAMPUS_3D_ASSET_BASE = location.protocol === 'https:' && location.hostname.endsWith('.huiliyill.cn')
-        ? 'https://cdn.huiliyill.cn/campus-3d/v8r23/south/'
+  patch("script.src = './south/south.js?v=v8r36'", `window.CAMPUS_3D_ASSET_BASE = location.protocol === 'https:' && location.hostname.endsWith('.huiliyill.cn')
+        ? 'https://cdn.huiliyill.cn/campus-3d/v8r36/south/'
         : '/campus-3d/v8/south/'
-      script.src = './south/south.js?v=v8r23'`)
+      script.src = './south/south.js?v=v8r36'`)
 } else {
-  patch('https://cdn.huiliyill.cn/campus-3d/v8r22/south/', 'https://cdn.huiliyill.cn/campus-3d/v8r23/south/')
+  patch('https://cdn.huiliyill.cn/campus-3d/v8r22/south/', 'https://cdn.huiliyill.cn/campus-3d/v8r36/south/')
 }
 
 // 仅在构建时为远景移动生成索引。沿用原树的顶点、颜色、法线与全部实例位置。
@@ -137,6 +171,12 @@ const base = 'let e="/campus-3d/v8/south/"'
 if (!south.includes(base)) throw Error('找不到南门资源入口')
 mkdirSync(join(output, 'assets'), { recursive: true })
 mkdirSync(join(output, 'south'), { recursive: true })
+if (photoFiles.size) mkdirSync(join(output, 'photos'), { recursive: true })
 for (const [file, bytes] of assets) writeFileSync(join(output, 'assets', file), bytes)
+for (const [file, bytes] of photoFiles) writeFileSync(join(output, 'photos', file), bytes)
+for (const file of ['south.glb.gz', 'lights.json']) {
+  const source = join(input, 'south', file)
+  if (existsSync(source)) copyFileSync(source, join(output, 'south', file))
+}
 writeFileSync(join(output, 'south/south.js'), south.replace(base, 'let e=window.CAMPUS_3D_ASSET_BASE||"/campus-3d/v8/south/"'))
-writeFileSync(join(output, 'index.html'), html)
+writeFileSync(join(output, 'index.html'), addCampusWeather(html))

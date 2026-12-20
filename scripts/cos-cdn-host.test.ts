@@ -103,6 +103,20 @@ test('cdnd 模式缺 COS_CDN_AUTH_KEY 时退回不带签名', async () => {
   })
 })
 
+test('服务端自读地址钉死 COS 源站，即使全站已切 CDN', async () => {
+  const authKey = 'cdn-typed-fixture-key-not-a-secret'
+  await withCosEnv({ COS_CDN_HOST: 'cdn.example.com', COS_CDN_SIGNED: 'cdnd', COS_CDN_AUTH_KEY: authKey }, (config, api) => {
+    const browserUrl = new URL(api.presignCosGet(config, OBJECT_KEY))
+    assert.equal(browserUrl.host, 'cdn.example.com', '浏览器地址走 CDN')
+    const internalUrl = new URL(api.presignCosGetInternal(config, OBJECT_KEY, 600, 'video/mp4'))
+    assert.equal(internalUrl.host, 'demo-bucket-1250000000.cos.ap-shanghai.myqcloud.com', '服务端取源必须回源站内网')
+    assert.equal(internalUrl.pathname, ENCODED_PATH)
+    assert.equal(internalUrl.searchParams.get('response-content-type'), 'video/mp4')
+    assert.ok(internalUrl.searchParams.get('q-signature'), '回源站仍要 COS 签名，桶是私有读')
+    assert.equal(internalUrl.searchParams.get('sign'), null, '不应混入 CDN TypeD 参数')
+  })
+})
+
 test('直传 PUT 始终走 COS 源站，不受 CDN 域名影响', async () => {
   await withCosEnv({ COS_CDN_HOST: 'cdn.example.com' }, (config, api) => {
     const url = new URL(api.presignCosPut(config, OBJECT_KEY))

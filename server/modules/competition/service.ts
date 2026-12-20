@@ -48,6 +48,7 @@ import {
   newAccompanimentKey,
   posterKeyOf,
   presignCosGet,
+  presignCosGetInternal,
   presignCosMultipartPart,
   presignCosPut,
   putCosObject,
@@ -7017,7 +7018,7 @@ async function normalizeFinalSongVideo(
   const originalSize = head?.size ?? 0
   const untouched = { key, size: originalSize, extension, original: null }
   if (extension === 'zip') return untouched
-  const playableUrl = presignCosGet(config, key, 300, FINAL_SONG_MIME_BY_EXTENSION[extension] ?? 'video/mp4')
+  const playableUrl = presignCosGetInternal(config, key, 300, FINAL_SONG_MIME_BY_EXTENSION[extension] ?? 'video/mp4')
   const probe = await probeVideoCodec(playableUrl)
   if (!probe.unavailable && !probe.codec) {
     await deleteCosObject(config, key)
@@ -7043,7 +7044,7 @@ async function normalizeFinalSongVideo(
       'key'
     )
   }
-  await writeFinalSongVideoPoster(config, converted.key, presignCosGet(config, converted.key, 300, 'video/mp4'))
+  await writeFinalSongVideoPoster(config, converted.key, presignCosGetInternal(config, converted.key, 300, 'video/mp4'))
   return {
     key: converted.key,
     size: converted.size,
@@ -7066,7 +7067,7 @@ async function transcodeCosVideoToMp4(
   const source = join(dir, `input.${extension.replace(/[^a-z0-9]/gi, '') || 'bin'}`)
   const target = join(dir, 'output.mp4')
   try {
-    const response = await fetch(presignCosGet(config, key, 600, 'video/mp4'))
+    const response = await fetch(presignCosGetInternal(config, key, 600, 'video/mp4'))
     if (!response.ok || !response.body) return null
     await pipeline(Readable.fromWeb(response.body as Parameters<typeof Readable.fromWeb>[0]), createWriteStream(source))
     // H.264 源先试换封装（秒级，音频顺手转 AAC）；换封装失败再整段转码。
@@ -7823,7 +7824,7 @@ export function resolveAccompanimentTarget(
 /** 从 COS 取回 → 转 mp3 → 传回同一个桶，返回新的 key 与大小；失败回 null。 */
 async function transcodeCosObjectToMp3(config: CosConfig, key: string): Promise<{ key: string, size: number } | null> {
   try {
-    const response = await fetch(presignCosGet(config, key, 600))
+    const response = await fetch(presignCosGetInternal(config, key, 600))
     if (!response.ok) return null
     const source = new Uint8Array(await response.arrayBuffer())
     const extension = (key.split('.').at(-1) || 'bin').toLowerCase()
@@ -7842,7 +7843,7 @@ async function sniffCosAudioExtension(key: string): Promise<string | null> {
   const config = cosConfig()
   if (!config) return null
   try {
-    const response = await fetch(presignCosGet(config, key, 120), { headers: { Range: 'bytes=0-15' } })
+    const response = await fetch(presignCosGetInternal(config, key, 120), { headers: { Range: 'bytes=0-15' } })
     if (!response.ok) return null
     const bytes = new Uint8Array(await response.arrayBuffer())
     return detectUploadedAudioType(bytes)
@@ -7982,7 +7983,7 @@ export async function submitAccompanimentByThreeFactors(
 
 /** 从对象存储边拉边给 zip 写：单条决赛视频 450MB，整块进内存会把生产机打死。 */
 async function* streamCosObject(config: CosConfig, key: string): AsyncIterable<Uint8Array> {
-  const response = await fetch(presignCosGet(config, key, 900))
+  const response = await fetch(presignCosGetInternal(config, key, 900))
   if (!response.ok || !response.body) throw new Error(`COS 读取失败：${response.status}`)
   const stream = Readable.fromWeb(response.body as Parameters<typeof Readable.fromWeb>[0])
   for await (const chunk of stream) yield chunk as Uint8Array
@@ -8133,7 +8134,7 @@ export async function buildAccompanimentArchive(
     const fileName = displayName || accompanimentDisplayName(singer.name, song, extension)
     try {
       const data = cosKey && config
-        ? new Uint8Array(await (await fetch(presignCosGet(config, cosKey, 900))).arrayBuffer())
+        ? new Uint8Array(await (await fetch(presignCosGetInternal(config, cosKey, 900))).arrayBuffer())
         : await readFile(join(directory, url.split('/').at(-1) ?? ''))
       files.push({ name: `${folder}/${sanitizeFileName(fileName)}`, data })
     } catch {
