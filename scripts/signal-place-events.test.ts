@@ -72,7 +72,7 @@ const LIBRARY = { name: '图书馆', slug: 'library' }
 
 function upcomingTitle(daysAhead: number): string {
   const date = new Date(NOW + daysAhead * 24 * HOUR)
-  return `${date.getMonth() + 1}月${date.getDate()}日 学术讲座：AI 与校园生活`
+  return `${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日 学术讲座：AI 与校园生活`
 }
 
 test('place-events: 按 slug 反查挂在该点位的已发布事件，未来日期标预告', () => {

@@ -87,7 +87,7 @@ function insertSignal(
 
 function upcomingTitle(daysAhead: number): string {
   const date = new Date(NOW + daysAhead * DAY)
-  return `${date.getMonth() + 1}月${date.getDate()}日 学术讲座`
+  return `${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日 学术讲座`
 }
 
 test('place-feed: 活动与信号事件合并，按未开始/已开始分组且时间新的在前', () => {
