@@ -77,7 +77,7 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
 })
 
 test('游戏使用与校碑广场同版的外场、高程和按需加载的雷达图', () => {
-  assert.ok(page.includes('https://cdn.huiliyill.cn/campus-3d/v8r39/assets/'))
+  assert.ok(page.includes('https://cdn.huiliyill.cn/campus-3d/v8r40/assets/'))
   assert.ok(page.includes('campusPlay(st,'))
   assert.doesNotMatch(page, /id="radarTexture"/)
   assert.match(page, /function enter\(\)\{[^}]*assetRoot\s*\+\s*'radar\.webp'/)
