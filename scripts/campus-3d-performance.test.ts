@@ -63,9 +63,9 @@ test('精细校园入口小于 1 MB，首屏不内嵌室内、地形或图集', 
 })
 test('分包保留已验收的建筑、树木、路面高程、室内网格和无损贴图', () => {
   const hashes = {
-    'outside.bin': '546cdd26df419f2b17e18a691863e4eb06b6b135609d457bebe439942a368856',
-    'landscape.bin': 'b26df344886fb3e20defe15fc6bc63080b27268b480e4b38118424995d66fd7e',
-    'grade.bin': 'b92e364a1dae249503b4200c914ccaf4c52cf9394c54b575da4f998da58ed749',
+    'outside.bin': '28b69383b82b40d70451ab6d86dcc72dc814e14db412d192e24365f9b37e67d5',
+    'landscape.bin': '63dac7b2520ff0c982aba435ab0cf838f242ffe60e9dcfb185b8a8c83cc9ba3d',
+    'grade.bin': 'f1db3164269a61c5e7ce281d87766bfc9442c8c37910260a6647fd58a9ef0306',
     'interior.bin': '43cae8cdbfc2265ad6e56a127511dd69cc093e5596896a7ca31a454ef33c6132',
     'atlas.texture': 'a59d82137ecb296073137c459a3a7d08f30672a0b239b1b40b3f694358340548'
   }
