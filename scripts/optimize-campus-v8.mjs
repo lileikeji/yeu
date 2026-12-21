@@ -70,7 +70,7 @@ Image.open(io.BytesIO(sys.stdin.buffer.read())).save(sys.stdout.buffer, format='
 patch('可离线打开。', '')
 patch('function bc(i){', `
 const assetRoot = location.protocol === 'https:' && location.hostname.endsWith('.huiliyill.cn')
-  ? 'https://cdn.huiliyill.cn/campus-3d/v8r37/assets/' : './assets/'
+  ? 'https://cdn.huiliyill.cn/campus-3d/v8r38/assets/' : './assets/'
 async function loadPack(name) {
   const response = await fetch(assetRoot + name + '.bin')
   if (!response.ok) throw Error(name + ' ' + response.status)
@@ -99,14 +99,14 @@ patch('async mount(){let t=new Pr("outside");', `async mount(){
   let t=new Pr("outside",outside);`)
 patch('new Pr("landscape")', 'new Pr("landscape",landscape)')
 patch('new Pr("interior")', 'new Pr("interior",await loadPack("interior"))')
-patch('./south/south.js?v=v8r21', './south/south.js?v=v8r37')
+patch('./south/south.js?v=v8r21', './south/south.js?v=v8r38')
 if (game) {
-  patch("script.src = './south/south.js?v=v8r37'", `window.CAMPUS_3D_ASSET_BASE = location.protocol === 'https:' && location.hostname.endsWith('.huiliyill.cn')
-        ? 'https://cdn.huiliyill.cn/campus-3d/v8r37/south/'
+  patch("script.src = './south/south.js?v=v8r38'", `window.CAMPUS_3D_ASSET_BASE = location.protocol === 'https:' && location.hostname.endsWith('.huiliyill.cn')
+        ? 'https://cdn.huiliyill.cn/campus-3d/v8r38/south/'
         : '/campus-3d/v8/south/'
-      script.src = './south/south.js?v=v8r37'`)
+      script.src = './south/south.js?v=v8r38'`)
 } else {
-  patch('https://cdn.huiliyill.cn/campus-3d/v8r22/south/', 'https://cdn.huiliyill.cn/campus-3d/v8r37/south/')
+  patch('https://cdn.huiliyill.cn/campus-3d/v8r22/south/', 'https://cdn.huiliyill.cn/campus-3d/v8r38/south/')
 }
 
 // 从同一个外景分包提取远景树木和桥头沥青面，涵盖路肩及岔路。
