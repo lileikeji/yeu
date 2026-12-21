@@ -26,7 +26,7 @@ test('启动时读取的楼栋、图标和照片数据均可解码', () => {
   assert.equal(Object.keys(JSON.parse(nodes.get('photos')!)).length, 147)
 })
 
-test('南门路肩和礼堂岔口的落脚高度与上层铺装一致', () => {
+test('南门、停车场、体育场和山坡石阶的落脚高度与铺装一致', () => {
   const methods = page.slice(page.indexOf('loadHeights(){'), page.indexOf('findStart(t,e,'))
   const field = inflateSync(readFileSync(root + 'assets/grade.bin'))
   const ground = runInNewContext('new class { ' + methods + ' }', { bc: () => field })
@@ -38,7 +38,17 @@ test('南门路肩和礼堂岔口的落脚高度与上层铺装一致', () => {
     [1621.715447, -669.312772, 15.393611],
     [1664.431904, -628.263890, 20.20],
     [1666.660648, -628.297039, 19.88],
-    [1668.660115, -628.215594, 19.56]
+    [1668.660115, -628.215594, 19.56],
+    [1729.312031, -532.752555, 16.08],
+    [1757.312262, -513.439683, 15.44],
+    [1797.765951, -499.685263, 13.68],
+    [1802.807450, -499.371128, 13.20],
+    [1806.790773, -496.347960, 13.04],
+    [669.736033, -527.739357, .64],
+    [651, -476, .56],
+    [1302.159717, -494.943465, 4.72],
+    [293.985801, -274.261697, .32],
+    [752, -382, 0]
   ]) {
     const actual = ground.grade(x, y)
     assert.ok(Math.abs(actual - z) < .01, `${x}, ${y} 路面 ${z}，落脚点 ${actual}`)
@@ -53,9 +63,9 @@ test('精细校园入口小于 1 MB，首屏不内嵌室内、地形或图集', 
 })
 test('分包保留已验收的建筑、树木、路面高程、室内网格和无损贴图', () => {
   const hashes = {
-    'outside.bin': '0243516d0974db788d82f183a5d0b4f2b32b6218ca5f15951bf9c874ff645fce',
-    'landscape.bin': '93839df301cba6378c773d6307f1a851057d081a0184ae0c380ee39f8db18944',
-    'grade.bin': '734978a642a272a4b38362d043bf352f289ca3571b6b83b0e43ad713cb17baa0',
+    'outside.bin': '546cdd26df419f2b17e18a691863e4eb06b6b135609d457bebe439942a368856',
+    'landscape.bin': 'b26df344886fb3e20defe15fc6bc63080b27268b480e4b38118424995d66fd7e',
+    'grade.bin': 'b92e364a1dae249503b4200c914ccaf4c52cf9394c54b575da4f998da58ed749',
     'interior.bin': '43cae8cdbfc2265ad6e56a127511dd69cc093e5596896a7ca31a454ef33c6132',
     'atlas.texture': 'a59d82137ecb296073137c459a3a7d08f30672a0b239b1b40b3f694358340548'
   }
@@ -67,7 +77,7 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
 })
 
 test('游戏使用与校碑广场同版的外场、高程和按需加载的雷达图', () => {
-  assert.ok(page.includes('https://cdn.huiliyill.cn/campus-3d/v8r38/assets/'))
+  assert.ok(page.includes('https://cdn.huiliyill.cn/campus-3d/v8r39/assets/'))
   assert.ok(page.includes('campusPlay(st,'))
   assert.doesNotMatch(page, /id="radarTexture"/)
   assert.match(page, /function enter\(\)\{[^}]*assetRoot\s*\+\s*'radar\.webp'/)
