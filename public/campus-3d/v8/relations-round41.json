@@ -1,0 +1,1431 @@
+{
+  "version": "round41-relations-1",
+  "purpose": "同一校园的照片锚点、跨照片关系、相机参数和尺度提示。模型与对照页只引用这份关系库。",
+  "coordinate_note": "world coordinates are local model coordinates in meters; normalized anchors are image fractions x/y. measured fields came from visible source geometry; inferred fields remain labeled.",
+  "cameras": {
+    "1": [
+      [
+        410.34299383640916,
+        -265.5538988224361,
+        127
+      ],
+      [
+        632,
+        -526,
+        2
+      ],
+      26,
+      -139.6
+    ],
+    "2": [
+      [
+        624.0788247064789,
+        -504.23413573700304,
+        87
+      ],
+      [
+        624.0710532468644,
+        -504.24042894091355,
+        0.0
+      ],
+      53,
+      129
+    ],
+    "3": [
+      [
+        655.7407582026178,
+        -470.87425013638864,
+        180
+      ],
+      [
+        655.7329867430033,
+        -470.88054334029914,
+        0.0
+      ],
+      53,
+      129
+    ],
+    "4": [
+      [
+        655.7230232080906,
+        -475.7782980021796,
+        123
+      ],
+      [
+        655.715251748476,
+        -475.7845912060901,
+        0.0
+      ],
+      53,
+      129
+    ],
+    "5": [
+      [
+        1182.5755518933747,
+        -1383.5764701044257,
+        212
+      ],
+      [
+        802,
+        -697,
+        159
+      ],
+      48,
+      29
+    ],
+    "6": [
+      [
+        254.77066035155462,
+        -109.63285932725086,
+        184
+      ],
+      [
+        638,
+        -467,
+        144
+      ],
+      52,
+      -133
+    ],
+    "7": [
+      [
+        664.22210610855,
+        -507.8231823317353,
+        145
+      ],
+      [
+        394,
+        -228,
+        114
+      ],
+      56,
+      44
+    ],
+    "8": [
+      [
+        298.7715963974012,
+        -277.88057380452597,
+        132
+      ],
+      [
+        298.7776145476327,
+        -277.8725874494255,
+        0.0
+      ],
+      50,
+      -37
+    ],
+    "9": [
+      [
+        639.9929925820428,
+        -589.6670551193358,
+        105
+      ],
+      [
+        783,
+        -309,
+        78
+      ],
+      53,
+      -27
+    ],
+    "10": [
+      [
+        20.260206922621478,
+        -843.5906191291131,
+        162
+      ],
+      [
+        390,
+        -765,
+        50
+      ],
+      56,
+      -78
+    ],
+    "11": [
+      [
+        723.3360998457138,
+        -514.2986061777706,
+        174
+      ],
+      [
+        461,
+        -615,
+        1
+      ],
+      56,
+      111
+    ],
+    "12": [
+      [
+        343.54252179834896,
+        -1466.8657006945855,
+        202
+      ],
+      [
+        920,
+        -755,
+        252
+      ],
+      49,
+      -39
+    ],
+    "13": [
+      [
+        518.1768366683592,
+        -308.2874608561061,
+        92.6
+      ],
+      [
+        518.1706800536059,
+        -308.29534096364216,
+        10.0
+      ],
+      52,
+      142
+    ],
+    "14": [
+      [
+        1138.5477057122393,
+        -1442.0686375722617,
+        197
+      ],
+      [
+        882,
+        -697,
+        254
+      ],
+      50,
+      19
+    ],
+    "15": [
+      [
+        510.26987767293275,
+        -146.76048755723835,
+        82
+      ],
+      [
+        510.27589582316426,
+        -146.75250120213786,
+        1.0
+      ],
+      51,
+      -37
+    ],
+    "16": [
+      [
+        1177.2501695230733,
+        -1601.7040854178833,
+        244
+      ],
+      [
+        491,
+        -939,
+        270
+      ],
+      51,
+      46
+    ],
+    "17": [
+      [
+        1452.6477201588607,
+        -134.16517034417762,
+        153
+      ],
+      [
+        1368,
+        -380,
+        101
+      ],
+      48,
+      161
+    ],
+    "18": [
+      [
+        796.1027133787703,
+        -581.3160582497401,
+        66
+      ],
+      [
+        762,
+        -366,
+        52
+      ],
+      56,
+      9
+    ],
+    "19": [
+      [
+        162.97371713774294,
+        -428.6615817330864,
+        165
+      ],
+      [
+        622,
+        -569,
+        118
+      ],
+      52,
+      -107
+    ],
+    "20": [
+      [
+        186.0607847802318,
+        -453.6019820646858,
+        183
+      ],
+      [
+        613,
+        -568,
+        38
+      ],
+      53,
+      -105
+    ],
+    "21": [
+      [
+        822.089516060654,
+        -480.59822514817574,
+        30
+      ],
+      [
+        805,
+        -421,
+        33
+      ],
+      52,
+      16
+    ],
+    "22": [
+      [
+        463.8076030676144,
+        -263.5156805854945,
+        138
+      ],
+      [
+        703,
+        -431,
+        16
+      ],
+      56,
+      -125
+    ],
+    "23": [
+      [
+        334.31573561007394,
+        -305.00273767863655,
+        81
+      ],
+      [
+        392,
+        -209,
+        6
+      ],
+      52,
+      -31
+    ],
+    "24": [
+      [
+        421.06119760401504,
+        -426.58652217460764,
+        138
+      ],
+      [
+        691,
+        -630,
+        90
+      ],
+      49,
+      -127
+    ],
+    "25": [
+      [
+        1098.2813126546316,
+        -958.2813126546316,
+        141
+      ],
+      [
+        732,
+        -592,
+        151
+      ],
+      55,
+      45
+    ],
+    "26": [
+      [
+        761.8954727361496,
+        -479.4256296151875,
+        163
+      ],
+      [
+        1180,
+        -818,
+        89
+      ],
+      48,
+      -129
+    ],
+    "27": [
+      [
+        767.3775963850804,
+        -487.55641539853934,
+        48
+      ],
+      [
+        742,
+        -357,
+        35
+      ],
+      61,
+      11
+    ],
+    "28": [
+      [
+        1090.9079122353298,
+        -484.2938847295982,
+        124
+      ],
+      [
+        1090.9,
+        -484.3,
+        -2
+      ],
+      54,
+      127.7
+    ],
+    "29": [
+      [
+        1026.6809122778218,
+        -493.1784818384397,
+        72
+      ],
+      [
+        1130,
+        -445,
+        -1
+      ],
+      54,
+      -65
+    ],
+    "30": [
+      [
+        1186.8208619637307,
+        -451.9807272598305,
+        77
+      ],
+      [
+        1331.4,
+        -472.3,
+        58
+      ],
+      50,
+      -98
+    ],
+    "V04": [
+      [
+        1715.2522549808402,
+        -868.3340721660554,
+        30
+      ],
+      [
+        1700,
+        -694,
+        12
+      ],
+      36,
+      5
+    ],
+    "V20": [
+      [
+        1647.0949898741346,
+        -769.8350692496365,
+        96
+      ],
+      [
+        1698,
+        -678,
+        18
+      ],
+      45,
+      -29
+    ],
+    "V28": [
+      [
+        1707.6498027442715,
+        -792.6979422322182,
+        70
+      ],
+      [
+        1699,
+        -669,
+        23
+      ],
+      44,
+      4
+    ],
+    "V36": [
+      [
+        1663.4204583759981,
+        -794.3726005839044,
+        89
+      ],
+      [
+        1709,
+        -662,
+        20
+      ],
+      50,
+      -19
+    ],
+    "V52": [
+      [
+        1853.4397910222697,
+        -555.5975236162851,
+        143
+      ],
+      [
+        1460,
+        -792,
+        80
+      ],
+      47,
+      121
+    ],
+    "V60": [
+      [
+        1779.0629432493909,
+        -532.5705139973327,
+        115
+      ],
+      [
+        1355,
+        -615,
+        71
+      ],
+      49,
+      101
+    ],
+    "V68": [
+      [
+        1701.3717201073002,
+        -678.9171777088341,
+        98
+      ],
+      [
+        1699,
+        -645,
+        34
+      ],
+      43,
+      4
+    ],
+    "V76": [
+      [
+        1701.0354854620907,
+        -706.9205130157653,
+        80
+      ],
+      [
+        1698,
+        -649,
+        34
+      ],
+      46,
+      3
+    ],
+    "V84": [
+      [
+        1685.3713151269274,
+        -667.9495491067208,
+        100
+      ],
+      [
+        1697,
+        -636,
+        35
+      ],
+      42,
+      -20
+    ],
+    "V92": [
+      [
+        1661.8012202210577,
+        -769.6775816684553,
+        134
+      ],
+      [
+        1709,
+        -640,
+        25
+      ],
+      52,
+      -20
+    ],
+    "plan": [
+      [
+        711.0,
+        -402.02,
+        650
+      ],
+      [
+        711,
+        -402,
+        2
+      ],
+      60,
+      0
+    ],
+    "hc": [
+      [
+        517.0157602150721,
+        -307.0123132295065,
+        106
+      ],
+      [
+        517,
+        -307,
+        7
+      ],
+      59,
+      52
+    ],
+    "zc": [
+      [
+        1222.0,
+        -511.02,
+        313
+      ],
+      [
+        1222,
+        -511,
+        4
+      ],
+      65,
+      0
+    ],
+    "pz": [
+      [
+        749.0038161799075,
+        -386.01963254366893,
+        185
+      ],
+      [
+        749,
+        -386,
+        5
+      ],
+      57,
+      11
+    ],
+    "st": [
+      [
+        651.0155429192291,
+        -475.987413592179,
+        187
+      ],
+      [
+        651,
+        -476,
+        3
+      ],
+      62,
+      129
+    ]
+  },
+  "photos": {
+    "1": {
+      "photo": "预览/01.jpg",
+      "camera_key": "1",
+      "shared": [
+        "stadium",
+        "lake_shore",
+        "ya"
+      ],
+      "anchors": {
+        "stadium": [
+          0.52,
+          0.59
+        ],
+        "lake_shore": [
+          0.82,
+          0.78
+        ]
+      },
+      "evidence": [
+        "same source frame geometry"
+      ]
+    },
+    "2": {
+      "photo": "预览/02.jpg",
+      "camera_key": "2",
+      "shared": [
+        "stadium",
+        "lake_shore"
+      ],
+      "anchors": {
+        "stadium": [
+          0.48,
+          0.61
+        ],
+        "lake_shore": [
+          0.74,
+          0.83
+        ]
+      },
+      "evidence": [
+        "same source frame geometry"
+      ]
+    },
+    "3": {
+      "photo": "预览/03.jpg",
+      "camera_key": "3",
+      "shared": [
+        "stadium",
+        "lake_shore"
+      ],
+      "anchors": {
+        "stadium": [
+          0.48,
+          0.6
+        ],
+        "lake_shore": [
+          0.77,
+          0.84
+        ]
+      },
+      "evidence": [
+        "same source frame geometry"
+      ]
+    },
+    "4": {
+      "photo": "预览/04.jpg",
+      "camera_key": "4",
+      "shared": [
+        "stadium",
+        "lake_shore"
+      ],
+      "anchors": {
+        "stadium": [
+          0.51,
+          0.58
+        ],
+        "lake_shore": [
+          0.77,
+          0.84
+        ]
+      },
+      "evidence": [
+        "same source frame geometry"
+      ]
+    },
+    "5": {
+      "photo": "预览/05.jpg",
+      "camera_key": "5",
+      "shared": [
+        "stadium",
+        "ya"
+      ],
+      "anchors": {
+        "stadium": [
+          0.53,
+          0.59
+        ],
+        "ya": [
+          0.7,
+          0.4
+        ]
+      },
+      "evidence": [
+        "same source frame geometry"
+      ]
+    },
+    "6": {
+      "photo": "预览/06.jpg",
+      "camera_key": "6",
+      "shared": [
+        "stadium",
+        "ya"
+      ],
+      "anchors": {
+        "stadium": [
+          0.56,
+          0.54
+        ],
+        "ya": [
+          0.7,
+          0.4
+        ]
+      },
+      "evidence": [
+        "same source frame geometry"
+      ]
+    },
+    "7": {
+      "photo": "预览/07.jpg",
+      "camera_key": "7",
+      "shared": [
+        "stadium",
+        "ya"
+      ],
+      "anchors": {
+        "stadium": [
+          0.51,
+          0.57
+        ],
+        "ya": [
+          0.67,
+          0.39
+        ]
+      },
+      "evidence": [
+        "same source frame geometry"
+      ]
+    },
+    "8": {
+      "photo": "预览/08.jpg",
+      "camera_key": "8",
+      "shared": [
+        "court_group",
+        "central_path",
+        "ya"
+      ],
+      "anchors": {
+        "court_group": [
+          0.57,
+          0.48
+        ],
+        "central_path": [
+          0.52,
+          0.71
+        ]
+      },
+      "evidence": [
+        "same source frame geometry"
+      ]
+    },
+    "9": {
+      "photo": "预览/09.jpg",
+      "camera_key": "9",
+      "shared": [
+        "stadium",
+        "ya"
+      ],
+      "anchors": {
+        "stadium": [
+          0.48,
+          0.5
+        ],
+        "ya": [
+          0.78,
+          0.41
+        ]
+      },
+      "evidence": [
+        "same source frame geometry"
+      ]
+    },
+    "10": {
+      "photo": "预览/10.jpg",
+      "camera_key": "10",
+      "shared": [
+        "stadium",
+        "lake_shore"
+      ],
+      "anchors": {
+        "stadium": [
+          0.5,
+          0.54
+        ],
+        "lake_shore": [
+          0.75,
+          0.82
+        ]
+      },
+      "evidence": [
+        "same source frame geometry"
+      ]
+    },
+    "11": {
+      "photo": "预览/11.jpg",
+      "camera_key": "11",
+      "shared": [
+        "court_group",
+        "central_path"
+      ],
+      "anchors": {
+        "court_group": [
+          0.44,
+          0.55
+        ],
+        "central_path": [
+          0.5,
+          0.74
+        ]
+      },
+      "evidence": [
+        "same source frame geometry"
+      ]
+    },
+    "12": {
+      "photo": "预览/12.jpg",
+      "camera_key": "12",
+      "shared": [
+        "lake_shore",
+        "ya"
+      ],
+      "anchors": {
+        "lake_shore": [
+          0.56,
+          0.73
+        ],
+        "ya": [
+          0.75,
+          0.35
+        ]
+      },
+      "evidence": [
+        "same source frame geometry"
+      ]
+    },
+    "13": {
+      "photo": "预览/13.jpg",
+      "camera_key": "13",
+      "shared": [
+        "hc_roof",
+        "hc_parking",
+        "hc_trees"
+      ],
+      "anchors": {
+        "hc_roof": [
+          0.54,
+          0.48
+        ],
+        "hc_parking": [
+          0.69,
+          0.55
+        ],
+        "hc_trees": [
+          0.39,
+          0.28
+        ]
+      },
+      "evidence": [
+        "same source frame geometry"
+      ]
+    },
+    "14": {
+      "photo": "预览/14.jpg",
+      "camera_key": "14",
+      "shared": [
+        "lake_shore",
+        "ya"
+      ],
+      "anchors": {
+        "lake_shore": [
+          0.6,
+          0.75
+        ],
+        "ya": [
+          0.73,
+          0.36
+        ]
+      },
+      "evidence": [
+        "same source frame geometry"
+      ]
+    },
+    "15": {
+      "photo": "预览/15.jpg",
+      "camera_key": "15",
+      "shared": [
+        "white_shed",
+        "red_roof",
+        "coaches",
+        "service_road"
+      ],
+      "anchors": {
+        "white_shed": [
+          0.63,
+          0.48
+        ],
+        "red_roof": [
+          0.76,
+          0.47
+        ],
+        "coaches": [
+          0.52,
+          0.47
+        ],
+        "service_road": [
+          0.65,
+          0.62
+        ]
+      },
+      "evidence": [
+        "same source frame geometry"
+      ]
+    },
+    "16": {
+      "photo": "预览/16.jpg",
+      "camera_key": "16",
+      "shared": [
+        "lake_shore",
+        "ya"
+      ],
+      "anchors": {
+        "lake_shore": [
+          0.5,
+          0.7
+        ],
+        "ya": [
+          0.74,
+          0.35
+        ]
+      },
+      "evidence": [
+        "same source frame geometry"
+      ]
+    },
+    "17": {
+      "photo": "预览/17.jpg",
+      "camera_key": "17",
+      "shared": [
+        "lake_shore",
+        "ya"
+      ],
+      "anchors": {
+        "lake_shore": [
+          0.55,
+          0.76
+        ],
+        "ya": [
+          0.76,
+          0.37
+        ]
+      },
+      "evidence": [
+        "same source frame geometry"
+      ]
+    },
+    "18": {
+      "photo": "预览/18.jpg",
+      "camera_key": "18",
+      "shared": [
+        "stadium",
+        "lake_shore"
+      ],
+      "anchors": {
+        "stadium": [
+          0.5,
+          0.58
+        ],
+        "lake_shore": [
+          0.74,
+          0.82
+        ]
+      },
+      "evidence": [
+        "same source frame geometry"
+      ]
+    },
+    "19": {
+      "photo": "预览/19.jpg",
+      "camera_key": "19",
+      "shared": [
+        "stadium",
+        "lake_shore",
+        "ya"
+      ],
+      "anchors": {
+        "stadium": [
+          0.48,
+          0.54
+        ],
+        "lake_shore": [
+          0.8,
+          0.8
+        ],
+        "ya": [
+          0.72,
+          0.35
+        ]
+      },
+      "evidence": [
+        "same source frame geometry"
+      ]
+    },
+    "20": {
+      "photo": "预览/20.jpg",
+      "camera_key": "20",
+      "shared": [
+        "stadium",
+        "lake_shore",
+        "ya"
+      ],
+      "anchors": {
+        "stadium": [
+          0.49,
+          0.55
+        ],
+        "lake_shore": [
+          0.8,
+          0.8
+        ],
+        "ya": [
+          0.72,
+          0.36
+        ]
+      },
+      "evidence": [
+        "same source frame geometry"
+      ]
+    },
+    "21": {
+      "photo": "预览/21.jpg",
+      "camera_key": "21",
+      "shared": [
+        "stadium",
+        "lake_shore"
+      ],
+      "anchors": {
+        "stadium": [
+          0.5,
+          0.6
+        ],
+        "lake_shore": [
+          0.76,
+          0.78
+        ]
+      },
+      "evidence": [
+        "same source frame geometry"
+      ]
+    },
+    "22": {
+      "photo": "预览/22.jpg",
+      "camera_key": "22",
+      "shared": [
+        "stadium",
+        "ya"
+      ],
+      "anchors": {
+        "stadium": [
+          0.52,
+          0.58
+        ],
+        "ya": [
+          0.72,
+          0.35
+        ]
+      },
+      "evidence": [
+        "same source frame geometry"
+      ]
+    },
+    "23": {
+      "photo": "预览/23.jpg",
+      "camera_key": "23",
+      "shared": [
+        "stadium",
+        "lake_shore"
+      ],
+      "anchors": {
+        "stadium": [
+          0.5,
+          0.54
+        ],
+        "lake_shore": [
+          0.75,
+          0.8
+        ]
+      },
+      "evidence": [
+        "same source frame geometry"
+      ]
+    },
+    "24": {
+      "photo": "预览/24.jpg",
+      "camera_key": "24",
+      "shared": [
+        "stadium",
+        "lake_shore",
+        "ya"
+      ],
+      "anchors": {
+        "stadium": [
+          0.49,
+          0.55
+        ],
+        "lake_shore": [
+          0.77,
+          0.79
+        ],
+        "ya": [
+          0.72,
+          0.36
+        ]
+      },
+      "evidence": [
+        "same source frame geometry"
+      ]
+    },
+    "25": {
+      "photo": "预览/25.jpg",
+      "camera_key": "25",
+      "shared": [
+        "lake_shore",
+        "ya"
+      ],
+      "anchors": {
+        "lake_shore": [
+          0.53,
+          0.68
+        ],
+        "ya": [
+          0.75,
+          0.39
+        ]
+      },
+      "evidence": [
+        "same source frame geometry"
+      ]
+    },
+    "26": {
+      "photo": "预览/26.jpg",
+      "camera_key": "26",
+      "shared": [
+        "lake_shore",
+        "ya"
+      ],
+      "anchors": {
+        "lake_shore": [
+          0.55,
+          0.67
+        ],
+        "ya": [
+          0.75,
+          0.39
+        ]
+      },
+      "evidence": [
+        "same source frame geometry"
+      ]
+    },
+    "27": {
+      "photo": "预览/27.jpg",
+      "camera_key": "27",
+      "shared": [
+        "lake_shore",
+        "ya"
+      ],
+      "anchors": {
+        "lake_shore": [
+          0.6,
+          0.72
+        ],
+        "ya": [
+          0.76,
+          0.4
+        ]
+      },
+      "evidence": [
+        "same source frame geometry"
+      ]
+    },
+    "28": {
+      "photo": "预览/28.jpg",
+      "camera_key": "28",
+      "shared": [
+        "water_pavilion",
+        "lake_shore"
+      ],
+      "anchors": {
+        "water_pavilion": [
+          0.5,
+          0.82
+        ],
+        "lake_shore": [
+          0.34,
+          0.59
+        ]
+      },
+      "evidence": [
+        "same source frame geometry"
+      ]
+    },
+    "29": {
+      "photo": "预览/29.jpg",
+      "camera_key": "29",
+      "shared": [
+        "water_pavilion",
+        "lake_shore"
+      ],
+      "anchors": {
+        "water_pavilion": [
+          0.36,
+          0.52
+        ],
+        "lake_shore": [
+          0.42,
+          0.48
+        ]
+      },
+      "evidence": [
+        "same source frame geometry"
+      ]
+    },
+    "30": {
+      "photo": "预览/30.jpg",
+      "camera_key": "30",
+      "shared": [
+        "stone_gate",
+        "tree_axis",
+        "ya"
+      ],
+      "anchors": {
+        "stone_gate": [
+          0.83,
+          0.78
+        ],
+        "tree_axis": [
+          0.51,
+          0.6
+        ],
+        "ya": [
+          0.46,
+          0.43
+        ]
+      },
+      "evidence": [
+        "same source frame geometry"
+      ]
+    }
+  },
+  "relations": [
+    {
+      "a": "stadium",
+      "b": "lake_shore",
+      "relation": "shoreline-adjacent",
+      "evidence": [
+        "1",
+        "2",
+        "11",
+        "19",
+        "20",
+        "24"
+      ]
+    },
+    {
+      "a": "stadium",
+      "b": "ya",
+      "relation": "north-west-of",
+      "evidence": [
+        "1",
+        "19",
+        "20",
+        "22",
+        "24"
+      ]
+    },
+    {
+      "a": "hc_roof",
+      "b": "hc_parking",
+      "relation": "east-side",
+      "evidence": [
+        "13"
+      ]
+    },
+    {
+      "a": "hc_roof",
+      "b": "hc_trees",
+      "relation": "west-and-north-edge",
+      "evidence": [
+        "13"
+      ]
+    },
+    {
+      "a": "white_shed",
+      "b": "red_roof",
+      "relation": "diagonal-adjacency",
+      "evidence": [
+        "15"
+      ]
+    },
+    {
+      "a": "coaches",
+      "b": "service_road",
+      "relation": "parked-along",
+      "evidence": [
+        "15"
+      ]
+    },
+    {
+      "a": "court_group",
+      "b": "central_path",
+      "relation": "split-by",
+      "evidence": [
+        "8",
+        "11"
+      ]
+    },
+    {
+      "a": "water_pavilion",
+      "b": "lake_shore",
+      "relation": "offshore-near-bank",
+      "evidence": [
+        "28",
+        "29"
+      ]
+    },
+    {
+      "a": "stone_gate",
+      "b": "tree_axis",
+      "relation": "terminates-axis",
+      "evidence": [
+        "30"
+      ]
+    }
+  ],
+  "evidence": {
+    "measured": [
+      "stadium inner grass field boundary",
+      "Hechang roof facade footprint",
+      "red-roof building and white shed adjacency in photo 15",
+      "water pavilion in photos 28-29",
+      "stone gate and tree axis in photo 30"
+    ],
+    "cross_photo": [
+      "stadium-lake shore continuity",
+      "stadium-YA campus north-west relation",
+      "court group-central path relation",
+      "Hechang roof-parking-tree relation"
+    ],
+    "inferred": [
+      "absolute world coordinates",
+      "lens intrinsics and camera height",
+      "occluded rear elevations",
+      "remote skyline and shore continuation"
+    ]
+  },
+  "scale_hints": {
+    "8": {
+      "court_group": 1.0
+    },
+    "13": {
+      "hc_roof": 1.13,
+      "hc_parking": 1.0
+    },
+    "15": {
+      "white_shed": 1.08,
+      "red_roof": 1.0,
+      "coaches": 1.0
+    },
+    "30": {
+      "stone_gate": 1.0
+    }
+  }
+}
+
+\n

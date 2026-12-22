@@ -210,7 +210,7 @@ test('an empty database reports that static content has not been taken over', ()
 })
 
 test('search type query accepts only public result types', () => {
-  for (const type of ['place', 'procedure', 'guide', 'department', 'club', 'notice']) {
+  for (const type of ['place', 'procedure', 'people', 'guide', 'department', 'club', 'notice']) {
     assert.equal(searchQuerySchema.parse({ q: '新生', type }).type, type)
   }
 

@@ -8,6 +8,7 @@ import type { ApiSearchItem, ApiSearchResponse } from '~~/shared/types/server'
 const PUBLIC_SEARCH_RESULT_TYPES = [
   'place',
   'procedure',
+  'people',
   'guide',
   'department',
   'club',
@@ -38,15 +39,16 @@ const ACTION_FIRST_SEARCH_RESULT_TYPES = [
   'place',
   'department',
   'club',
-  'notice'
+  'notice',
+  'people'
 ] as const satisfies readonly PublicSearchResultType[]
 
 const BROAD_LIFE_SEARCH_RESULT_TYPE_ORDERS: Readonly<Record<string, readonly PublicSearchResultType[]>> = {
-  宿舍: ['guide', 'procedure', 'place', 'department', 'club', 'notice'],
-  快递: ['guide', 'place', 'procedure', 'department', 'club', 'notice'],
-  外卖: ['guide', 'place', 'procedure', 'department', 'club', 'notice'],
-  取餐: ['guide', 'place', 'procedure', 'department', 'club', 'notice'],
-  快递点: ['place', 'guide', 'procedure', 'department', 'club', 'notice']
+  宿舍: ['guide', 'procedure', 'place', 'department', 'club', 'notice', 'people'],
+  快递: ['guide', 'place', 'procedure', 'department', 'club', 'notice', 'people'],
+  外卖: ['guide', 'place', 'procedure', 'department', 'club', 'notice', 'people'],
+  取餐: ['guide', 'place', 'procedure', 'department', 'club', 'notice', 'people'],
+  快递点: ['place', 'guide', 'procedure', 'department', 'club', 'notice', 'people']
 }
 
 export interface PublicSearchResult {
@@ -85,6 +87,7 @@ export interface PublicSearchAreaSeed {
 export const searchTypePresentation = {
   place: { label: '地点', icon: 'i-lucide-map-pin' },
   procedure: { label: '办事', icon: 'i-lucide-list-checks' },
+  people: { label: '人物', icon: 'i-lucide-user-round' },
   guide: { label: '指南', icon: 'i-lucide-notebook-tabs' },
   department: { label: '部门', icon: 'i-lucide-landmark' },
   club: { label: '社团', icon: 'i-lucide-users-round' },
@@ -197,6 +200,7 @@ export function searchResultActionLabel(resultType: PublicSearchResultType): str
   const labels: Record<PublicSearchResultType, string> = {
     place: '在地图中查看',
     procedure: '查看办理步骤',
+    people: '打开原文',
     guide: '打开指南',
     department: '查看部门信息',
     club: '看社团',
@@ -308,6 +312,7 @@ export function apiSearchTarget(item: ApiSearchItem): string {
   if (item.to) return item.to
   if (item.entityType === 'place') return `/map?place=${encodeURIComponent(item.slug)}`
   if (item.entityType === 'procedure') return `/procedures/${encodeURIComponent(item.slug)}`
+  if (item.entityType === 'person') return '/search'
   if (item.kind === 'guide') return `/guides/${encodeURIComponent(item.slug)}`
   if (item.kind === 'department') return `/departments/${encodeURIComponent(item.slug)}`
   if (item.kind === 'club') return `/clubs/${encodeURIComponent(item.slug)}`
@@ -494,7 +499,7 @@ export function buildPublicSearchResults(input: {
     summary: apiSearchSummary(item),
     ...apiSearchPresentation(item),
     to: apiSearchTarget(item),
-    sourceLabel: '本站整理'
+    sourceLabel: item.entityType === 'person' ? '学校官网' : '本站整理'
   }))
 
   const featureResults = (!activeType || activeType === 'guide'

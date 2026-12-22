@@ -1,0 +1,5 @@
+chase-laugh.wav
+Source: https://github.com/weikangzeng07-ops/dsh-naiwa/tree/main/assets/audio
+The file is the 14.4196-second laugh-synced track documented by that project. It restores the original lead-in, laugh bursts and tail without time-stretching.
+Attribution: dsh-naiwa contributors and the upstream Naiwa recording owner.
+The upstream recording rights remain with the original owner. Keep this asset for the authorized local project and verify redistribution rights before publishing it separately.

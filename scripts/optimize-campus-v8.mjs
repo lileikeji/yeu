@@ -2,8 +2,10 @@
 import { execFileSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { deflateSync } from 'node:zlib'
 import { MeshoptSimplifier } from 'three/addons/libs/meshopt_simplifier.module.js'
 import { addCampusWeather } from './campus-3d-src/weather-page.mjs'
+import { installNaiwa } from './campus-3d-src/naiwa-page.mjs'
 
 const [, , input, output] = process.argv
 if (!input || !output) throw Error('用法：node scripts/optimize-campus-v8.mjs <内嵌版目录> <精细校园目录>')
@@ -44,9 +46,14 @@ if (photos) {
 const smallPhotos = html.match(/<script type="application\/json" id="smallPhotos">.*?<\/script>/s)
 if (smallPhotos) {
   html = html.replace(smallPhotos[0], '')
-  html = html.replaceAll('smallPhotos', 'ks')
+  patch('smallPhotos=JSON.parse(at("smallPhotos").textContent),', '')
+  html = html.replaceAll(',"",smallPhotos)', ')')
 }
-html = html.replace(/<script type="application\/octet-stream" id="bin-model">.*?<\/script>/s, '')
+const icons = html.match(/<script type="application\/json" id="icons">(.*?)<\/script>/s)
+if (icons) {
+  patch(icons[0], `<script type="application/octet-stream" id="bin-icons">${deflateSync(icons[1]).toString('base64')}</script>`)
+  patch('JSON.parse(at("icons").textContent)', 'JSON.parse(od.decode(bc("icons")))')
+}
 const game = html.includes('function campusPlay(')
 if (game) {
   const radar = html.match(/<script type="application\/octet-stream" id="radarTexture">([^<]+)<\/script>/)
@@ -60,6 +67,22 @@ Image.open(io.BytesIO(sys.stdin.buffer.read())).save(sys.stdout.buffer, format='
   patch("  $('playPlan').setAttribute('href','data:image/webp;base64,'+$('radarTexture').textContent)\n", '')
   patch('    models ||= actors(v,T)', `    if (!models) $('playPlan').setAttribute('href', assetRoot + 'radar.webp')
     models ||= actors(v,T)`)
+  const audio = readFileSync(new URL('./campus-3d-src/chase-audio.js', import.meta.url), 'utf8').trimEnd()
+  patch("  const launch=document.createElement('button')", audio + "\n  const launch=document.createElement('button')")
+  patch('  function clearRide(){', '  function clearRide(){\n    stopLaugh()')
+  patch('      riding=true', `      if(mission==='caught')clearRide()
+      prepareLaugh()
+      riding=true`)
+  patch('      if(!won)park()', `      if(!won){
+        models.bike.root.visible=false
+        playBabyLaugh(caughtLead)
+      }`)
+  installNaiwa(html, patch)
+  for (const dir of ['audio', 'actors']) mkdirSync(join(output, dir), { recursive: true })
+  for (const name of ['audio/chase-laugh.wav', 'audio/LICENSE.txt', 'actors/naiwa.bin', 'actors/naiwa.js', 'actors/LICENSE.txt']) {
+    const source = new URL('../public/campus-3d/v8/' + name, import.meta.url)
+    writeFileSync(join(output, name), readFileSync(source))
+  }
 }
 patch('可离线打开。', '')
 patch('function bc(i){', `
