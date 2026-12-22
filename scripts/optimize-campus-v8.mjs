@@ -70,7 +70,7 @@ Image.open(io.BytesIO(sys.stdin.buffer.read())).save(sys.stdout.buffer, format='
 patch('可离线打开。', '')
 patch('function bc(i){', `
 const assetRoot = location.protocol === 'https:' && location.hostname.endsWith('.huiliyill.cn')
-  ? 'https://cdn.huiliyill.cn/campus-3d/v8r40/assets/' : './assets/'
+  ? 'https://cdn.huiliyill.cn/campus-3d/v8r41/assets/' : './assets/'
 async function loadPack(name) {
   const response = await fetch(assetRoot + name + '.bin')
   if (!response.ok) throw Error(name + ' ' + response.status)
@@ -99,14 +99,14 @@ patch('async mount(){let t=new Pr("outside");', `async mount(){
   let t=new Pr("outside",outside);`)
 patch('new Pr("landscape")', 'new Pr("landscape",landscape)')
 patch('new Pr("interior")', 'new Pr("interior",await loadPack("interior"))')
-patch('./south/south.js?v=v8r21', './south/south.js?v=v8r40')
+patch('./south/south.js?v=v8r21', './south/south.js?v=v8r41')
 if (game) {
-  patch("script.src = './south/south.js?v=v8r40'", `window.CAMPUS_3D_ASSET_BASE = location.protocol === 'https:' && location.hostname.endsWith('.huiliyill.cn')
-        ? 'https://cdn.huiliyill.cn/campus-3d/v8r40/south/'
+  patch("script.src = './south/south.js?v=v8r41'", `window.CAMPUS_3D_ASSET_BASE = location.protocol === 'https:' && location.hostname.endsWith('.huiliyill.cn')
+        ? 'https://cdn.huiliyill.cn/campus-3d/v8r41/south/'
         : '/campus-3d/v8/south/'
-      script.src = './south/south.js?v=v8r40'`)
+      script.src = './south/south.js?v=v8r41'`)
 } else {
-  patch('https://cdn.huiliyill.cn/campus-3d/v8r22/south/', 'https://cdn.huiliyill.cn/campus-3d/v8r40/south/')
+  patch('https://cdn.huiliyill.cn/campus-3d/v8r22/south/', 'https://cdn.huiliyill.cn/campus-3d/v8r41/south/')
 }
 
 // 从同一个外景分包提取远景树木和桥头沥青面，涵盖路肩及岔路。
@@ -206,4 +206,24 @@ for (const file of ['south.glb.gz', 'lights.json']) {
   if (existsSync(source)) copyFileSync(source, join(output, 'south', file))
 }
 writeFileSync(join(output, 'south/south.js'), south.replace(base, 'let e=window.CAMPUS_3D_ASSET_BASE||"/campus-3d/v8/south/"'))
-writeFileSync(join(output, 'index.html'), addCampusWeather(html))
+html = addCampusWeather(html)
+patch('vec3(.071,.291,.337),vec3(.103,.516,.514)', `vec3(.048,.118,.148),vec3(.127,.275,.326)`)
+patch('vec3(.819,.902,.921),vec3(.272,.623,.828)', `vec3(.77,.855,.944),vec3(.174,.465,.808)`)
+patch('smoothstep(.523,.776,cloud)*.586', `smoothstep(.452,.739,cloud)*.825`)
+patch('eve=mix(vec3(.219,.276,.421),eve,smoothstep(.0,.055,h));', `eve=mix(vec3(.99,.711,.416),vec3(.235,.419,.64),smoothstep(.0,.44,h));
+  eve=mix(eve,mix(vec3(1.,.78,.519),vec3(.77,.777,.826),smoothstep(.024,.32,h)),smoothstep(.414,.746,cloud)*.85);
+  eve+=vec3(.265,.182,.094)*pow(max(dot(d,normalize(vec3(-.36,.925,.067))),0.),26.);`)
+patch('vec3(.49,.581,.751)+vec3(.008,.014,.051)', `vec3(.223,.286,.41)+vec3(.008,.014,.035)`)
+patch('vec3(.024,.066,.114)', `vec3(.02,.032,.038)`)
+patch('col *= vec3(1.)-vec3(.125,.083,.025)*atmosphere.x*atmosphere.x;', `if (style==0. && paper<.5) {
+   if (k==10. || k==8.) {
+    float grove=.48*noise(wp.xy*.076)+.36*noise(wp.xy*.345)+.16*noise(wp.xy*1.69);
+    col*=mix(vec3(.38,.504,.34),vec3(.887,.956,.733),grove);
+   }
+   if (k==9.) {
+    float wear=noise(wp.xy*.338)*.47+noise(wp.xy*2.45)*.26+noise(wp.xy*17.)*.27;
+    col*=.78+.292*wear;
+   }
+  }
+  col *= vec3(1.)-vec3(.125,.083,.025)*atmosphere.x*atmosphere.x;`)
+writeFileSync(join(output, 'index.html'), html)

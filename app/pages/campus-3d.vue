@@ -20,7 +20,7 @@ onBeforeUnmount(() => window.removeEventListener('message', handleSceneMessage))
 </script>
 
 <template>
-  <iframe ref="scene" class="campus-scene" src="/campus-v8/index.html?embed=1" title="仰恩大学三维校园与实时叮叮车" />
+  <iframe ref="scene" class="campus-scene" src="/campus-3d/v8/?embed=1" title="仰恩大学三维校园与实时叮叮车" />
 </template>
 
 <style scoped>
