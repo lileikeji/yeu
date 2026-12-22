@@ -441,7 +441,7 @@ export default defineNuxtConfig({
       globPatterns: ['**/*.{css,html,ico,png,svg,webp,woff2}'],
       // Large promotional artwork is fetched on demand; keeping it out of
       // the offline precache avoids exceeding Workbox's per-file limit.
-      globIgnores: ['**/images/posters/freshman-guide-campus-map.png', '**/campus-3d/**'],
+      globIgnores: ['**/images/posters/freshman-guide-campus-map.png', '**/campus-3d/**', '**/campus-v8/**', '**/yeu-3d.html'],
       navigateFallback: null,
       manifestTransforms: [async entries => ({ manifest: entries, warnings: [] })],
       cleanupOutdatedCaches: true,
