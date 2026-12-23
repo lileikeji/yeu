@@ -1,15 +1,28 @@
-// 输入为 R21 或 R26 的内嵌版目录。保留原件，生成网站入口和独立分包。
+// 支持第 44 轮独立分包，也保留 R21 / R26 内嵌版的历史转换路径。
 import { execFileSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { deflateSync } from 'node:zlib'
 import { MeshoptSimplifier } from 'three/addons/libs/meshopt_simplifier.module.js'
 import { addCampusWeather } from './campus-3d-src/weather-page.mjs'
 
 const [, , input, output] = process.argv
-if (!input || !output) throw Error('用法：node scripts/optimize-campus-v8.mjs <内嵌版目录> <精细校园目录>')
+if (!input || !output) throw Error('用法：node scripts/optimize-campus-v8.mjs <校园源目录> <精细校园目录>')
 let html = readFileSync(join(input, 'index.html'), 'utf8').replaceAll('\r\n', '\n')
 const south = readFileSync(join(input, 'south/south.js'), 'utf8').replaceAll('\r\n', '\n')
+
+if (existsSync(join(input, 'assets/street43.bin'))) {
+  const version = 'v8r44'
+  for (const marker of ['href="/lakeside.html"', 'pack.shellGroups', 'new Pr("street43",street)', 'function lighting44(']) {
+    if (!html.includes(marker)) throw Error('第 44 轮入口缺少 ' + marker)
+  }
+  html = html.replace(/\/campus-3d\/v8r\d+\/(assets|south)\//g, `/campus-3d/${version}/$1/`)
+    .replace(/south\.js\?v=v8r\d+/, `south.js?v=${version}`)
+  cpSync(input, output, { recursive: true })
+  writeFileSync(join(output, 'index.html'), html)
+  console.log(version, '已同步道路、建筑、植被和南门分包')
+  process.exit(0)
+}
 
 function patch(from, to) {
   if (html.indexOf(from) < 0 || html.indexOf(from) !== html.lastIndexOf(from)) throw Error('原包入口已变更 ' + from)

@@ -32,13 +32,22 @@ test('南门、停车场、体育场、山坡石阶和移位楼栋的落脚高�
   const ground = runInNewContext('new class { ' + methods + ' }', { bc: () => field })
   ground.loadHeights()
   for (const [x, y, z] of [
-    [1618.428528, -677.092019, 14.227377],
-    [1613.64676238, -672.01345399, 13.82565588],
-    [1614.404186, -671.632226, 14.057224],
-    [1621.715447, -669.312772, 15.393611],
-    [1664.431904, -628.263890, 20.20],
-    [1666.660648, -628.297039, 19.88],
-    [1668.660115, -628.215594, 19.56],
+    // 第 43 轮重测后这七点位于旧引道两侧，取新地形格网的落脚高度。
+    [1618.428528, -677.092019, 14.28],
+    [1613.64676238, -672.01345399, 14.12],
+    [1614.404186, -671.632226, 14.56],
+    [1621.715447, -669.312772, 16.08],
+    [1664.431904, -628.263890, 21.40],
+    [1666.660648, -628.297039, 21.12],
+    [1668.660115, -628.215594, 20.84],
+    // 新车道三角形重心的实测铺装高度，独立于漫游高程网格。
+    [1616.453643, -678.924983, 12.637475],
+    [1610.075008, -673.509747, 11.481924],
+    [1623.688134, -667.940863, 16.239994],
+    [1662.189463, -629.273518, 21.160830],
+    [1666.177387, -631.621056, 20.838519],
+    [1668.226516, -631.277916, 20.718438],
+    [1651.893155, -662.124502, 17.274577],
     [1729.312031, -532.752555, 16.08],
     [1757.312262, -513.439683, 15.44],
     [1797.765951, -499.685263, 13.68],
@@ -73,9 +82,10 @@ test('精细校园入口小于 1 MB，首屏不内嵌室内、地形或图集', 
 })
 test('分包保留已验收的建筑、树木、路面高程、室内网格和无损贴图', () => {
   const hashes = {
-    'outside.bin': '815d890574b5eb1f3f7b9ffc5e2b48cf7554055a591df89f869294e0431a83f8',
-    'landscape.bin': '5f4b8d80b4f742158a7aac21644e12afc2198810182a5e54694a10391bb02ae5',
-    'grade.bin': '40bc8ccd423952fe491273ec6e83cdf4fa6b9212d7aa36665aebd339ea00e06f',
+    'outside.bin': '3a9e0b19a03e4c37f4657a3abac2e95a27080f26864c21e6b96f3cc3a2504cc7',
+    'landscape.bin': 'bbd162da0b328985c6acef2852f5486a0e267111b9ec9ce8ffaa7a08de697b5f',
+    'grade.bin': 'b7a09ddf8cf76eac56b2676ec73b719e444c430eb490e463d8a21ee252fcc8d9',
+    'street43.bin': '7033026c2bec78a36b3e6812851ba31674b653553c1be620416649f4bf0d22e5',
     'interior.bin': '43cae8cdbfc2265ad6e56a127511dd69cc093e5596896a7ca31a454ef33c6132',
     'atlas.texture': 'a59d82137ecb296073137c459a3a7d08f30672a0b239b1b40b3f694358340548'
   }
@@ -86,9 +96,29 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
   }
 })
 
-test('游戏使用与校碑广场同版的外场、高程和按需加载的雷达图', () => {
-  assert.ok(page.includes('https://cdn.huiliyill.cn/campus-3d/v8r42/assets/'))
-  assert.ok(page.includes('https://cdn.huiliyill.cn/campus-3d/v8r42/south/'))
+test('第 43 轮路网、南门与第 44 轮光照使用同一不可变资源目录', () => {
+  for (const folder of ['assets', 'south']) {
+    assert.ok(page.includes(`https://cdn.huiliyill.cn/campus-3d/v8r44/${folder}/`))
+  }
+  assert.ok(page.includes('./south/south.js?v=v8r44'))
+  assert.ok(page.includes("['outside','landscape','grade','street43'].map(loadPack)"))
+  assert.ok(page.includes('new Pr("street43",street)'))
+  const street = inflateSync(readFileSync(root + 'assets/street43.bin'))
+  const header = JSON.parse(street.subarray(4, 4 + street.readUInt32LE()).toString())
+  assert.equal(header.uses.length, 15)
+  assert.equal(header.geo.length, 15)
+  assert.equal(header.geo[1][4], 1, '标线边缘需要横向 UV')
+  assert.ok(page.includes('closed.side=hero.side=FrontSide'))
+  assert.ok(page.includes('fwidth(tUV.x)'))
+  assert.ok(page.includes('this.environment44[t?0:1].texture'))
+  assert.ok(page.includes('this.soft?1024:2048'))
+  assert.ok(page.includes('href="/lakeside.html"'))
+  assert.match(header.uses[12][5], /树冠/)
+  assert.match(header.uses[13][5], /斜纹灌木坡/)
+  assert.ok(readFileSync('nuxt.config.ts', 'utf8').match(/globIgnores: \[[^\]]*'\*\*\/campus-3d\/\*\*'/))
+})
+
+test('游戏保留校碑广场落点和按需加载的雷达图', () => {
   assert.ok(page.includes('[440.7947,-358.5953,4,45,25,75]'))
   assert.ok(page.includes('[459.8332,-341.6385,5,59,21,96]'))
   assert.ok(page.includes('campusPlay(st,'))

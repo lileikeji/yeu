@@ -45,24 +45,33 @@ LIST="$TMP_DIR/assets.txt"
 FIRST="$TMP_DIR/warm.txt"
 SECOND="$TMP_DIR/verify.txt"
 
+list_static() {
+  find _nuxt -type f
+  find . -maxdepth 1 -type f | sed 's#^\./##'
+  local dir=campus-3d/v8 cdn file
+  [[ -f "$dir/assets/street43.bin" ]] || return 0
+  cdn="$(grep -oE 'https://cdn\.huiliyill\.cn/campus-3d/v8r[0-9]+' "$dir/index.html" | sort -u)"
+  for file in "$dir"/assets/*.bin "$dir"/assets/*.texture "$dir"/assets/*.webp "$dir"/south/{south.glb.gz,lights.json}; do
+    printf '%s/%s\n' "$cdn" "${file#"$dir/"}"
+  done
+  printf '%s/south/south.js?v=%s\n' "$dir" "${cdn##*/}"
+}
+
 list_local() {
   local root="$1/.output/public"
   [[ -d "$root" ]] || { echo "找不到静态资源目录：$root" >&2; exit 2; }
   cd "$root"
-  {
-    find _nuxt -type f
-    find . -maxdepth 1 -type f | sed 's#^\./##'
-  } | sort -u
+  list_static | sort -u
 }
 
 list_remote() {
   : "${DEPLOY_SERVER:?缺少 DEPLOY_SERVER，或改用 --release-dir 在服务器上直接跑}"
   : "${SSH_KEY:?缺少 SSH_KEY}"
   local script
-  script=$(cat <<'REMOTE'
+  script=$(declare -f list_static; cat <<'REMOTE'
 R=$(readlink -f "$1")
 cd "$R/.output/public" || exit 3
-{ find _nuxt -type f; find . -maxdepth 1 -type f | sed 's#^\./##'; } | sort -u
+list_static | sort -u
 REMOTE
 )
   printf '%s' "$script" | base64 | tr -d '\n' |
@@ -81,15 +90,16 @@ fi
 grep -Ev '^(robots\.txt|site\.webmanifest|sw-[^/]*\.js)$' "$LIST" > "$LIST.tmp" && mv "$LIST.tmp" "$LIST"
 TOTAL="$(wc -l < "$LIST" | tr -d ' ')"
 echo "    待预热 $TOTAL 个 URL（已排除 no-store 的 robots/sw/manifest）"
+sed -i "\|^https://cdn\.huiliyill\.cn/campus-3d/|!s|^|$BASE_URL/|" "$LIST"
 
 warm_one() {
   local path="$1" code
   # 用 if ! 而不是 || echo：curl 有时先打印 http_code 再非零退出，拼起来会变成 200000。
-  if ! code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 "$BASE_URL/$path" 2>/dev/null)"; then
+  if ! code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 "$path" 2>/dev/null)"; then
     code=000
   fi
   if [[ "$code" != 2* ]]; then
-    if ! code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 "$BASE_URL/$path" 2>/dev/null)"; then
+    if ! code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 "$path" 2>/dev/null)"; then
       code=000
     fi
   fi
@@ -113,7 +123,7 @@ fi
 echo "==> [3/3] 复核边缘命中率（下限 ${MIN_HIT_RATE}%）"
 verify_one() {
   local path="$1" head
-  head="$(curl -s -o /dev/null -D - --max-time 30 "$BASE_URL/$path" | tr -d '\r')"
+  head="$(curl -s -o /dev/null -D - --max-time 30 "$path" | tr -d '\r')"
   if grep -qi 'X-Cache-Lookup: Cache Hit' <<<"$head"; then
     printf 'HIT %s\n' "$path"
   elif grep -qi '^Cache-Control:.*no-store' <<<"$head"; then
