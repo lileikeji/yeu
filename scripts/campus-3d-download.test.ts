@@ -1,0 +1,21 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import test from 'node:test'
+
+test('校园三维入口和重建脚本都保留 Windows 下载页', () => {
+  for (const source of ['public/campus-3d/v8/index.html', 'scripts/campus-3d-src/v8-embed.js']) {
+    const text = readFileSync(source, 'utf8')
+    assert.equal(text.split('href="/lakeside.html"').length - 1, 1, source)
+  }
+})
+
+test('游戏安装器、校验文件和安装向导共用版本号与文件名', () => {
+  const page = readFileSync('public/lakeside.html', 'utf8')
+  const installer = readFileSync('desktop/windows/lakeside.iss', 'utf8')
+  const name = installer.match(/^OutputBaseFilename=(.+)$/m)![1]
+  const version = installer.match(/^AppVersion=(.+)$/m)![1]
+  const url = `https://github.com/lileikeji/yeu/releases/download/lakeside-v${version}/${name}.exe`
+  for (const suffix of ['', '.sha256']) assert.ok(page.includes(`href="${url}${suffix}"`))
+  assert.ok(page.includes('144') && page.includes('8 GB') && page.includes('回车'))
+  assert.ok(readFileSync('public/lakeside/campus.webp').length > 10000)
+})

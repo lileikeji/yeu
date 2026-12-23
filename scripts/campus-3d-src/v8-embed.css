@@ -40,6 +40,7 @@ body[data-mode=campus] #dock { display: none }
 #campusActions #return2d { background: var(--green); color: white; padding-left: 7px }
 #campusActions #transitLink { background: var(--mint) }
 #campusActions [hidden] { display: none }
+@media (max-width: 1050px) { #campusActions #desktopDownload { display: none } }
 #mapOutline { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1 }
 #mapOutline path { fill: #08a48b24; fill-rule: evenodd; stroke: #ffcf62; stroke-width: 2.5; stroke-linejoin: round; filter: drop-shadow(0 1px 2px #17382c99) }
 .cleanView #mapOutline { display: none }

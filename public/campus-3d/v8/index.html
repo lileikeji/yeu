@@ -748,6 +748,7 @@ body[data-mode=campus] #dock { display: none }
 #campusActions #return2d { background: var(--green); color: white; padding-left: 7px }
 #campusActions #transitLink { background: var(--mint) }
 #campusActions [hidden] { display: none }
+@media (max-width: 1050px) { #campusActions #desktopDownload { display: none } }
 #mapOutline { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1 }
 #mapOutline path { fill: #08a48b24; fill-rule: evenodd; stroke: #ffcf62; stroke-width: 2.5; stroke-linejoin: round; filter: drop-shadow(0 1px 2px #17382c99) }
 .cleanView #mapOutline { display: none }
@@ -1121,6 +1122,7 @@ window.mountCampusV8 = ({ viewer, spots, focus, state, redraw, labels, renderSea
   const actions = document.createElement('div')
   actions.id = 'campusActions'
   actions.innerHTML = `
+    <a id="desktopDownload" href="/lakeside.html" target="_blank" rel="noopener">电脑版下载</a>
     <button id="return2d" aria-label="返回 2D"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg>返回 2D</button>
     <button id="transitLink"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="16" rx="3"/><path d="M5 12h14M5 7h14M8 15.5h1m6 0h1M8 19v2m8-2v2"/></svg>叮叮车</button>
   `

@@ -1,0 +1,30 @@
+shader_type sky;
+uniform sampler2D clouds : repeat_enable,filter_linear_mipmap;
+uniform vec3 high;
+uniform vec3 horizon;
+uniform vec3 sunlight;
+uniform vec3 sun_dir;
+uniform float night;
+uniform float overcast;
+void sky(){
+    vec3 v=EYEDIR;
+    float h=max(v.y,0.);
+    float sun=max(dot(v,sun_dir),0.);
+    float dusk=1.-smoothstep(.01,.25,abs(night-.35));
+    vec3 rgb=mix(horizon,high,pow(smoothstep(.0,mix(.82,.32,dusk),h),.68));
+    rgb+=dusk*vec3(.61,.275,.041)*exp(-abs(h-.083)*16.)*pow(sun,12.);
+    vec2 uv=v.xz/(.11+h)*.134+vec2(.00067,-.00034)*TIME;
+    float broad=texture(clouds,uv).r;
+    float shape=broad*.72+texture(clouds,uv*2.8+.51).r*.21+texture(clouds,uv*9.6).r*.07;
+    float alpha=smoothstep(.505,.685,shape)*smoothstep(.012,.19,h);
+    float rim=texture(clouds,uv+sun_dir.xz*.018).r;
+    float lighting=clamp(.57+(shape-rim)*2.7+.25*sun,0.,1.);
+    vec3 silver=mix(horizon*.49+high*.22,sunlight*1.43,lighting);
+    silver=mix(silver,mix(vec3(.137,.166,.207),sunlight*.93,lighting*pow(sun,10.)),dusk);
+    rgb=mix(rgb,silver,alpha*.86);
+    rgb+=sunlight*(pow(sun,7.)*(.24-.20*dusk)+pow(sun,72.)*.4+pow(sun,690.)*1.38+smoothstep(.99989,.99997,sun)*7.)*(1.-.74*alpha);
+    float star=fract(sin(dot(floor(v.xz/(h+.2)*670.),vec2(54.76,17.35)))*14875.21);
+    rgb+=night*step(.9988,star)*smoothstep(.12,.47,h)*.54;
+    vec3 grey=mix(vec3(.56,.63,.71),vec3(.135,.17,.23),h)*(.54+.68*shape)*(1.-.88*night);
+    COLOR=mix(rgb,grey,overcast);
+}

@@ -1,0 +1,22 @@
+# 湖畔 · 仰恩 0.11
+
+[Windows 版下载与安装](https://yx.huiliyill.cn/lakeside.html)　·　[发布页](https://github.com/lileikeji/yeu/releases/tag/lakeside-v0.11)
+
+Windows 10/11 x64，使用本机 Vulkan 显卡渲染。安装时在临时目录重建 144 个高清地表分区，再由安装程序写入游戏目录。临时目录和目标目录各预留 4 GB，同盘预留 8 GB。安装后从开始菜单打开游戏，按回车进入，按 F2 调整画质。可从 Windows 已安装的应用中卸载。
+
+## 构建离线安装包
+
+仓库中的 desktop/game 保存 Godot 运行代码和导出配置。构建还需要独立保存的 0.11 资产工作目录。仓库不包含原始照片、第三方音轨、模型数据、工具链和导出文件。发布版用 chase_sound.py 生成追逐音效，角色及依赖的许可随安装包提供。仅供非商业体验。
+
+在 Windows 上安装 Godot 4.5.1、Inno Setup 6、Python 3.11、Pillow、numpy 2.4.6、opencv-python 5.0.0.93 及 PyInstaller 6.21.0。工作目录应包含已导入的 game/assets 和 game/.godot/imported、win64-0.11 的使用说明和许可说明、tools 下的 Godot 控制台程序及 tools/templates/windows_release_x86_64.exe。使用新的临时目录，确保 ISCC 位于 PATH 中。在仓库根目录运行下列 PowerShell 命令。
+
+```powershell
+$src = Resolve-Path ..\lakeside-assets
+$out = (New-Item -Type Directory ..\lakeside-build).FullName
+python desktop/windows/stage.py $src $out
+python -m PyInstaller --onedir --noconsole --noupx --name BakeGround --specpath $out --workpath "$out/obj" --distpath "$out/pack" --exclude-module matplotlib --exclude-module scipy --exclude-module pandas --exclude-module torch --exclude-module PIL --exclude-module tkinter --exclude-module IPython --exclude-module pytest --exclude-module setuptools --exclude-module PyQt5 --exclude-module PySide6 desktop/windows/ground.py
+ISCC "/DStage=$out\pack" desktop/windows/lakeside.iss
+Get-FileHash "$out\pack\output\YEU-Lakeside-0.11-Setup.exe" -Algorithm SHA256
+```
+
+发布时将安装器及同名 .sha256 校验文件作为 GitHub Release 附件上传。安装后检查 ground 下所有分区的哈希、桌面和开始菜单快捷方式、游戏启动、骑行追逐及卸载。网页入口源文件是 scripts/campus-3d-src/v8-embed.js 和 v8-embed.css，更新后同步 public/campus-3d/v8/index.html。

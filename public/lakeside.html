@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#103e37">
+  <title>湖畔 · 仰恩 | Windows 离线版下载</title>
+  <link rel="icon" href="data:,">
+  <style>
+    *{box-sizing:border-box}
+    body{margin:0;background:#f6f5ee;color:#153e36;font:16px/1.75 "Microsoft YaHei","PingFang SC",sans-serif}
+    main{width:min(1120px,92%);margin:auto;padding:22px 0 48px}
+    nav,footer,.links{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;font-size:14px}
+    a{color:inherit;text-underline-offset:4px}
+    nav a{text-decoration:none;font-weight:700}
+    header{position:relative;isolation:isolate;overflow:hidden;background:#113f39;border-radius:18px;padding:clamp(24px,5vw,64px);margin:22px 0 32px;color:white}
+    img,header:before{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center top;z-index:-2}
+    header:before{content:"";z-index:-1;background:linear-gradient(90deg,#022a27ed,rgba(1,34,31,.6) 45%,transparent 95%)}
+    h1{font:700 clamp(42px,6vw,76px)/1.25 "STSong","SimSun",serif;margin:12px 0;letter-spacing:.04em}
+    header p{margin:0 0 28px}
+    .download{display:inline-flex;align-items:center;gap:12px;background:#e4f899;color:#102f25;padding:13px 20px;border-radius:10px;text-decoration:none;font-weight:bold}
+    .download:hover{background:white}
+    .links{justify-content:flex-start;margin-top:14px}
+    h2{font-size:24px;margin:0}
+    ol{list-style:none;display:grid;grid-template-columns:repeat(3,1fr);gap:28px;padding:0;margin:16px 0 26px}
+    li{padding-top:15px;border-top:1px solid #acbbb0}
+    b{display:block;font-size:18px;margin-bottom:6px}
+    span{color:#437964;font-size:14px;margin-right:10px}
+    p,footer{margin:0}
+    footer{border-top:1px solid #acbbb0;padding-top:16px;color:#45655d}
+    @media(max-width:740px){ol{grid-template-columns:1fr;gap:16px}header:before{background:linear-gradient(0deg,#022a27ee,#062d2a68)}header{padding-top:76px}nav{font-size:13px}.download{font-size:15px}}
+  </style>
+</head>
+<body>
+  <main>
+    <nav><a href="/campus-3d/v8/">← 校园三维地图</a><span>Windows x64 · 0.11</span></nav>
+    <header>
+      <img src="/lakeside/campus.webp" alt="从湖面俯瞰仰恩校园的游戏实景">
+      仰恩大学 · 非官方校园漫游
+      <h1>湖畔 · 仰恩</h1>
+      <p>沿湖骑行，搭一班叮叮车，看看雨后的校园。<br>下载一次，离线畅玩。</p>
+      <a class="download" href="https://github.com/lileikeji/yeu/releases/download/lakeside-v0.11/YEU-Lakeside-0.11-Setup.exe"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>下载 Windows 安装包 · 359 MiB</a>
+      <div class="links"><a href="https://github.com/lileikeji/yeu/releases/tag/lakeside-v0.11">GitHub 发布页</a><a href="https://github.com/lileikeji/yeu/releases/download/lakeside-v0.11/YEU-Lakeside-0.11-Setup.exe.sha256">SHA-256 校验文件</a></div>
+    </header>
+    <h2>从安装到出发</h2>
+    <ol>
+      <li><b><span>01</span>准备空间</b>使用 Windows 10 或 11 64 位电脑和支持 Vulkan 的显卡。临时目录和安装目录各需约 4 GB，同盘请预留 8 GB。</li>
+      <li><b><span>02</span>运行安装向导</b>安装包未签名，请先核对校验值。双击下载的 EXE，选择安装位置。程序会在本机生成 144 块高清地表，请等待几分钟。</li>
+      <li><b><span>03</span>进入校园</b>在桌面或开始菜单打开「湖畔 · 仰恩」，按回车出发。用 WASD 移动，E 上下车，M 打开地图，F2 调整画质。</li>
+    </ol>
+    <footer>仅供非商业体验。场景依据实拍和地图估建，部分室内需按 I 单独参观。<a href="https://github.com/lileikeji/yeu/issues">反馈问题 ↗</a></footer>
+  </main>
+</body>
+</html>

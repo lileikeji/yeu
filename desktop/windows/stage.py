@@ -1,0 +1,51 @@
+"""在临时目录建立公开构建，保持本地工程和原始音轨不变。"""
+from importlib.metadata import distribution
+from pathlib import Path
+import json, shutil, sys, subprocess
+from PIL import Image
+
+source, target = (Path(p).resolve() for p in sys.argv[1:])
+game = target / 'game'
+bundle = target / 'pack'
+app = bundle / 'game'
+notices = app / '许可说明'
+notices.mkdir(parents=True, exist_ok=True)
+data = bundle / 'datas'
+data.mkdir(exist_ok=True)
+shutil.copytree(Path(__file__).resolve().parents[1]/'game',game,dirs_exist_ok=True)
+shutil.copytree(source/'game/assets',game/'assets',dirs_exist_ok=True,
+                ignore=shutil.ignore_patterns('detail_*.bin','laugh.wav','*.tmp'))
+shutil.copytree(source/'game/.godot/imported',game/'.godot/imported',dirs_exist_ok=True,
+                ignore=shutil.ignore_patterns('laugh.wav-*','*.tmp'))
+subprocess.run([sys.executable, Path(__file__).with_name('chase_sound.py'), game/'assets/laugh.wav'],check=True)
+for name in ('navigation.bin','groves.bin','tiles.json'):
+    shutil.copyfile(game/'assets'/name,data/name)
+tiles=json.loads((data/'tiles.json').read_text())
+assert len(tiles) == 144
+with (bundle/'tiles.iss').open('w', encoding='utf-8-sig') as table:
+    for key in tiles:
+        print(rf'Source: "{{tmp}}\baked\detail_{key}.bin"; DestDir: "{{app}}\ground"; ExternalSize: 22369620; Flags: external ignoreversion',file=table)
+Image.open(game/'assets/Lake.png').save(bundle/'Lake.ico', sizes=[(16,16),(32,32),(48,48),(64,64),(128,128),(256,256)])
+for f in (source/'win64-0.11'/'许可说明').glob('*.txt'):
+    if f.name not in ('本次移植说明.txt','audio-LICENSE.txt'):
+        shutil.copy2(f,notices)
+(notices/'本次移植说明.txt').write_text('本游戏仅供非商业体验。奶蛙模型作者 lanlanyangyang，修改情况和许可见 actors-LICENSE.txt。追逐音效由程序合成。安装期间临时使用 Python、NumPy 和 OpenCV 生成地表。', encoding='utf-8-sig')
+for package in ('numpy','opencv-python','pyinstaller'):
+    dist=distribution(package)
+    license_text=[]
+    for path in dist.files:
+        if path.name.lower().startswith(('license','copying','notice')) and '.dist-info' in str(path):
+            license_text.append(str(path)+'\n'+path.locate().read_text(encoding='utf8',errors='replace'))
+    assert license_text,package
+    (notices/(package+'-LICENSE.txt')).write_text('\n\n'.join(license_text),encoding='utf8')
+shutil.copy2(Path(sys.base_prefix)/'LICENSE.txt',notices/'python-LICENSE.txt')
+readme=(source/'win64-0.11'/'使用说明.txt').read_text(encoding='utf8')
+readme=readme.replace('解压整个文件夹，双击 YEU-Lakeside.exe。','在开始菜单中打开「湖畔 · 仰恩」，也可在安装目录中双击 YEU-Lakeside.exe。')
+readme=readme.split('仅供本地非商业体验。')[0]+'仅供非商业体验。角色作者 lanlanyangyang，追逐音效由程序合成。详见许可说明目录。\n'
+(app/'使用说明.txt').write_text(readme,encoding='utf-8-sig')
+templates=target/'tools/templates'
+templates.mkdir(parents=True,exist_ok=True)
+shutil.copy2(source/'tools/templates/windows_release_x86_64.exe',templates)
+godot=next((source/'tools').glob('Godot*console.exe'))
+for command in [['--import'],['--export-release','Windows Desktop',str(app/'YEU-Lakeside.exe')]]:
+    subprocess.run([godot,'--headless','--path',game,*command],check=True)

@@ -7,6 +7,7 @@ window.mountCampusV8 = ({ viewer, spots, focus, state, redraw, labels, renderSea
   const actions = document.createElement('div')
   actions.id = 'campusActions'
   actions.innerHTML = `
+    <a id="desktopDownload" href="/lakeside.html" target="_blank" rel="noopener">电脑版下载</a>
     <button id="return2d" aria-label="返回 2D"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg>返回 2D</button>
     <button id="transitLink"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="16" rx="3"/><path d="M5 12h14M5 7h14M8 15.5h1m6 0h1M8 19v2m8-2v2"/></svg>叮叮车</button>
   `
