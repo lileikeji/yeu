@@ -70,7 +70,7 @@ Image.open(io.BytesIO(sys.stdin.buffer.read())).save(sys.stdout.buffer, format='
 patch('可离线打开。', '')
 patch('function bc(i){', `
 const assetRoot = location.protocol === 'https:' && location.hostname.endsWith('.huiliyill.cn')
-  ? 'https://cdn.huiliyill.cn/campus-3d/v8r41/assets/' : './assets/'
+  ? 'https://cdn.huiliyill.cn/campus-3d/v8r42/assets/' : './assets/'
 async function loadPack(name) {
   const response = await fetch(assetRoot + name + '.bin')
   if (!response.ok) throw Error(name + ' ' + response.status)
@@ -99,14 +99,14 @@ patch('async mount(){let t=new Pr("outside");', `async mount(){
   let t=new Pr("outside",outside);`)
 patch('new Pr("landscape")', 'new Pr("landscape",landscape)')
 patch('new Pr("interior")', 'new Pr("interior",await loadPack("interior"))')
-patch('./south/south.js?v=v8r21', './south/south.js?v=v8r41')
+patch('./south/south.js?v=v8r21', './south/south.js?v=v8r42')
 if (game) {
-  patch("script.src = './south/south.js?v=v8r41'", `window.CAMPUS_3D_ASSET_BASE = location.protocol === 'https:' && location.hostname.endsWith('.huiliyill.cn')
-        ? 'https://cdn.huiliyill.cn/campus-3d/v8r41/south/'
+  patch("script.src = './south/south.js?v=v8r42'", `window.CAMPUS_3D_ASSET_BASE = location.protocol === 'https:' && location.hostname.endsWith('.huiliyill.cn')
+        ? 'https://cdn.huiliyill.cn/campus-3d/v8r42/south/'
         : '/campus-3d/v8/south/'
-      script.src = './south/south.js?v=v8r41'`)
+      script.src = './south/south.js?v=v8r42'`)
 } else {
-  patch('https://cdn.huiliyill.cn/campus-3d/v8r22/south/', 'https://cdn.huiliyill.cn/campus-3d/v8r41/south/')
+  patch('https://cdn.huiliyill.cn/campus-3d/v8r22/south/', 'https://cdn.huiliyill.cn/campus-3d/v8r42/south/')
 }
 
 // 从同一个外景分包提取远景树木和桥头沥青面，涵盖路肩及岔路。
@@ -207,6 +207,8 @@ for (const file of ['south.glb.gz', 'lights.json']) {
 }
 writeFileSync(join(output, 'south/south.js'), south.replace(base, 'let e=window.CAMPUS_3D_ASSET_BASE||"/campus-3d/v8/south/"'))
 html = addCampusWeather(html)
+html = html.replace('[453,-396,4,45,25,75]', '[440.7947,-358.5953,4,45,25,75]')
+  .replace('[426,-372,5,59,21,96]', '[459.8332,-341.6385,5,59,21,96]')
 patch('vec3(.071,.291,.337),vec3(.103,.516,.514)', `vec3(.048,.118,.148),vec3(.127,.275,.326)`)
 patch('vec3(.819,.902,.921),vec3(.272,.623,.828)', `vec3(.77,.855,.944),vec3(.174,.465,.808)`)
 patch('smoothstep(.523,.776,cloud)*.586', `smoothstep(.452,.739,cloud)*.825`)

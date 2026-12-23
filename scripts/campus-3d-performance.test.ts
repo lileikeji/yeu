@@ -63,9 +63,9 @@ test('精细校园入口小于 1 MB，首屏不内嵌室内、地形或图集', 
 })
 test('分包保留已验收的建筑、树木、路面高程、室内网格和无损贴图', () => {
   const hashes = {
-    'outside.bin': '417cf5f31bebcfa2c81caffbada80c35fc3fad1701018015047d14cf8441ac48',
-    'landscape.bin': '9bc5291a6d62bdebc6e2cd92aae19df83e8a0bac01b4dc2a4f130e972daa39b0',
-    'grade.bin': '128e427ca626b775c47a17cf6198e73f3059aace51e2c4ed86c18aa23e723f74',
+    'outside.bin': '815d890574b5eb1f3f7b9ffc5e2b48cf7554055a591df89f869294e0431a83f8',
+    'landscape.bin': '3f28a0f7d4f270578b6795470918956575b0f88124082609144f9c71e5e8cc99',
+    'grade.bin': 'd9756b0f84870768ba11cb401821361386012c64f050f9198f0281ff6453a879',
     'interior.bin': '43cae8cdbfc2265ad6e56a127511dd69cc093e5596896a7ca31a454ef33c6132',
     'atlas.texture': 'a59d82137ecb296073137c459a3a7d08f30672a0b239b1b40b3f694358340548'
   }
@@ -77,7 +77,10 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
 })
 
 test('游戏使用与校碑广场同版的外场、高程和按需加载的雷达图', () => {
-  assert.ok(page.includes('https://cdn.huiliyill.cn/campus-3d/v8r41/assets/'))
+  assert.ok(page.includes('https://cdn.huiliyill.cn/campus-3d/v8r42/assets/'))
+  assert.ok(page.includes('https://cdn.huiliyill.cn/campus-3d/v8r42/south/'))
+  assert.ok(page.includes('[440.7947,-358.5953,4,45,25,75]'))
+  assert.ok(page.includes('[459.8332,-341.6385,5,59,21,96]'))
   assert.ok(page.includes('campusPlay(st,'))
   assert.doesNotMatch(page, /id="radarTexture"/)
   assert.match(page, /function enter\(\)\{[^}]*assetRoot\s*\+\s*'radar\.webp'/)
@@ -91,7 +94,8 @@ test('南门独立模型实际使用网站提供的资源地址', () => {
 })
 
 test('航拍关系库按同一地点关联原图、三维控制点和机位', () => {
-  const db = JSON.parse(readFileSync(root + 'relations-round41.json', 'utf8'))
+  const db = JSON.parse(readFileSync(root + 'relations-round42.json', 'utf8'))
+  assert.equal(db.version, 42)
   assert.equal(Object.keys(db.photos).length, 30)
   for (const key of Object.keys(db.photos)) {
     const photo = db.photos[key]
@@ -109,20 +113,26 @@ test('航拍关系库按同一地点关联原图、三维控制点和机位', ()
   assert.ok(db.photos[23].shared.includes('shop_blocks'))
   assert.deepEqual(db.landmarks.water_pavilion.photos, ['28', '29'])
   assert.deepEqual(db.viewport, [900, 1200])
-  for (const k of [8, 11, 13, 15, 21, 23, 27]) {
+  const fitted = Object.keys(db.photos).filter(k => db.photos[k].controls.length)
+  assert.equal(fitted.length, 25)
+  assert.deepEqual(db.mirrorX, ['2'])
+  for (const k of fitted) {
     const [eye, aim, fov, yaw] = db.cameras[k]
     const angle = yaw * Math.PI / 180
     const delta = aim.map((v: number, i: number) => v - eye[i])
     const [fx, fy, fz] = delta.map((v: number) => v / Math.hypot(...delta))
     const right = [Math.cos(angle), Math.sin(angle)]
+    const roll = (db.roll[k] ?? 0) * Math.PI / 180
     const focal = 600 / Math.tan(fov * Math.PI / 360)
     const errors: number[] = []
     for (const { world, pixel, errorPx } of db.photos[k].controls) {
       const [x, y, z] = world.map((v: number, i: number) => v - eye[i])
       const depth = x * fx + y * fy + z * fz
       assert.ok(depth > 0)
-      const u = 450 + focal * (x * right[0] + y * right[1]) / depth
-      const v = 600 - focal * (fz * (x * right[1] - y * right[0]) + z * (right[0] * fy - right[1] * fx)) / depth
+      const horizontal = x * right[0] + y * right[1]
+      const vertical = fz * (x * right[1] - y * right[0]) + z * (right[0] * fy - right[1] * fx)
+      const u = 450 + (db.mirrorX.includes(k) ? -1 : 1) * focal * (horizontal * Math.cos(roll) + vertical * Math.sin(roll)) / depth
+      const v = 600 + (db.principalShiftY[k] ?? 0) - focal * (vertical * Math.cos(roll) - horizontal * Math.sin(roll)) / depth
       const error = Math.hypot(u - pixel[0], v - pixel[1])
       assert.ok(Math.abs(error - errorPx) < .02)
       errors.push(error)
@@ -131,7 +141,7 @@ test('航拍关系库按同一地点关联原图、三维控制点和机位', ()
     errors.sort((a, b) => a - b)
     const mid = Math.floor(errors.length / 2)
     const median = (errors[mid] + errors[Math.floor((errors.length - 1) / 2)]) / 2
-    assert.ok(median < 48 && Math.abs(median - db.photos[k].medianErrorPx) < .02)
+    assert.ok(median < 17 && Math.abs(median - db.photos[k].medianErrorPx) < .02, k)
   }
   assert.ok(readFileSync('app/pages/campus-3d.vue', 'utf8').includes('/campus-3d/v8/?embed=1'))
 })
