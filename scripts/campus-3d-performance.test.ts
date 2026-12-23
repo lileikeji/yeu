@@ -26,7 +26,7 @@ test('启动时读取的楼栋、图标和照片数据均可解码', () => {
   assert.equal(Object.keys(JSON.parse(nodes.get('photos')!)).length, 147)
 })
 
-test('南门、停车场、体育场和山坡石阶的落脚高度与铺装一致', () => {
+test('南门、停车场、体育场、山坡石阶和移位楼栋的落脚高度与铺装一致', () => {
   const methods = page.slice(page.indexOf('loadHeights(){'), page.indexOf('findStart(t,e,'))
   const field = inflateSync(readFileSync(root + 'assets/grade.bin'))
   const ground = runInNewContext('new class { ' + methods + ' }', { bc: () => field })
@@ -48,7 +48,17 @@ test('南门、停车场、体育场和山坡石阶的落脚高度与铺装一�
     [651, -476, .56],
     [1302.159717, -494.943465, 4.72],
     [293.985801, -274.261697, .32],
-    [752, -382, 0]
+    [752, -382, 0],
+    [214.5, -286.166667, .44],
+    [294.166667, -343.166667, .44],
+    [364.166667, -393.166667, .44],
+    [259.833333, -579.833333, .44],
+    [305.833333, -531.833333, .44],
+    [255.833333, -503.833333, .44],
+    [362.166667, -491.5, .44],
+    [407.5, -450.166667, .44],
+    [465.833333, -345.5, .32],
+    [444.833333, -361.5, .12]
   ]) {
     const actual = ground.grade(x, y)
     assert.ok(Math.abs(actual - z) < .01, `${x}, ${y} 路面 ${z}，落脚点 ${actual}`)
@@ -64,8 +74,8 @@ test('精细校园入口小于 1 MB，首屏不内嵌室内、地形或图集', 
 test('分包保留已验收的建筑、树木、路面高程、室内网格和无损贴图', () => {
   const hashes = {
     'outside.bin': '815d890574b5eb1f3f7b9ffc5e2b48cf7554055a591df89f869294e0431a83f8',
-    'landscape.bin': '3f28a0f7d4f270578b6795470918956575b0f88124082609144f9c71e5e8cc99',
-    'grade.bin': 'd9756b0f84870768ba11cb401821361386012c64f050f9198f0281ff6453a879',
+    'landscape.bin': '5f4b8d80b4f742158a7aac21644e12afc2198810182a5e54694a10391bb02ae5',
+    'grade.bin': '40bc8ccd423952fe491273ec6e83cdf4fa6b9212d7aa36665aebd339ea00e06f',
     'interior.bin': '43cae8cdbfc2265ad6e56a127511dd69cc093e5596896a7ca31a454ef33c6132',
     'atlas.texture': 'a59d82137ecb296073137c459a3a7d08f30672a0b239b1b40b3f694358340548'
   }
