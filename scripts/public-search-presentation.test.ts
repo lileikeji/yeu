@@ -142,6 +142,7 @@ test('search type options cover all result types plus all', () => {
 test('search result cards tell students what opening each result will do', () => {
   assert.equal(searchResultActionLabel('place'), '在地图中查看')
   assert.equal(searchResultActionLabel('procedure'), '查看办理步骤')
+  assert.equal(searchResultActionLabel('people'), '打开原文')
   assert.equal(searchResultActionLabel('guide'), '打开指南')
   assert.equal(searchResultActionLabel('department'), '查看部门信息')
   assert.equal(searchResultActionLabel('club'), '看社团')

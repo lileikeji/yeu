@@ -358,7 +358,7 @@ export interface ApiProcedure {
 }
 
 export interface ApiSearchItem {
-  entityType: 'place' | 'content' | 'procedure'
+  entityType: 'place' | 'content' | 'procedure' | 'person'
   resultType: PublicSearchResultType
   id: string
   slug: string
@@ -367,7 +367,7 @@ export interface ApiSearchItem {
   category: string | null
   kind: ContentKind | null
   updatedAt: string
-  /** 指定落地页；缺省时按 kind 推导。校园信号事件用 /hot#slug。 */
+  /** 指定落地页；缺省时按 kind 推导。校园信号事件用 /hot#slug。人物用官网原文 URL。 */
   to?: string
 }
 
