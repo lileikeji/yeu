@@ -86,11 +86,11 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
     'radar.webp': 'fb09d223ec3e0b4bf0e20a30911dbbc4282a6766e83e45ae4a0796a6b98d5bca',
     'road29.texture': '36e3aa0b9a39a8eccd1d8ed5d8499a80d2d6fac59adfb2aa56faabf39b83aac1',
     'survey28.texture': 'ffe121951847bbb1c8634980ed0ecce3949d2258ac439a01c6b0445472376fda',
-    'outside.bin': 'e3a5e4ba4f741b1c7a88dc8f713b89fbb84adfd67d53ed6095518b220c856586',
-    'landscape.bin': '37aff975d3456a31db6350e83429d958c9aea172e1e66b325d4745b4506ebeb1',
-    'grade.bin': 'f152a8aefcf9b776d78336bcc52fc1767e1d80d7c80e710e427735ae50b9e1cb',
-    'street43.bin': '3d3b2527b42e6d9be46c1b4012e182d2337c66bfff7f2765ddce346b2c04fc7a',
-    'aerial45.bin': '445600162a29d3a26af6193281636056ab7c010be7f9c7edd9986fec4b44873f',
+    'outside.bin': 'bb251926135405730f0bb9b3ade93ab927500a5b2c31ad2088a667abcb01bd4e',
+    'landscape.bin': '81b0f4b0c941e3e0356431c41926adcdad68fc424408f6408b282dfd166cefb6',
+    'grade.bin': '7cf65bff0a3a26a8bd6e4461f7500f1a979a5938134db887284735a2756fcb0c',
+    'street43.bin': '63ed4d31675c85f2c957760dcacbc47cd346a28038e950ce8aa816ac467b94c6',
+    'aerial46.bin': 'f85da87ebbc9e5ca574f96b2e1c5b0d57431bbec77534492122b9c125ff85c9b',
     'interior.bin': '43cae8cdbfc2265ad6e56a127511dd69cc093e5596896a7ca31a454ef33c6132',
     'atlas.texture': 'a59d82137ecb296073137c459a3a7d08f30672a0b239b1b40b3f694358340548'
   }
@@ -101,18 +101,18 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
   }
 })
 
-test('第 45 轮航拍、路网、南门与第 44 轮光照使用同一不可变资源目录', () => {
-  assert.equal(createHash('sha256').update(readFileSync(root + 'south/south.glb.gz')).digest('hex'), 'abca39ba83c56bc2429674ec082bb8cf194b0909fe3efc6512817ffb1f2f5a93')
+test('第 46 轮航拍、路网、南门与第 44 轮光照使用同一不可变资源目录', () => {
+  assert.equal(createHash('sha256').update(readFileSync(root + 'south/south.glb.gz')).digest('hex'), 'dfa99e5206b63f2d697325ddbb94bfce9d5eb37d5984728a2ed3199fafbf4b3d')
   assert.equal(createHash('sha256').update(readFileSync(root + 'south/lights.json')).digest('hex'), '04bce962fc4fdda7a1658152ff2c40953dc0ef6e0975e30f2a0a75530a49f18f')
   for (const folder of ['assets', 'south']) {
-    assert.ok(page.includes(`https://cdn.huiliyill.cn/campus-3d/v8r45/${folder}/`))
+    assert.ok(page.includes(`https://cdn.huiliyill.cn/campus-3d/v8r46/${folder}/`))
   }
-  assert.ok(page.includes('./south/south.js?v=v8r45'))
-  assert.ok(page.includes("['outside','landscape','grade','street43','aerial45'].map(loadPack)"))
-  assert.ok(page.includes('new Pr("aerial45",aerial)'))
-  const aerial = inflateSync(readFileSync(root + 'assets/aerial45.bin'))
-  assert.equal(JSON.parse(aerial.subarray(4, 4 + aerial.readUInt32LE()).toString()).uses.length, 41)
-  assert.ok(readFileSync(root + 'south/south.js', 'utf8').includes('v8r45'))
+  assert.ok(page.includes('./south/south.js?v=v8r46'))
+  assert.ok(page.includes("['outside','landscape','grade','street43','aerial46'].map(loadPack)"))
+  assert.ok(page.includes('new Pr("aerial46",aerial)'))
+  const aerial = inflateSync(readFileSync(root + 'assets/aerial46.bin'))
+  assert.equal(JSON.parse(aerial.subarray(4, 4 + aerial.readUInt32LE()).toString()).uses.length, 39)
+  assert.ok(readFileSync(root + 'south/south.js', 'utf8').includes('v8r46'))
   assert.ok(page.includes('new Pr("street43",street)'))
   const street = inflateSync(readFileSync(root + 'assets/street43.bin'))
   const header = JSON.parse(street.subarray(4, 4 + street.readUInt32LE()).toString())
