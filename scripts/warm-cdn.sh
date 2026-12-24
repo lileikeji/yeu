@@ -49,12 +49,28 @@ list_static() {
   find _nuxt -type f
   find . -maxdepth 1 -type f | sed 's#^\./##'
   local dir=campus-3d/v8 cdn file
-  [[ -f "$dir/assets/street43.bin" ]] || return 0
-  [[ -f "$dir/assets/aerial46.bin" ]] || { echo '缺少 v8r46 航拍分包' >&2; return 1; }
+  [[ -f "$dir/index.html" ]] || return 0
+  local objects=(
+    assets/aerial47.bin
+    assets/atlas.texture
+    assets/fold29.texture
+    assets/grade.bin
+    assets/interior.bin
+    assets/lake47.bin
+    assets/landscape.bin
+    assets/outside.bin
+    assets/radar.webp
+    assets/road29.texture
+    assets/street43.bin
+    assets/survey28.texture
+    south/lights.json
+    south/south.glb.gz
+  )
   cdn="$(grep -oE 'https://cdn\.huiliyill\.cn/campus-3d/v8r[0-9]+' "$dir/index.html" | sort -u)"
-  [[ "$cdn" == 'https://cdn.huiliyill.cn/campus-3d/v8r46' ]] || { echo '校园资源版本与 v8r46 不匹配' >&2; return 1; }
-  for file in "$dir"/assets/*.bin "$dir"/assets/*.texture "$dir"/assets/*.webp "$dir"/south/{south.glb.gz,lights.json}; do
-    printf '%s/%s\n' "$cdn" "${file#"$dir/"}"
+  [[ "$cdn" == 'https://cdn.huiliyill.cn/campus-3d/v8r47' ]] || { echo '校园资源版本与 v8r47 不匹配' >&2; return 1; }
+  for file in "${objects[@]}"; do
+    [[ -s "$dir/$file" ]] || { echo "缺少 v8r47 分包 $file" >&2; return 1; }
+    printf '%s/%s\n' "$cdn" "$file"
   done
   printf '%s/south/south.js?v=%s\n' "$dir" "${cdn##*/}"
 }

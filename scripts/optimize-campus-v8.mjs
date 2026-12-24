@@ -1,4 +1,4 @@
-// 支持第 46 轮航拍分包，也保留 R21 / R26 内嵌版的历史转换路径。
+// 支持第 47 轮航拍、湖面及南门分包，也保留 R21 / R26 内嵌版的历史转换路径。
 import { execFileSync } from 'node:child_process'
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -12,16 +12,36 @@ let html = readFileSync(join(input, 'index.html'), 'utf8').replaceAll('\r\n', '\
 const south = readFileSync(join(input, 'south/south.js'), 'utf8').replaceAll('\r\n', '\n')
 
 if (existsSync(join(input, 'assets/street43.bin'))) {
-  const version = 'v8r46'
-  if (!existsSync(join(input, 'assets/aerial46.bin')) || !south.includes(version)) throw Error('缺少第 46 轮航拍或南门资源')
-  for (const marker of ['href="/lakeside.html"', 'pack.shellGroups', 'new Pr("street43",street)', 'new Pr("aerial46",aerial)', 'function lighting44(']) {
-    if (!html.includes(marker)) throw Error('第 46 轮入口缺少 ' + marker)
+  const version = 'v8r47'
+  const objects = [
+    'assets/aerial47.bin',
+    'assets/atlas.texture',
+    'assets/fold29.texture',
+    'assets/grade.bin',
+    'assets/interior.bin',
+    'assets/lake47.bin',
+    'assets/landscape.bin',
+    'assets/outside.bin',
+    'assets/radar.webp',
+    'assets/road29.texture',
+    'assets/street43.bin',
+    'assets/survey28.texture',
+    'south/lights.json',
+    'south/south.glb.gz'
+  ]
+  const manifest = '/* campus-objects ' + version + ' ' + JSON.stringify(objects) + ' */'
+  if (!html.includes(manifest) || !south.includes(manifest)) throw Error('第 47 轮两个入口的对象清单不一致')
+  for (const file of objects) {
+    if (!existsSync(join(input, file))) throw Error('第 47 轮缺少分包 ' + file)
+  }
+  for (const marker of ['href="/lakeside.html"', 'pack.shellGroups', 'new Pr("street43",street)', 'new Pr("aerial47",aerial)', "new Pr('lake47',bytes)", 'function lighting44(']) {
+    if (!html.includes(marker)) throw Error('第 47 轮入口缺少 ' + marker)
   }
   html = html.replace(/\/campus-3d\/v8r\d+\/(assets|south)\//g, `/campus-3d/${version}/$1/`)
     .replace(/south\.js\?v=v8r\d+/, `south.js?v=${version}`)
   cpSync(input, output, { recursive: true })
   writeFileSync(join(output, 'index.html'), html)
-  console.log(version, '已同步道路、建筑、植被和南门分包')
+  console.log(version, '已同步湖面、道路、建筑、植被和南门分包')
   process.exit(0)
 }
 
