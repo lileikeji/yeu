@@ -88,17 +88,17 @@ test('精细校园入口小于 1 MB，首屏不内嵌室内、地形或图集', 
 })
 test('分包保留已验收的建筑、树木、路面高程、室内网格和无损贴图', () => {
   const hashes = {
-    'assets/aerial47.bin': '99cbfa4903ef37ca742ef9896f742e7f203414b95dc79fd62612f85598c13768',
+    'assets/aerial48.bin': '4f57759412db2462805e7ad970f67e32d218f9623073007a788932f1e9fe6575',
     'assets/atlas.texture': 'a59d82137ecb296073137c459a3a7d08f30672a0b239b1b40b3f694358340548',
     'assets/fold29.texture': '6759d2cc57d8a1dea6c5c8b6ecf7aa11c388d7414307802b0ef7f7e4da5d4e88',
-    'assets/grade.bin': '2a7f6c74c7ad3c4da9ade7cc024af183d84700d687642fdca2207449155df802',
+    'assets/grade.bin': '95a4b9d29d457ddeb0f0cba307863a1fd1ac1e0a88109243dbad5032f52f6e61',
     'assets/interior.bin': '43cae8cdbfc2265ad6e56a127511dd69cc093e5596896a7ca31a454ef33c6132',
-    'assets/lake47.bin': 'fb0dcf431dc30707895c00d4a6fd9d127c36865474a6d443ee2c17598bd413e1',
-    'assets/landscape.bin': 'c93ef605e2dbd36054f4608bafd153c8fdfc6e5dfc4d8342314ceddee6e22e80',
-    'assets/outside.bin': 'b08fb7b4d8de36215e83ca7016fcea7ada1a49dc848962673c3dc772372f8769',
+    'assets/lake48.bin': '2514c46d4da0767af314581eb6182ea38c272c6aff73abec33f1e48796b78938',
+    'assets/landscape.bin': 'a70f03078a0bacde1bc00672dc2bff3a871028281793a84acd3d8be3d4991281',
+    'assets/outside.bin': '3003298900d2998e7f1b56c59a21448a2ff695cee4701662bb07492923dc1796',
     'assets/radar.webp': 'fb09d223ec3e0b4bf0e20a30911dbbc4282a6766e83e45ae4a0796a6b98d5bca',
     'assets/road29.texture': '36e3aa0b9a39a8eccd1d8ed5d8499a80d2d6fac59adfb2aa56faabf39b83aac1',
-    'assets/street43.bin': '9f6a475e7c4274966c90d6318000e031ace998eeeceac4f7d1837a3f16b8c399',
+    'assets/street43.bin': '8398a8679a0abf94182a9af4eac57d42ac0df84024d8c88990b1e51db674cd46',
     'assets/survey28.texture': 'ffe121951847bbb1c8634980ed0ecce3949d2258ac439a01c6b0445472376fda',
     'south/lights.json': '04bce962fc4fdda7a1658152ff2c40953dc0ef6e0975e30f2a0a75530a49f18f',
     'south/south.glb.gz': '5db84306ecfd84186eab768802c6a46345346c20c95096f1e8ee9b7a6129a1df'
@@ -110,8 +110,8 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
   }
   // 两个入口的机器可读清单均需覆盖发布脚本中的全部对象。
   for (const entry of [page, readFileSync(root + 'south/south.js', 'utf8')]) {
-    const release = entry.match(/\/\* campus-objects v8r47 (\[.*?\]) \*\//)
-    assert.ok(release, '缺少 v8r47 对象清单')
+    const release = entry.match(/\/\* campus-objects v8r48 (\[.*?\]) \*\//)
+    assert.ok(release, '缺少 v8r48 对象清单')
     assert.deepEqual(JSON.parse(release[1]!), Object.keys(hashes))
   }
   for (const script of ['scripts/optimize-campus-v8.mjs', 'scripts/warm-cdn.sh']) {
@@ -120,16 +120,16 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
   }
 })
 
-test('第 47 轮航拍、湖面、路网和南门使用同一不可变资源目录', () => {
+test('第 48 轮航拍、湖面、路网和南门使用同一不可变资源目录', () => {
   for (const folder of ['assets', 'south']) {
-    assert.ok(page.includes(`https://cdn.huiliyill.cn/campus-3d/v8r47/${folder}/`))
+    assert.ok(page.includes(`https://cdn.huiliyill.cn/campus-3d/v8r48/${folder}/`))
   }
-  assert.ok(page.includes('./south/south.js?v=v8r47'))
-  assert.ok(page.includes("['outside','landscape','grade','street43','aerial47','lake47'].map(loadPack)"))
-  assert.ok(page.includes('new Pr("aerial47",aerial)'))
-  const aerial = inflateSync(readFileSync(root + 'assets/aerial47.bin'))
+  assert.ok(page.includes('./south/south.js?v=v8r48'))
+  assert.ok(page.includes("['outside','landscape','grade','street43','aerial48','lake48'].map(loadPack)"))
+  assert.ok(page.includes('new Pr("aerial48",aerial)'))
+  const aerial = inflateSync(readFileSync(root + 'assets/aerial48.bin'))
   assert.equal(JSON.parse(aerial.subarray(4, 4 + aerial.readUInt32LE()).toString()).uses.length, 42)
-  assert.ok(readFileSync(root + 'south/south.js', 'utf8').includes('v8r47'))
+  assert.ok(readFileSync(root + 'south/south.js', 'utf8').includes('v8r48'))
   assert.ok(page.includes('new Pr("street43",street)'))
   const street = inflateSync(readFileSync(root + 'assets/street43.bin'))
   const header = JSON.parse(street.subarray(4, 4 + street.readUInt32LE()).toString())
@@ -157,13 +157,13 @@ test('游戏保留校碑广场落点和按需加载的雷达图', () => {
 })
 
 test('反射只用两组轮廓与天空，拖动、转场及不可见时不更新', () => {
-  const lake = inflateSync(readFileSync(root + 'assets/lake47.bin'))
+  const lake = inflateSync(readFileSync(root + 'assets/lake48.bin'))
   const header = JSON.parse(lake.subarray(4, 4 + lake.readUInt32LE()).toString())
   assert.equal(header.uses.length, 2)
   assert.match(header.uses[0][5], /山脊与岸线/)
   assert.match(header.uses[1][5], /校舍轮廓/)
   assert.ok(header.lake.length > 0)
-  assert.ok(page.includes("new Pr('lake47',bytes)"))
+  assert.ok(page.includes("new Pr('lake48',bytes)"))
   assert.ok(page.includes('minFilter:Tn,magFilter:Tn,generateMipmaps:false'))
   assert.ok(page.includes('innerWidth<760?256:512'))
   const pass = page.slice(page.indexOf('mirrorPass(){'), page.indexOf('shadowPass(t){if(this.forceNoShadow'))

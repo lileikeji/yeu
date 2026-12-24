@@ -1,9 +1,9 @@
-/* campus-objects v8r47 ["assets/aerial47.bin","assets/atlas.texture","assets/fold29.texture","assets/grade.bin","assets/interior.bin","assets/lake47.bin","assets/landscape.bin","assets/outside.bin","assets/radar.webp","assets/road29.texture","assets/street43.bin","assets/survey28.texture","south/lights.json","south/south.glb.gz"] */
+/* campus-objects v8r48 ["assets/aerial48.bin","assets/atlas.texture","assets/fold29.texture","assets/grade.bin","assets/interior.bin","assets/lake48.bin","assets/landscape.bin","assets/outside.bin","assets/radar.webp","assets/road29.texture","assets/street43.bin","assets/survey28.texture","south/lights.json","south/south.glb.gz"] */
 // 南门包只含本地嵌入贴图、非交错顶点、三角面和 TRS 节点。格式由导出门禁校验。
 window.installCampusSouth = async h => {
   const T=window.__THREE__
   const base=window.CAMPUS_3D_ASSET_BASE
-  h.canvas.dataset.southVersion='v8r47'
+  h.canvas.dataset.southVersion='v8r48'
   const [bin,lights]=await Promise.all(['south.glb.gz','lights.json'].map(async name=>{
     const response=await fetch(base+name)
     if(!response.ok)throw Error(name+' '+response.status)
