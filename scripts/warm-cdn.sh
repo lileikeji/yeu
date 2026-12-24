@@ -50,7 +50,9 @@ list_static() {
   find . -maxdepth 1 -type f | sed 's#^\./##'
   local dir=campus-3d/v8 cdn file
   [[ -f "$dir/assets/street43.bin" ]] || return 0
+  [[ -f "$dir/assets/aerial45.bin" ]] || { echo '缺少 v8r45 航拍分包' >&2; return 1; }
   cdn="$(grep -oE 'https://cdn\.huiliyill\.cn/campus-3d/v8r[0-9]+' "$dir/index.html" | sort -u)"
+  [[ "$cdn" == 'https://cdn.huiliyill.cn/campus-3d/v8r45' ]] || { echo '校园资源版本与 v8r45 不匹配' >&2; return 1; }
   for file in "$dir"/assets/*.bin "$dir"/assets/*.texture "$dir"/assets/*.webp "$dir"/south/{south.glb.gz,lights.json}; do
     printf '%s/%s\n' "$cdn" "${file#"$dir/"}"
   done
