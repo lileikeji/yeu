@@ -71,6 +71,7 @@ import {
 } from './memory'
 
 import { retrieveGraphEvidence } from './graph-search'
+import { peopleDirectoryLocalAnswer } from '../people/service'
 
 import { embeddingConfigReady } from './embedding'
 import {
@@ -494,7 +495,7 @@ const MAX_MCP_CONCURRENCY = 2
 // 一个会话的答案发给另一个会话）；②knowledge_revision 落库并在读路径真比对；
 // ③模型没给引用时不再拿「证据列表前 N 条」充当引用；④内容安全拦截不进两级缓存；
 // ⑤内存缓存 FIFO 改 LRU，并补上证据不足的短 TTL 负缓存。命中语义变了，必须 bump。
-const ASSISTANT_CACHE_VERSION = 'rag-v96-dispatch-guards'
+const ASSISTANT_CACHE_VERSION = 'rag-v97-people-directory'
 const ASSISTANT_ANSWER_CACHE_TTL_MS = 30 * 60 * 1000
 /** 证据不足（confidence < 0.6）的负缓存只活 60 秒：重试往往能拿到新证据。 */
 const ASSISTANT_ANSWER_GAP_CACHE_TTL_MS = 60 * 1000
@@ -8541,6 +8542,10 @@ async function answerCampusQuestionCore(
   // 「怎么打开后台管理页面」→ 说明管理端不对外，别让检索拿任意公文糊答案
   const earlyAdminPanel = adminPanelLocalAnswer(rawQuery)
   if (earlyAdminPanel) return asEarlyLocalAnswer(earlyAdminPanel)
+  // 人名检索（“老师名字里尾字带军”“czt老师是谁”）→ 官网师资 + 文章署名作者，
+  // 直接给姓名、单位和原文链接。必须排在裸词条之前：姓名结构问句不含任何词条标题。
+  const earlyPeopleDirectory = peopleDirectoryLocalAnswer(client, rawQuery)
+  if (earlyPeopleDirectory) return asEarlyLocalAnswer(earlyPeopleDirectory)
   // 裸词条（“国旗班/红十字会/管理学院/乒乓球”）→ contents 词条简介 + 入口
   const earlyContentLexicon = contentLexiconLocalAnswer(client, rawQuery)
   if (earlyContentLexicon) return asEarlyLocalAnswer(earlyContentLexicon)

@@ -115,6 +115,7 @@ function applySuggestion(value: string): void {
 function labelFor(item: ApiSearchItem): string {
   if (item.entityType === 'place') return '地点'
   if (item.entityType === 'procedure') return '流程'
+  if (item.entityType === 'person') return '人物'
   if (item.entityType === 'content' && item.kind === 'notice') return '公告'
   return item.kind === 'guide' ? '指南' : item.resultType
 }
@@ -150,6 +151,12 @@ function openResult(item: ApiSearchItem): void {
   }
   if (item.entityType === 'procedure') {
     openProcedure(item.slug)
+    return
+  }
+  // 人物结果是官网师资页或署名文章原文（外部 https 链接），直接打开。
+  if (item.entityType === 'person') {
+    if (item.to && /^https:\/\//i.test(item.to)) openExternal(item.to)
+    else uni.navigateTo({ url: '/pages/about/index' })
     return
   }
   if (item.kind === 'guide' || item.kind === 'notice') {

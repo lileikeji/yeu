@@ -27,6 +27,7 @@ export const CONTENT_KINDS = ['guide', 'department', 'club', 'notice'] as const
 export const PUBLIC_SEARCH_RESULT_TYPES = [
   'place',
   'procedure',
+  'people',
   ...CONTENT_KINDS
 ] as const
 export const SOURCE_LEVELS = ['A', 'B', 'C', 'D', 'E'] as const

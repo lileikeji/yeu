@@ -17,6 +17,7 @@ import { cleanSearchTerm } from '../../../shared/utils/like-search'
 import { expandCampusSearchTerms } from '../../../shared/utils/campus-search-aliases'
 import { safeMetadata } from '../../utils/serializers'
 import { searchSystemFeatures } from '../../../data/system-features'
+import { matchPeopleForQuery } from '../people/service'
 
 function matchScore(title: string, detail: string | null, search: string): number {
   const normalizedTitle = title.toLocaleLowerCase('zh-CN')
@@ -78,7 +79,7 @@ export function searchPublishedContent(
   }
 
   const now = Date.now()
-  const contentKind = type && type !== 'place' && type !== 'procedure' ? type : null
+  const contentKind = type && type !== 'place' && type !== 'procedure' && type !== 'people' ? type : null
 
   const placeRows = !type || type === 'place'
     ? client.db.select({
@@ -208,6 +209,34 @@ export function searchPublishedContent(
       )).orderBy(desc(signalEvents.heat), desc(signalEvents.lastSeenAt)).all()
     : []
 
+  // 人名（官网师资 + 官网文章署名作者）：支持「尾字带军」「czt」这类结构问法，
+  // 结果是带原文链接的人物条目，直接给出师资页或署名文章。
+  const peopleRows = !type || type === 'people'
+    ? matchPeopleForQuery(client, query, { includeFacultyExactNames: true }).slice(0, limit).map((person, index) => {
+        const article = person.articles[0] ?? null
+        // 同名教师可能分属不同学院，id 必须带单位，否则合并/列表 key 会把两个人并成一个。
+        const personKey = `person-${encodeURIComponent(person.name)}-${encodeURIComponent(person.affiliation || 'byline')}`
+        return {
+          entityType: 'person' as const,
+          resultType: 'people' as const,
+          id: personKey,
+          slug: personKey,
+          title: person.name,
+          summary: [
+            person.affiliation,
+            person.position,
+            person.profileUrl ? '官网师资页' : '官网文章署名作者',
+            person.articles.length > 0 ? `署名文章 ${person.articles.length} 篇` : ''
+          ].filter(Boolean).join('｜'),
+          category: person.affiliation || null,
+          kind: null,
+          updatedAt: new Date().toISOString(),
+          to: person.profileUrl ?? article?.url ?? '/search',
+          score: index
+        }
+      })
+    : []
+
   const rankedItems = [
     ...placeRows.map(row => ({
       entityType: 'place' as const,
@@ -257,7 +286,8 @@ export function searchPublishedContent(
       updatedAt: new Date(row.lastSeenAt).toISOString(),
       to: `/hot#${encodeURIComponent(row.slug)}`,
       score: bestMatchScore(row.title, row.summary, searchTerms)
-    }))
+    })),
+    ...peopleRows
   ]
     .sort((left, right) => left.score - right.score || right.updatedAt.localeCompare(left.updatedAt))
   const total = rankedItems.length
