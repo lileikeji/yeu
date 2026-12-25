@@ -88,15 +88,15 @@ test('精细校园入口小于 1 MB，首屏不内嵌室内、地形或图集', 
 })
 test('分包保留已验收的建筑、树木、路面高程、室内网格和无损贴图', () => {
   const hashes = {
-    'assets/aerial53.bin': '343ced93e2779047c533fb8d181f32e13639cc63bb6385426189582f58c2bca2',
+    'assets/aerial54.bin': '343ced93e2779047c533fb8d181f32e13639cc63bb6385426189582f58c2bca2',
     'assets/atlas.texture': 'a59d82137ecb296073137c459a3a7d08f30672a0b239b1b40b3f694358340548',
     'assets/fold29.texture': '6759d2cc57d8a1dea6c5c8b6ecf7aa11c388d7414307802b0ef7f7e4da5d4e88',
-    'assets/grade.bin': '72caa3cfa987fe6a3da0cbcbf61a8ce47e0fa01e36c79d2ebedb3a42ba1f3a13',
+    'assets/grade.bin': 'efde016f262fbd18a77f6f5d5a9bb210be44dfff02616fc3da3d1229c0d1ac8e',
     'assets/interior.bin': '43cae8cdbfc2265ad6e56a127511dd69cc093e5596896a7ca31a454ef33c6132',
-    'assets/lake53.bin': '76608cd2460f327c04243426dfc8b8dc409fe961b13d9da36fc8382ed3e36580',
+    'assets/lake54.bin': '76608cd2460f327c04243426dfc8b8dc409fe961b13d9da36fc8382ed3e36580',
     'assets/landscape.bin': 'f76e00b348f20ef4877f71855c6fc99d52df628cc9bd69e4ab4f4ee17f3975bd',
     'assets/outside.bin': 'c018e435a02cb43ece0759c7fd6b72012edbb2eea07dc2cbe610717fcc77df8e',
-    'assets/radar.webp': 'fb09d223ec3e0b4bf0e20a30911dbbc4282a6766e83e45ae4a0796a6b98d5bca',
+    'assets/radar.webp': 'f1c93e75bb5485e81935651ce17f9423b20eb829c09a130767dced7ca9142756',
     'assets/road29.texture': '36e3aa0b9a39a8eccd1d8ed5d8499a80d2d6fac59adfb2aa56faabf39b83aac1',
     'assets/street43.bin': '6470ecab206983eb251c7c36999c5d3255c28183e46e18ec643ba2a723eec78c',
     'assets/survey28.texture': 'ffe121951847bbb1c8634980ed0ecce3949d2258ac439a01c6b0445472376fda',
@@ -110,8 +110,8 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
   }
   // 两个入口的机器可读清单均需覆盖发布脚本中的全部对象。
   for (const entry of [page, readFileSync(root + 'south/south.js', 'utf8')]) {
-    const release = entry.match(/\/\* campus-objects v8r53 (\[.*?\]) \*\//)
-    assert.ok(release, '缺少 v8r53 对象清单')
+    const release = entry.match(/\/\* campus-objects v8r54 (\[.*?\]) \*\//)
+    assert.ok(release, '缺少 v8r54 对象清单')
     assert.deepEqual(JSON.parse(release[1]!), Object.keys(hashes))
   }
   for (const script of ['scripts/optimize-campus-v8.mjs', 'scripts/warm-cdn.sh']) {
@@ -120,16 +120,16 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
   }
 })
 
-test('第 53 轮航拍、湖面、路网和南门使用同一不可变资源目录', () => {
+test('第 54 轮航拍、湖面、路网和南门使用同一不可变资源目录', () => {
   for (const folder of ['assets', 'south']) {
-    assert.ok(page.includes(`https://cdn.huiliyill.cn/campus-3d/v8r53/${folder}/`))
+    assert.ok(page.includes(`https://cdn.huiliyill.cn/campus-3d/v8r54/${folder}/`))
   }
-  assert.ok(page.includes('./south/south.js?v=v8r53'))
-  assert.ok(page.includes("['outside','landscape','grade','street43','aerial53','lake53'].map(loadPack)"))
-  assert.ok(page.includes('new Pr("aerial53",aerial)'))
-  const aerial = inflateSync(readFileSync(root + 'assets/aerial53.bin'))
+  assert.ok(page.includes('./south/south.js?v=v8r54'))
+  assert.ok(page.includes("['outside','landscape','grade','street43','aerial54','lake54'].map(loadPack)"))
+  assert.ok(page.includes('new Pr("aerial54",aerial)'))
+  const aerial = inflateSync(readFileSync(root + 'assets/aerial54.bin'))
   assert.equal(JSON.parse(aerial.subarray(4, 4 + aerial.readUInt32LE()).toString()).uses.length, 42)
-  assert.ok(readFileSync(root + 'south/south.js', 'utf8').includes('v8r53'))
+  assert.ok(readFileSync(root + 'south/south.js', 'utf8').includes('v8r54'))
   assert.ok(page.includes('new Pr("street43",street)'))
   const street = inflateSync(readFileSync(root + 'assets/street43.bin'))
   const header = JSON.parse(street.subarray(4, 4 + street.readUInt32LE()).toString())
@@ -157,13 +157,13 @@ test('游戏保留校碑广场落点和按需加载的雷达图', () => {
 })
 
 test('反射只用两组轮廓与天空，拖动、转场及不可见时不更新', () => {
-  const lake = inflateSync(readFileSync(root + 'assets/lake53.bin'))
+  const lake = inflateSync(readFileSync(root + 'assets/lake54.bin'))
   const header = JSON.parse(lake.subarray(4, 4 + lake.readUInt32LE()).toString())
   assert.equal(header.uses.length, 2)
   assert.match(header.uses[0][5], /山脊与岸线/)
   assert.match(header.uses[1][5], /校舍轮廓/)
   assert.ok(header.lake.length > 0)
-  assert.ok(page.includes("new Pr('lake53',bytes)"))
+  assert.ok(page.includes("new Pr('lake54',bytes)"))
   assert.ok(page.includes('minFilter:Tn,magFilter:Tn,generateMipmaps:false'))
   assert.ok(page.includes('innerWidth<760?256:512'))
   const pass = page.slice(page.indexOf('mirrorPass(){'), page.indexOf('shadowPass(t){if(this.forceNoShadow'))
