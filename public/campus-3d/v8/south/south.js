@@ -1,9 +1,9 @@
-/* campus-objects v8r48 ["assets/aerial48.bin","assets/atlas.texture","assets/fold29.texture","assets/grade.bin","assets/interior.bin","assets/lake48.bin","assets/landscape.bin","assets/outside.bin","assets/radar.webp","assets/road29.texture","assets/street43.bin","assets/survey28.texture","south/lights.json","south/south.glb.gz"] */
+/* campus-objects v8r49 ["assets/aerial49.bin","assets/atlas.texture","assets/fold29.texture","assets/grade.bin","assets/interior.bin","assets/lake49.bin","assets/landscape.bin","assets/outside.bin","assets/radar.webp","assets/road29.texture","assets/street43.bin","assets/survey28.texture","south/lights.json","south/south.glb.gz"] */
 // 南门包只含本地嵌入贴图、非交错顶点、三角面和 TRS 节点。格式由导出门禁校验。
 window.installCampusSouth = async h => {
   const T=window.__THREE__
   const base=window.CAMPUS_3D_ASSET_BASE
-  h.canvas.dataset.southVersion='v8r48'
+  h.canvas.dataset.southVersion='v8r49'
   const [bin,lights]=await Promise.all(['south.glb.gz','lights.json'].map(async name=>{
     const response=await fetch(base+name)
     if(!response.ok)throw Error(name+' '+response.status)
@@ -35,7 +35,7 @@ window.installCampusSouth = async h => {
   const root=new T.Group()
   root.name='campus-south'
   root.position.set(1584,-712,6.283879-5.135)
-  root.rotation.set(Math.PI/2,0,31*Math.PI/180,'ZXY')
+  root.rotation.set(Math.PI/2,0,55*Math.PI/180,'ZXY')
   root.updateMatrixWorld()
   const lamps=lights.map(({at:[x,y,z],direction:[a,b,c],color,power})=>{
     if(x>18&&y>0){
@@ -166,9 +166,9 @@ window.installCampusSouth = async h => {
   }
   await ready
   h.loadHeights()
-  const bounds=new T.Box3().setFromObject(root)
+  const bounds=new T.Box3().setFromObject(root,true)
   const frustum=new T.Frustum(),vp=new T.Matrix4()
-  const center=new T.Vector3(1584,-748,5),previous=new T.Vector3(Infinity,0,0)
+  const center=bounds.getCenter(new T.Vector3()),previous=new T.Vector3(Infinity,0,0)
   const select=h.selectLOD.bind(h)
   h.selectLOD=()=>{
     select()
