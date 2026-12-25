@@ -26,25 +26,10 @@ void vertex(){
     tint=COLOR;
 }
 float hash(vec2 p){return fract(52.982*fract(dot(p,vec2(.06711056,.00583715))));}
-bool over_south(vec2 p) {
-    return (p.x<=-30. && p.x>=-77.8 && p.y<=-3.66-.005*pow(clamp(-p.x-6.,0.,28.),2.)-.32*clamp(-p.x-34.,0.,22.) && p.y>=-74.)
-    || (p.x<=-10. && p.x>=-30. && p.y<=-16.55 && p.y>=-74.)
-    || (p.x<=-70. && p.x>=-77.8 && p.y<=-73. && p.y>=-79.6)
-    || (p.x>=-58. && p.x<=21. && p.y>=-30. && p.y<=11.)
-    || (p.x>=-34. && p.x<=21. && p.y>=-54. && p.y< -30.)
-    || (p.x>=-71. && p.x<=21. && p.y>=-87. && p.y< -54. && (p.y> -79.95 || p.x<.383864*(p.y+104.35)-.33))
-    || (p.x>=-70. && p.x<=-10. && p.y>=-104. && p.y< -87.)
-    || (p.x>=-8. && p.x<=21. && p.y>11. && p.y<=33.)
-    || (p.x>=-38.4 && p.x< -8. && p.y>11. && p.y<=13.4+.012*(p.x+6.4)*(p.x+6.4))
-    || (p.x>21. && p.x<=46. && abs(p.y-5.-9.7*smoothstep(25.,46.,p.x))<6.62)
-    || (p.x>=4.97 && p.x<=14.03 && p.y>33. && p.y<=224.85065);
-}
 void fragment(){
     vec3 n=normalize(cross(dFdy(VERTEX),dFdx(VERTEX)));
     if(dot(n,VIEW)<0.) n=-n;
     vec3 wn=mat3(INV_VIEW_MATRIX)*n;
-    vec2 dp=vec2(wp.x-1584.,712.-wp.z);
-    if(!is_bike && gate_detail<.5 && abs(dp.x)<155. && abs(dp.y)<225. && over_south(mat2(vec2(.8571673,-.5150381),vec2(.5150381,.8571673))*dp))discard;
     int k=int(round(tint.a*255.));
     vec3 base=pow(max(tint.rgb,vec3(.002)),vec3(2.16));
     vec3 color=base;
@@ -180,6 +165,14 @@ void fragment(){
             float closeup=1.-smoothstep(42.,82.,d);
             color*=1.+closeup*(.112*(patch-.5)-.134*tracks);
             r+=closeup*(.087*(grit-.5)-.131*tracks);
+        }
+    }else if(k==23){
+        idx=0.;coord=p*.57;micro=.18;r=.64;
+        if(UV.y<.5){
+            float w=max(fwidth(UV.x)*1.65,.0001);
+            float edge=min(UV.x,1.-UV.x);
+            float paint=smoothstep(-.48*w,.52*w,edge)*min(1.,1.42/w);
+            color=mix(vec3(.085,.084,.088),color,paint);
         }
     }else if(k==25 || (up>.9 && tint.r>tint.g*1.73 && tint.r>.38)){
         idx=2.;micro=.58;color*=.87+.14*m;

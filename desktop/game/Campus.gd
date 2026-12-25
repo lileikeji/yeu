@@ -8,8 +8,8 @@ var PLACES=[
     ["旧区操场",1588.9,549.7,1644.2,485.0,0],
     ["林荫大道",1659.9,598.6,1666.1,558.4,0],
     ["南洋楼",1611.3,664.0,1609.5,648.0,0],
-    ["南门桥",1590.5,699.0,1564.3,679.5,0],
-    ["旧区学生街",1561.1,775.9,1566.1,784.6,0],
+    ["南门桥",1591.5,717.3,1582.5,711.0,0],
+    ["旧区学生街",1652.7,751.6,1640.0,768.0,0],
     ["和昌楼",1936.0,535.0,1974.0,486.0,0],
     ["仰恩教学楼",769.0,682.0,744.0,650.0,0],
     ["彩虹桥 · 航拍",1910.3,856.1,2025.9,712.2,61],
@@ -635,7 +635,7 @@ func advance(step: Vector3):
     var bridge=p.y>5.8 and p.y<7.5 and absf(p.x-1584.)<6. and absf(p.z-712.)<6.
     var lake=p.y<2. and absf(p.x-1784.)<9. and absf(p.z-755.)<9.
     if bridge or lake:
-        var gate=Vector2(p.x-1584.,712.-p.z).rotated(deg_to_rad(-31.)) if bridge else Vector2(p.x-1828.457725,557.974198-p.z).rotated(deg_to_rad(-126.280257))+Vector2(132.39,-150.94)
+        var gate=Vector2(p.x-1584.,712.-p.z).rotated(deg_to_rad(-55.)) if bridge else Vector2(p.x-1828.457725,557.974198-p.z).rotated(deg_to_rad(-126.280257))+Vector2(132.39,-150.94)
         var radius=.56
         if lake:
             if gate.x>2.14-radius and gate.x<6.14+radius and gate.y>.46-radius and gate.y<4.66+radius:return false
@@ -717,3 +717,4 @@ func reset_pad():
     stick_look=Vector2.ZERO
     triggers=Vector2.ZERO
     pad_buttons.clear()
+

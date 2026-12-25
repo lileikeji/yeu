@@ -115,7 +115,7 @@ func setup():
         add_child(trim)
     south = preload("res://assets/South.glb").instantiate()
     south.position = Vector3(1584,1.148879,712)
-    south.rotation.y = deg_to_rad(31)
+    south.rotation.y = deg_to_rad(55)
     add_child(south)
     for tree in south.find_children("*","MeshInstance3D"):
         if tree.name.begins_with("香樟") or tree.name.begins_with("龙柏"):
@@ -215,11 +215,38 @@ func open_gates(feet:Vector3,riding:bool,dt:float):
 func ground(x: float,z: float,feet:=20.0) -> float:
     if x<0.4 or z<0.4 or x>=2359.6 or z>=1459.6:
         return NAN
-    if feet<3.14 and absf(x-1584)<125.0 and absf(z-712)<225.0:
-        var loc := Vector2(x-1584,712-z).rotated(deg_to_rad(-31))
-        var low := 6.5+1.5*(1.0-cos(PI*clampf(loc.y,0,32)/32.0))
-        if loc.y>=-74.0 and loc.y<224.85 and absf(loc.x-low)<4.31:
-            return 1.148879
+    if x>1435.0 and x<1695.0 and z>480.0 and z<860.0:
+        var dx := x - 1584.0
+        var dy := 712.0 - z
+        var lx := 0.573576436351046 * dx + 0.819152044288992 * dy
+        var ly := 0.573576436351046 * dy - 0.819152044288992 * dx
+        var bx := 0.8571673007021123 * dx + 0.5150380749100542 * dy
+        var by := 0.8571673007021123 * dy - 0.5150380749100542 * dx
+        var low := 1.148879
+        var bridge := low + 5.135
+        var outer := bridge - 2.1
+        var deck := by >= 0.0 and by < 9.97 and bx >= -6.4 and bx <= 11.85
+        if lx >= 2.0 and lx <= 11.0 and ly >= -93.0 and ly <= 11.0 and (not deck or feet < low + 2.0):
+            return low
+        if deck and not (ly < 0.038 and lx >= -1.33 and lx <= 2.028):
+            return bridge
+        if ly < 0.0 and ly >= -4.95 and absf(lx) < 1.025:
+            return outer + 0.14 * minf(15.0, 1.0 + floorf((ly + 4.95) / 0.31))
+        if lx >= -6.0 and lx <= 1.63 and ly >= -42.0 and ly < -4.95:
+            return low + 2.86 + 0.175 * minf(1.0, (ly + 42.0) / 29.0)
+        if lx >= -2.7 and lx <= 1.63 and ly >= -57.18 and ly < -42.0:
+            return low + 2.86
+        if ly >= -67.0 and ly < -57.18 and lx > -1.24 and lx < 1.67:
+            var t1 := minf(12.0, maxf(0.0, 1.0 + floorf((ly + 67.0) / 0.32)))
+            var t2 := minf(5.0, maxf(0.0, 1.0 + floorf((ly + 61.46) / 0.32)))
+            var t3 := minf(5.0, maxf(0.0, 1.0 + floorf((ly + 58.78) / 0.32)))
+            return low + 0.13 * (t1 + t2 + t3)
+        if ly >= -93.0 and ly < -67.0 and lx >= -10.68 and lx < 2.0:
+            return low
+        if feet < 3.14 and bx > -9.0 and bx < 17.0 and by > 8.0 and by < 227.0:
+            var h0 := grid.decode_s16((int(z*3)*7080+int(x*3))*2)
+            if h0: return (h0 - 64) * 0.04
+            return low
     if absf(x-1784.)<12. and absf(z-755.)<12.:
         var apron=Vector2(x-1828.457725,557.974198-z).rotated(deg_to_rad(-126.280257))
         if apron.x>=-138. and apron.x<=-130.35 and apron.y>=148. and apron.y<=156.82:return .408
