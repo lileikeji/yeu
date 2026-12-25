@@ -1,4 +1,4 @@
-// 支持第 52 轮全校六大地标景观精细美化、航拍、湖面及南门分包，也保留 R21 / R26 内嵌版的历史转换路径。
+// 支持第 53 轮全校文化教学与运动区地标精细美化、航拍、湖面及南门分包，也保留 R21 / R26 内嵌版的历史转换路径。
 import { execFileSync } from 'node:child_process'
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -12,14 +12,14 @@ let html = readFileSync(join(input, 'index.html'), 'utf8').replaceAll('\r\n', '\
 const south = readFileSync(join(input, 'south/south.js'), 'utf8').replaceAll('\r\n', '\n')
 
 if (existsSync(join(input, 'assets/street43.bin'))) {
-  const version = 'v8r52'
+  const version = 'v8r53'
   const objects = [
-    'assets/aerial52.bin',
+    'assets/aerial53.bin',
     'assets/atlas.texture',
     'assets/fold29.texture',
     'assets/grade.bin',
     'assets/interior.bin',
-    'assets/lake52.bin',
+    'assets/lake53.bin',
     'assets/landscape.bin',
     'assets/outside.bin',
     'assets/radar.webp',
@@ -30,12 +30,12 @@ if (existsSync(join(input, 'assets/street43.bin'))) {
     'south/south.glb.gz'
   ]
   const manifest = '/* campus-objects ' + version + ' ' + JSON.stringify(objects) + ' */'
-  if (!html.includes(manifest) || !south.includes(manifest)) throw Error('第 52 轮两个入口的对象清单不一致')
+  if (!html.includes(manifest) || !south.includes(manifest)) throw Error('第 53 轮两个入口的对象清单不一致')
   for (const file of objects) {
-    if (!existsSync(join(input, file))) throw Error('第 52 轮缺少分包 ' + file)
+    if (!existsSync(join(input, file))) throw Error('第 53 轮缺少分包 ' + file)
   }
-  for (const marker of ['href="/lakeside.html"', 'pack.shellGroups', 'new Pr("street43",street)', 'new Pr("aerial52",aerial)', "new Pr('lake52',bytes)", 'function lighting44(']) {
-    if (!html.includes(marker)) throw Error('第 52 轮入口缺少 ' + marker)
+  for (const marker of ['href="/lakeside.html"', 'pack.shellGroups', 'new Pr("street43",street)', 'new Pr("aerial53",aerial)', "new Pr('lake53',bytes)", 'function lighting44(']) {
+    if (!html.includes(marker)) throw Error('第 53 轮入口缺少 ' + marker)
   }
   html = html.replace(/\/campus-3d\/v8r\d+\/(assets|south)\//g, `/campus-3d/${version}/$1/`)
     .replace(/south\.js\?v=v8r\d+/, `south.js?v=${version}`)
