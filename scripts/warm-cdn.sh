@@ -51,12 +51,12 @@ list_static() {
   local dir=campus-3d/v8 cdn file
   [[ -f "$dir/index.html" ]] || return 0
   local objects=(
-    assets/aerial49.bin
+    assets/aerial50.bin
     assets/atlas.texture
     assets/fold29.texture
     assets/grade.bin
     assets/interior.bin
-    assets/lake49.bin
+    assets/lake50.bin
     assets/landscape.bin
     assets/outside.bin
     assets/radar.webp
@@ -67,9 +67,9 @@ list_static() {
     south/south.glb.gz
   )
   cdn="$(grep -oE 'https://cdn\.huiliyill\.cn/campus-3d/v8r[0-9]+' "$dir/index.html" | sort -u)"
-  [[ "$cdn" == 'https://cdn.huiliyill.cn/campus-3d/v8r49' ]] || { echo '校园资源版本与 v8r49 不匹配' >&2; return 1; }
+  [[ "$cdn" == 'https://cdn.huiliyill.cn/campus-3d/v8r50' ]] || { echo '校园资源版本与 v8r50 不匹配' >&2; return 1; }
   for file in "${objects[@]}"; do
-    [[ -s "$dir/$file" ]] || { echo "缺少 v8r49 分包 $file" >&2; return 1; }
+    [[ -s "$dir/$file" ]] || { echo "缺少 v8r50 分包 $file" >&2; return 1; }
     printf '%s/%s\n' "$cdn" "$file"
   done
   printf '%s/south/south.js?v=%s\n' "$dir" "${cdn##*/}"
