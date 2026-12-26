@@ -1731,11 +1731,23 @@ body:has(#return2d:not([hidden])) {
   }
   #workspace :is(.roomPin span,.statusDot) { background: currentColor }
   #workspace .line { background: var(--line) }
+  #workspace .floorsList button { border-color: var(--line) }
+  #workspace .floorsList button:hover, #workspace .planMap { background: var(--highlight) }
+  #workspace .small, #modal :is(.walkNote,#badSite:not(.warn)) { color: var(--muted) }
+  #workspace .roomsList { scrollbar-color: var(--muted) transparent }
+  #workspace #stick { background: var(--card); border-color: var(--line); box-shadow: var(--shadow) }
+  #workspace #stick b { background: var(--ink); border-color: var(--surface); box-shadow: var(--small) }
+  #workspace #stick span::before, #workspace #stick span::after { background: var(--line) }
+  #workspace #instructions { color: var(--night-ink, CanvasText) }
   #workspace #bottomShade { background: linear-gradient(transparent, rgb(0 0 0 / 30%)) }
   #workspace :is(.disclaimer,#instructions,.lakeTitle) { text-shadow: 0 1px 4px rgb(0 0 0 / 85%) }
   #workspace :is(.tool,.disc)[data-tip]:hover::before { background: var(--ink); color: var(--surface) }
   #head :is(.headBtn:hover,#campusActions #playLaunch), #workspace :is(.tool,.crumbCard button:hover) { color: var(--accent) }
   #head .headBtn:hover, #workspace .crumbCard button:hover { background: var(--highlight) }
+  #modal :is(.indexNav,.tourStart,.placeTile img,.guideTile img,.walkList button,.walkList i) { background: var(--highlight); color: var(--ink) }
+  #modal :is(.indexNav:hover,.tourStart .primary,.walkList button:hover,.walkList button.active) { background: var(--accent); color: var(--surface) }
+  #head #nav.routeNav :is(.tourHere,.tourHere b,button:hover) { background:var(--highlight); color:var(--ink) }
+  #head #nav.routeNav .tourForward { background:var(--accent) !important; color:var(--surface) }
   #modal .tourCard { background: var(--card); border-color: var(--line) }
   #modal .tourCard:hover { background: var(--highlight); border-color: var(--accent) }
   #modal :is(.tourCard strong,.tourCard svg,.placeTile svg,.guideTile svg) { color: var(--ink) }
