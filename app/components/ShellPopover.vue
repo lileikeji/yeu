@@ -16,6 +16,7 @@ const GlassPopover = useGlassControl('GlassPopover')
       :label="label"
       :side="side"
       :align="align"
+      over="edge"
       :side-offset="10"
     >
       <template #trigger>

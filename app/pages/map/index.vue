@@ -2925,7 +2925,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
               </span>
               <span class="min-w-0 flex-1">
                 <span class="block truncate text-sm font-semibold text-zinc-900 dark:text-zinc-100">{{ poi.name }}</span>
-                <span class="mt-0.5 block text-xs text-[var(--glass-muted-ink,var(--muted-ink))]">{{ categoryLabel(poi.category) }} · {{ panelIsDesktop ? (poi.pointIsVerified ? '可导航' : poi.referenceLabel || '附近参考') : poiStatusText(poi) }}</span>
+                <span class="mt-0.5 block text-xs text-[var(--glass-muted-ink,var(--muted-ink))]">{{ categoryLabel(poi.category) }} · {{ panelIsDesktop ? (poi.pointIsVerified ? '可导航' : poi.coordinateVerification === 'owner-map-only' ? '附近参考' : poi.referenceLabel || '待核验') : poiStatusText(poi) }}</span>
               </span>
               <UIcon
                 name="i-lucide-chevron-right"
@@ -3993,9 +3993,7 @@ html.dark .map-workspace .maplibregl-ctrl-attrib a {
   }
 
   @media (width < 860px) {
-    .map-workspace:not([data-sidebar-collapsed='true']) .map-mode {
-      left: calc(50% + 30px);
-    }
+    .map-workspace .map-mode .iconify { display: none; }
   }
 
   .map-workspace :is(.map-mode, .map-rail, .map-reopen) {

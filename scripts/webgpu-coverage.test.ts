@@ -27,6 +27,7 @@ const ALL_GLASS_ALLOWLIST = [
   'app/components/panorama/BaiduCampusViewer.vue',
   'app/components/student-rules/ZongceBonusCalculator.vue',
   'app/layouts/admin.vue',
+  'app/layouts/default.vue',
   'app/pages/admin/audit/index.vue',
   'app/pages/admin/knowledge/graph.vue',
   'app/pages/admin/login.vue',

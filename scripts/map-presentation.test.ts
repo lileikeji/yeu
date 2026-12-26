@@ -127,15 +127,15 @@ test('map page is a thin shell over map-presentation util for labels and checkli
 })
 
 test('两端分类保留全部入口，桌面采用横向滚动胶囊', () => {
-  assert.ok(pageSource.includes('md:overflow-x-auto scrollbar-none md:py-1'))
+  assert.ok(pageSource.includes('md:snap-x md:overflow-x-auto md:overscroll-x-contain'))
   assert.ok(pageSource.includes('justify-center map-option rounded-full px-1'))
   assert.ok(pageSource.includes('scroll-snap-type: x mandatory'))
   assert.equal(mapCategories.length, 8)
 })
 
 test('map bus dock clears the top switcher row and keeps its own expand entry', () => {
-  assert.ok(busRoutePanelSource.includes('md:left-[var(--bus-left)] md:top-[var(--map-top)]'))
-  assert.ok(busRoutePanelSource.includes('md:top-[calc(var(--map-top)+52px)]'))
+  assert.ok(busRoutePanelSource.includes('top: var(--map-top)'))
+  assert.ok(busRoutePanelSource.includes('<ShellPopover'))
   assert.ok(pageSource.includes('map-reopen absolute left-4 top-[var(--map-top)]'))
   assert.match(pageSource, /--map-bus-left: 128px/)
   assert.equal(pageSource.split('aria-label="展开地点栏"').length - 1, 1)
@@ -203,11 +203,10 @@ test('map data labels and fallback messages follow scope and data readiness', ()
 
   assert.equal(resolveMapFallbackMessage({
     ownerMapCount: 76,
-    areaCount: 8,
     hasPublicPlaceError: false,
     activeScope: null,
     publishedCount: 0
-  }), '可查找 76 个地点和 8 个区域')
+  }), null)
   assert.equal(resolveMapFallbackMessage({
     ownerMapCount: 0,
     hasPublicPlaceError: true,

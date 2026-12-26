@@ -1,9 +1,10 @@
-@import "tailwindcss";
+@import "tailwindcss" source(none);
 @import "@nuxt/ui";
 @source "../../../node_modules/@thegw/liquidglass-vue/dist-lib";
 
 @media (min-width: 768px) {
   html { scrollbar-gutter: stable both-edges; }
+  html:has(.map-page) { scrollbar-gutter: auto; }
 }
 
 @layer base {
@@ -17,7 +18,7 @@
   [data-glass-tone="light"] { color: #171717; }
 }
 
-.shell-popover button:is(.glass-native, .glass-fallback) {
+.shell-popover > button:is(.glass-native, .glass-fallback) {
   height: 44px;
   padding-inline: 14px;
   color: var(--ink);
@@ -29,16 +30,20 @@
   font-weight: 600;
 }
 
-:is(.header-tools, .map-rail) .shell-popover button {
+:is(.header-tools, .map-rail) .shell-popover > button {
   width: 44px;
   padding: 0;
   background: transparent;
   box-shadow: none;
 }
 
-.map-rail .shell-popover button:is(:hover,[aria-expanded=true]) {
+.map-rail .shell-popover > button:is(:hover,[aria-expanded=true]) {
   background: var(--map-highlight);
   color: var(--map-accent);
+}
+
+:is(.header-tools, .map-rail) button[data-glass-anchor] > canvas {
+  visibility: hidden;
 }
 
 .shell-select:not(.theme-toggle-root) button.glass-native {
@@ -48,7 +53,7 @@
   font-size: 13px;
 }
 
-[data-glass-popup]:has(.map-popup, .notice-list) {
+[data-glass-popup]:has(.map-popup, .notice-list, #map-display-settings-panel) {
   width: 320px;
   padding: 0;
 }

@@ -47,14 +47,10 @@ test('origin 计算：按钮取不到时回落底边中点，元素尚未布局�
   assert.match(origin, /if \(!panelRect\.width \|\| !panelRect\.height\) \{[\s\S]{0,240}?requestAnimationFrame\(/)
 })
 
-test('显示设置面板：桌面与顶栏齿轮都传事件，Transition 在 before-enter 写 origin', () => {
-  const layout = read('app/layouts/default.vue')
-  const pageGearClicks = mapPage.match(/@click="toggleDisplaySettings\(\$event\)"/g) ?? []
-  const headerGearClicks = layout.match(/@click="toggleMapDisplaySettings\(\$event\)"/g) ?? []
-  assert.equal(pageGearClicks.length, 1, '桌面齿轮按钮必须把 currentTarget 传进去')
-  assert.equal(headerGearClicks.length, 1, '移动端顶栏齿轮按钮必须把 currentTarget 传进去')
-  assert.doesNotMatch(mapPage, /@click="toggleDisplaySettings"/, '还有齿轮按钮没传事件，origin 会退回居中')
-  assert.match(mapPage, /<Transition\s+name="pv-origin"\s+@before-enter="applyDisplaySettingsOrigin"/)
+test('桌面显示设置由工具栏气泡锚定，移动端保留设置抽屉', () => {
+  assert.match(mapPage, /<ShellPopover[\s\S]*?label="地图显示设置"[\s\S]*?<MapDisplaySettingsPanel/)
+  assert.doesNotMatch(mapPage, /applyDisplaySettingsOrigin|displaySettingsTriggerPoint/)
+  assert.match(mapPage, /<template #settings>\s*<MapDisplaySettingsPanel/)
 })
 
 test('地图抽屉只使用原生弹簧与把手，主体可独立滚动', () => {

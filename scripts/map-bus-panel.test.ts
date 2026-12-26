@@ -12,7 +12,7 @@ const cssSource = readFileSync(resolve('app/assets/css/main.css'), 'utf8')
 
 // sheet 变体在组件里排在最前，桌面浮层用 !isSheet 守卫；这两段分开断言，避免浮层里的
 // overflow-y-auto 被误判成「展开态还要滚」。
-const sheetSource = componentSource.slice(0, componentSource.indexOf('v-if="!isSheet && !open"'))
+const sheetSource = componentSource.slice(0, componentSource.indexOf('<ShellPopover\s+v-if="!isSheet"'))
 
 test('叮叮车是面板第三视图：枚举含 bus、初值 sections、地图胶囊一键进入', () => {
   assert.match(pageSource, /type MapSheetView = 'sections' \| 'all' \| 'activity' \| 'bus' \| 'transit'/)
@@ -69,11 +69,11 @@ test('面板内挂 sheet 变体，三态手势与「回到地点列表」闭环�
   assert.match(componentSource, /aria-label="切回地点列表"/)
 })
 
-test('视图切换只藏地点内容，桌面浮层原样保留', () => {
+test('视图切换只藏地点内容，桌面触发器与线路共用气泡', () => {
   assert.match(pageSource, /<template v-if="mapSheetView !== 'bus'">/)
   assert.match(componentSource, /const isSheet = computed\(\(\) => props\.variant === 'sheet'\)/)
   assert.match(componentSource, /v-if="!isSheet && !open"/)
-  assert.match(componentSource, /v-else-if="!isSheet"/)
+  assert.equal(componentSource.match(/<ShellSelect/g)?.length, 2)
   assert.match(pageSource, /v-model:open="busPanelOpen"/)
 })
 

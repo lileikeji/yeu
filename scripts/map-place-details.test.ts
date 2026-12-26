@@ -63,7 +63,7 @@ test('map place details use compact mobile and desktop-only floating panels', ()
   assert.equal((detailsSource.match(/label="规划步行路线"/g) || []).length, 2)
   assert.equal((detailsSource.match(/label="选起点规划"/g) || []).length, 1)
   assert.ok(shellDockSource.includes("aria-label=\"展开我的地图\""))
-  assert.match(pageSource, /class="desktop-map-search min-h-10(?:\s+dark:[^"\s]+)*\s+w-full(?:\s+dark:[^"\s]+)*\s+md:mt-3(?:\s+dark:[^"\s]+)*\s+md:min-h-11(?:\s+dark:[^"\s]+)*"/)
+  assert.match(pageSource, /class="desktop-map-search min-h-10(?:\s+dark:[^"\s]+)*\s+w-full(?:\s+dark:[^"\s]+)*\s+md:mt-1(?:\s+dark:[^"\s]+)*\s+md:min-h-11(?:\s+dark:[^"\s]+)*"/)
   assert.equal(pageSource.match(/map-option min-h-10 rounded-full px-3/g)?.length, 3)
   assert.doesNotMatch(detailsSource, /max-h-\[min\(56dvh,30rem\)\]/)
   assert.doesNotMatch(detailsSource, /md:hidden/)
@@ -90,9 +90,9 @@ test('mobile map search and controls use the compact interaction layout', () => 
   assert.match(pageSource, /class="mt-2 grid grid-cols-4 gap-1/)
   assert.match(pageSource, /class="min-h-9 min-w-0 justify-center/)
   assert.match(pageSource, /map-control-btn map-option size-10 rounded-full md:size-11/)
-  // 右侧连体工具栏 4 个按钮必须带 justify-center：UButton 的 base 只有 items-center，
+  // 右侧连体工具栏 3 个普通按钮必须带 justify-center：UButton 的 base 只有 items-center，
   // 方形按钮不加 justify-center 时图标会贴左侧。
-  assert.equal((pageSource.match(/class="justify-center map-control-btn map-option size-10 rounded-full md:size-11"/g) || []).length, 4)
+  assert.equal((pageSource.match(/class="justify-center map-control-btn map-option size-10 rounded-full md:size-11"/g) || []).length, 3)
   assert.ok(pageSource.includes('map-rail'))
 })
 
@@ -126,7 +126,7 @@ test('mobile sheet drops the empty desktop search strip and its border', () => {
   )
   assert.match(
     pageSource,
-    /class="hidden shrink-0 border-b border-\[var\(--line\)\] px-3 py-2 md:block md:px-5 md:py-4"/
+    /class="hidden shrink-0 border-b border-\[var\(--line\)\] px-3 py-2 md:block md:px-4 md:py-2"/
   )
 })
 
@@ -197,11 +197,11 @@ test('mobile dock search expands the sheet from the committed query and renders 
 test('mobile map header exposes the display settings entry without duplicating it in the sheet', () => {
   // 移动端显示设置入口外移到顶栏右侧，折叠态即可直达；半屏抽屉标题行不再保留重复按钮，
   // 避免同一屏出现两个「打开地图显示设置」触发器。
-  assert.match(layoutSource, /aria-label="打开地图显示设置"[\s\S]{0,180}?@click="toggleMapDisplaySettings\(\$event\)"/)
+  assert.match(layoutSource, /aria-label="打开地图显示设置"[\s\S]{0,180}?@click="mapDisplaySettingsOpen = !mapDisplaySettingsOpen"/)
   assert.match(layoutSource, /:aria-expanded="mapDisplaySettingsOpen"/)
   assert.match(layoutSource, /useState<boolean>\('map:display-settings-open', \(\) => false\)/)
   assert.doesNotMatch(pageSource, /aria-label="打开地图显示设置"/, '半屏面板标题行不应再保留重复的移动端显示设置按钮')
-  assert.match(pageSource, /aria-label="地图显示设置"[\s\S]{0,140}?@click="toggleDisplaySettings\(\$event\)"/)
+  assert.match(pageSource, /<ShellPopover\s+v-if="panelIsDesktop"\s+v-model="displaySettingsOpen"\s+label="地图显示设置"/)
   assert.match(pageSource, /useState<boolean>\('map:display-settings-open', \(\) => false\)/)
   assert.match(pageSource, /\.map-workspace \.maplibregl-ctrl-top-right \.map-zoom-dock \{\s*margin-top: 3\.75rem;/)
 })

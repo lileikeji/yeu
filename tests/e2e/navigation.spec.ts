@@ -172,7 +172,8 @@ test('窄屏底栏 4 列，底栏与顶栏账号入口都用 aria-current', () =
 
 test('窄屏首页使用单行顶栏并保留模式切换', () => {
   expect(layoutSource).toContain('切换到简洁首页')
-  expect(layoutSource).toMatch(/hidden shrink-0 grid-cols-2 rounded-full[^"]*md:grid/)
+  expect(readFileSync('app/pages/index.vue', 'utf8')).toContain('aria-label="首页显示模式"')
+  expect(layoutSource).not.toContain('aria-label="首页显示模式"')
   expect(layoutSource).not.toMatch(/app-header-shell[^"]*flex-wrap/)
 })
 

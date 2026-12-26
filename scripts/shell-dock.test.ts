@@ -36,7 +36,7 @@ test('地图与其他页面共用单行导航，搜索与导航互斥', () => {
   assert.match(dock, /height: var\(--mobile-nav-height\)/)
   assert.match(dock, /env\(safe-area-inset-bottom\)/)
   assert.match(css, /--mobile-nav-height: 3\.5rem;/)
-  assert.match(layout, /<LiquidSurface :live="isMapPage"/)
+  assert.match(layout, /<LiquidSurface v-if="mobileShell" :live="isMapPage"/)
 })
 
 test('搜索行定位钮：只渲染不持逻辑，aria-pressed 跟共享态、点击发 locate 命令', () => {

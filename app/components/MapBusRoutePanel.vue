@@ -563,7 +563,7 @@ function markerBarTop(ratio: number): string {
       <h2 class="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
         校车实时
       </h2>
-      <span class="ml-auto text-[10px] text-zinc-400 dark:text-zinc-500">更新 {{ updatedAtText }}</span>
+      <span class="ml-auto text-[10px] text-zinc-400 dark:text-zinc-500">{{ updatedAtText ? `更新 ${updatedAtText}` : '' }}</span>
       <UButton
         icon="i-lucide-chevron-down"
         color="neutral"
