@@ -188,6 +188,7 @@ test('三维校园独占全屏，主题同步后返回二维保留地点栏状�
     await expect(items.locator('.iconify')).toHaveCount(5)
     const compass = (await frame.locator('#tools .disc').boundingBox())!
     const menu = page.locator('[data-glass-popup]:has(.campus-action-item)')
+    await expect(menu).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
     await expect.poll(() => menu.evaluate(el => el.getBoundingClientRect().right)).toBeLessThan(compass.x)
     await page.keyboard.press('Escape')
     await expect(more).toBeFocused()

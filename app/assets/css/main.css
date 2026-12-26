@@ -99,6 +99,13 @@ body *::-webkit-scrollbar-thumb {
   width: min(390px, 96vw);
 }
 
+/* 直达三维页时，浮层无法从内嵌画布采集背景。 */
+body:has(.map-workspace[data-campus-3d='on']) [data-glass-popup]:not(:has(.campus-night-item)) {
+  background: var(--map-glass) !important;
+  color: var(--ink);
+  box-shadow: var(--map-shine);
+}
+
 .map-popup {
   width: 320px;
   max-height: min(65dvh, 580px);
