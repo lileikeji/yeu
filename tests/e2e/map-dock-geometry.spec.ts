@@ -235,11 +235,14 @@ test('三维全景控制条展开路线，夜间弹窗常态与悬停态保持�
   const tours = controls.locator('[data-glass-drop]')
   await expect(tours).toHaveAttribute('inert', '')
   await expect(tours).toHaveCSS('opacity', '0')
-  await expect(controls).toHaveCSS('padding-right', '3px')
+  const canvas = controls.locator('canvas')
+  await expect(canvas).toBeVisible()
+  const compactGlass = (await canvas.boundingBox())!
   const compact = (await controls.boundingBox())!
   await controls.getByText('全校', { exact: true }).click()
   await expect(tours).not.toHaveAttribute('inert', '')
-  await expect(controls).toHaveCSS('padding-right', '53px', { timeout: 15000 })
+  await expect.poll(async () => (await canvas.boundingBox())!.width, { timeout: 15000 })
+    .toBeGreaterThan(compactGlass.width + 40)
   const expanded = (await controls.boundingBox())!
   expect(expanded.width).toBeGreaterThan(compact.width + 40)
   expect(expanded.x + expanded.width).toBeLessThan((await frame.locator('#nav').boundingBox())!.x)

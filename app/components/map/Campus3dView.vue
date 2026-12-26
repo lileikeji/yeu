@@ -319,8 +319,10 @@ onBeforeUnmount(() => {
   cursor: pointer;
 }
 .campus-hud :deep(.iconify) { width: 16px; height: 16px }
-.campus-controls { padding: 3px; transition: padding-right 300ms ease }
-.campus-controls.expanded { padding-right: 53px }
+.campus-controls { padding: 3px }
+/* 玻璃层测量内容盒，扩展时让内容和画布一起变宽。 */
+.campus-controls::after { content: ''; width: 0; transition: width 300ms ease }
+.campus-controls.expanded::after { width: 50px }
 .campus-controls button:is(:hover, [aria-pressed=true]) { background: var(--map-highlight) }
 .campus-controls [data-glass-drop] {
   position: absolute;
@@ -340,7 +342,10 @@ onBeforeUnmount(() => {
   .campus-hud { gap: 4px }
   .campus-hud button { padding-inline: 3px; font-size: 12px; min-width: 30px }
   .campus-hud .campus-back { gap: 1px; width: 64px }
-  .campus-controls.expanded { padding-right: 51px }
+  .campus-controls.expanded::after { width: 48px }
+}
+@media (prefers-reduced-motion: reduce) {
+  .campus-controls::after, .campus-controls [data-glass-drop] { transition: none }
 }
 @media (prefers-reduced-transparency: reduce) {
   .campus-hud [data-glass-host][data-glass-ready] { background: var(--surface) !important }
