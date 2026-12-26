@@ -19,7 +19,6 @@ const iframeSrc = computed(() => transitActive.value
   ? '/campus-3d/?v=v7.27m3&embed=1'
   : '/campus-3d/v8/?embed=1')
 const frameRef = ref<HTMLIFrameElement | null>(null)
-const actionsRef = ref<HTMLDivElement | null>(null)
 const listening = ref(false)
 const iframeReady = ref(false)
 const night = ref(false)
@@ -115,12 +114,6 @@ watch(() => props.active, (active) => {
 
 watch(catalog, syncCatalog)
 
-// 玻璃采样的是宿主底板，昼夜切换后需在新底色生效时重新采样。
-watch([night, actionsRef, GlassMenu], async () => {
-  await nextTick()
-  actionsRef.value?.querySelector('[data-glass-host]')?.dispatchEvent(new Event('glass-refresh'))
-})
-
 onMounted(() => {
   themeObserver = new MutationObserver(syncTheme)
   themeObserver.observe(document.documentElement, { attributeFilter: ['class', 'data-palette'] })
@@ -166,8 +159,9 @@ onBeforeUnmount(() => {
       class="campus-3d-frame"
       allowfullscreen
     />
-    <div v-if="active && iframeReady && !transitActive" ref="actionsRef" class="campus-actions hidden md:block" :class="{ night, dark: night }" :data-glass-tone="night ? 'dark' : undefined">
-      <GlassMenu v-if="GlassMenu && GlassMenuItem" mode="dropdown" align="end">
+    <div v-if="active && iframeReady && !transitActive" class="campus-actions hidden md:block" :class="{ night, dark: night }" :data-glass-tone="night ? 'dark' : undefined">
+      <!-- 菜单在挂载时采样底色，昼夜切换需同步更新触发器画布。 -->
+      <GlassMenu v-if="GlassMenu && GlassMenuItem" :key="night ? 'night' : 'day'" mode="dropdown" align="end">
         <template #trigger>
           <span class="sr-only">校园更多操作</span>
           <UIcon name="i-lucide-ellipsis" class="size-5" />

@@ -150,6 +150,8 @@ test('浅色宿主直入三维夜景时，更多按钮首次展开前已有深�
   await page.goto('/map?view=3d')
   await expect(page.locator('html')).not.toHaveClass(/\bdark\b/)
   await expect(page.locator('.campus-actions')).toHaveAttribute('data-glass-tone', 'dark', { timeout: 20000 })
+  await expect(more).toHaveAttribute('data-glass-tone', 'dark')
+  await expect(more).toHaveAttribute('data-glass-ready', '')
   await expect(more).toHaveAttribute('aria-expanded', 'false')
   // 读取最终合成截图，透明按钮的计算样式无法反映玻璃画布的实际底色。
   const png = await more.screenshot({ scale: 'css' })
