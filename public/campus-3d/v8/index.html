@@ -1737,6 +1737,10 @@ body:has(#return2d:not([hidden])) {
     background: var(--accent); color: var(--surface);
   }
   #start, #still { background:var(--surface); color:var(--ink) }
+  #start .loadingMark svg { filter:none }
+  #start :is(#loading,.loadingMark span) { color:var(--muted) }
+  #start .bar { background:var(--highlight) }
+  #start .bar div { background:var(--accent) }
   :is(#start,#head,#workspace,#modal) :is(.kicker,.small,.sectionLine,.crumb,.tagText,.linkBtn,.titleLine .plain,.roomRow svg,.floorsList small,.listHit small,.sourceList a svg,.listHit>svg,.placeTile>svg,.guideTile>svg) { color:var(--muted) }
   :is(#head,#workspace,#modal) :is(.plain,.muted,.squareBtn,.tool,.toc,.disc,.seg button,.panes button,.modeSwitch button,.dpad button,.group button,kbd) {
     color:var(--ink); border-color:var(--line); box-shadow:none;
@@ -1755,15 +1759,24 @@ body:has(#return2d:not([hidden])) {
   }
   #modal :is(.walkList button.active,.primary) :is(i,svg,span) { color:inherit; background:transparent }
   #modal :is(.field,.placeTile,.guideTile,.listHit,.indexNav,.tourCard,.searchPills button,.walkList button) { border-color:var(--line) }
-  #modal .photoScreen { background:var(--surface) }
+  #modal .photoScreen, #modal.widePhoto { background:var(--surface) }
+  #modal.widePhoto .dialogHead .plain { background:var(--card); color:var(--ink) }
+  #modal #photoLegend span { color:var(--muted) }
+  #modal #photoLegend em { color:var(--accent) }
+  #modal #roll { scrollbar-color:var(--muted) transparent }
+  #modal .miniSlide:is(.on,:hover) { border-color:var(--accent) }
+  #modal #wanderMap g[data-act] circle { fill:var(--surface); stroke:var(--ink) }
+  #modal #wanderMap g[data-act] text { fill:var(--ink) }
+  #modal #wanderMap g[data-act]:hover circle { fill:var(--accent) }
+  #modal #wanderMap g[data-act]:hover text { fill:var(--surface) }
   #modal :is(.photoScreen button,#albumN) { background:var(--card); color:var(--ink); border-color:var(--line); backdrop-filter:var(--frost) }
   #modal .photoScreen button:is(:hover,:focus-visible) { background:var(--surface) }
-  #workspace .planMap { background:var(--highlight) }
-  #workspace .planMap .slab { fill:var(--surface); stroke:var(--muted) }
-  #workspace .planMap :is(.planCell,.stair) { fill:var(--highlight); stroke:var(--line) }
-  #workspace .planMap .planCell:is(:hover,.active) { fill:var(--accent) }
-  #workspace .planMap .planText { fill:var(--ink) }
-  #workspace .planMap g:has(.planCell:is(:hover,.active)) .planText { fill:var(--surface) }
+  :is(#workspace,#modal) .planMap { background:var(--highlight) }
+  :is(#workspace,#modal) .planMap .slab { fill:var(--surface); stroke:var(--muted) }
+  :is(#workspace,#modal) .planMap :is(.planCell,.stair) { fill:var(--highlight); stroke:var(--line) }
+  :is(#workspace,#modal) .planMap .planCell:is(:hover,.active) { fill:var(--accent) }
+  :is(#workspace,#modal) .planMap .planText { fill:var(--ink) }
+  :is(#workspace,#modal) .planMap g:has(.planCell:is(:hover,.active)) .planText { fill:var(--surface) }
   #workspace :is(.stats span,.crumbCard button,.roomRow,.evidence,.thumb,.currentFloor) { border-color:var(--line) }
   #workspace :is(.roomRow.selected,.roomRow:hover) :is(strong,small,svg) { color:var(--ink) }
   #workspace .compass::after { background:var(--muted) }
@@ -1779,13 +1792,13 @@ body:has(#return2d:not([hidden])) {
   #workspace :is(.roomPin span,.statusDot) { background: currentColor }
   #workspace .line { background: var(--line) }
   #workspace .floorsList button { border-color: var(--line) }
-  #workspace .floorsList button:hover, #workspace .planMap { background: var(--highlight) }
+  #workspace .floorsList button:hover { background: var(--highlight) }
   #workspace .small, #modal :is(.walkNote,#badSite:not(.warn)) { color: var(--muted) }
   #workspace .roomsList { scrollbar-color: var(--muted) transparent }
   #workspace #stick { background: var(--card); border-color: var(--line); box-shadow: var(--shadow) }
   #workspace #stick b { background: var(--ink); border-color: var(--surface); box-shadow: var(--small) }
   #workspace #stick span::before, #workspace #stick span::after { background: var(--line) }
-  #workspace #instructions { color: var(--night-ink, CanvasText) }
+  #workspace :is(#instructions,.disclaimer,.lakeTitle) { color: var(--night-ink, CanvasText) }
   #workspace #bottomShade { background: linear-gradient(transparent, rgb(0 0 0 / 30%)) }
   #workspace :is(.disclaimer,#instructions,.lakeTitle) { text-shadow: 0 1px 4px rgb(0 0 0 / 85%) }
   #workspace :is(.tool,.disc)[data-tip]:hover::before { background: var(--ink); color: var(--surface) }

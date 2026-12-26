@@ -294,6 +294,7 @@ onBeforeUnmount(() => {
 }
 
 .campus-hud [data-glass-host] {
+  --glass-tint: var(--surface);
   position: relative;
   display: flex;
   align-items: center;
