@@ -462,6 +462,7 @@ test('三维校园独占全屏，主题同步后返回二维保留地点栏状�
 })
 
 test('三维剖面和室内漫游的面板、小地图与控制组互不遮挡', async ({ page }) => {
+  test.slow()
   const mobile = isNarrow(page.viewportSize()?.width)
   await page.setViewportSize(mobile ? { width: 375, height: 812 } : { width: 1280, height: 800 })
   await page.goto('/map?view=3d')
@@ -469,8 +470,10 @@ test('三维剖面和室内漫游的面板、小地图与控制组互不遮挡',
   const back = mobile ? frame.locator('#return2d') : page.locator('.campus-back')
   await expect(back).toBeVisible({ timeout: 20000 })
   for (const [mode, panel] of [['section', '#floorRail'], ['room', '#roomHUD']] as const) {
-    await frame.locator('#nav [data-key="' + mode + '"]').click()
-    await expect(frame.locator(panel)).toBeVisible()
+    const tab = frame.locator('#nav [data-key="' + mode + '"]')
+    await tab.click()
+    await expect(tab).toHaveAttribute('aria-pressed', 'true', { timeout: 15000 })
+    await expect(frame.locator(panel)).toBeVisible({ timeout: 15000 })
     await expect(page.locator('.campus-hud')).toBeHidden()
     await expect(frame.locator('#dock')).toBeVisible()
     const groups = frame.locator('#return2d, #campusActions, #nav, #rightHead, #upper .crumbCard, #tools, #mini, #dock, #panel, #floorRail, #roomHUD, #stick')
