@@ -1,10 +1,10 @@
-/* campus-objects v8r57 ["assets/aerial55.bin","assets/atlas.texture","assets/fold29.texture","assets/grade.bin","assets/interior.bin","assets/lake55.bin","assets/landscape.bin","assets/outside.bin","assets/radar.webp","assets/road29.texture","assets/street43.bin","assets/survey28.texture","landmarks/jilong_hall.glb.gz","landmarks/library.glb.gz","landmarks/puzhao_auditorium.glb.gz","landmarks/puzhao_bridge.glb.gz","landmarks/rainbow_bridge.glb.gz","south/lights.json","south/south.glb.gz"] */
+/* campus-objects v8r58 ["assets/aerial55.bin","assets/atlas.texture","assets/fold29.texture","assets/grade.bin","assets/interior.bin","assets/lake55.bin","assets/landscape.bin","assets/outside.bin","assets/radar.webp","assets/road29.texture","assets/street43.bin","assets/survey28.texture","landmarks/jilong_hall.glb.gz","landmarks/library.glb.gz","landmarks/puzhao_auditorium.glb.gz","landmarks/puzhao_bridge.glb.gz","landmarks/rainbow_bridge.glb.gz","landmarks/sports_center.glb.gz","landmarks/yangen_pavilion.glb.gz","landmarks/zechuan_center.glb.gz","south/lights.json","south/south.glb.gz"] */
 // 南门与 Blender 写实地标包只含本地嵌入贴图、非交错顶点、三角面和 TRS 节点。格式由导出门禁校验。
 window.installCampusSouth = async h => {
   const T=window.__THREE__
   const base=window.CAMPUS_3D_ASSET_BASE
   const lmBase=base.replace(/south\/?$/,'landmarks/')
-  h.canvas.dataset.southVersion='v8r57'
+  h.canvas.dataset.southVersion='v8r58'
   const fetchGlb=async url=>{
     const response=await fetch(url)
     if(!response.ok)throw Error(url+' '+response.status)
@@ -126,7 +126,7 @@ window.installCampusSouth = async h => {
       else if(/GLAZE_TILE|GLAZE_RIDGE/.test(m.name)){rough=.18;metal=.22}
       else if(/GLOW_/.test(m.name)){nightOnly=1;rough=.2;metal=.05;if(emissive.lengthSq()<.01)emissive.copy(colorBase).multiplyScalar(1.8)}
       else if(/铁灰栏杆|拉丝铝|镀锌|METAL_/.test(m.name)){rough=Math.min(rough,.28);metal=Math.max(metal,.62)}
-      const mat=new T.ShaderMaterial({name:m.name,side:isLandmark?T.FrontSide:T.DoubleSide,vertexShader,fragmentShader,
+      const mat=new T.ShaderMaterial({name:m.name,side:isLandmark?0:T.DoubleSide,vertexShader,fragmentShader,
         uniforms:{...shared,hasPaint:{value:!isLandmark&&m.name.startsWith('街景 · ')},colorBase:{value:colorBase},emissive:{value:emissive},metal:{value:metal},
          rough:{value:rough},cutoff:{value:m.alphaCutoff||0},nightOnly:{value:nightOnly},useLamps:{value:isLandmark?0:1},
          baseMap:{value:texture(p.baseColorTexture)},emissionMap:{value:texture(m.emissiveTexture)}}})
@@ -181,7 +181,7 @@ window.installCampusSouth = async h => {
   const bounds=new T.Box3().setFromObject(root,true)
   const frustum=new T.Frustum(),vp=new T.Matrix4()
   const center=bounds.getCenter(new T.Vector3()),previous=new T.Vector3(Infinity,0,0)
-  // 5 座官方 Blender 5.3 写实 PBR 地标配置（按视锥与距离加载显示，并精准隐藏对应旧低模杜绝穿模）
+  // 8 座官方 Blender 5.3 写实 PBR 地标配置（按视锥与距离加载显示，并精准隐藏对应旧低模杜绝穿模）
   const landmarkSpecs=[
     {id:'rainbow_bridge',file:'rainbow_bridge.glb.gz',pos:[1998,-741,-3.79],yaw:-48.447386,owner:'river',maxDist:1600,
      hideLabels:['彩虹桥  /  双肋与斜索']},
@@ -192,7 +192,13 @@ window.installCampusSouth = async h => {
     {id:'puzhao_auditorium',file:'puzhao_auditorium.glb.gz',pos:[1766.3112,-622.1296,16],yaw:5,owner:'hallold',maxDist:1600,
      hideLabels:['28  普照大礼堂  /  红白立柱与玻璃主厅','普照大礼堂 · 双坡屋面与短边门厅']},
     {id:'puzhao_bridge',file:'puzhao_bridge.glb.gz',pos:[1713.5,-930,0],yaw:-66.153182,owner:'bridge',maxDist:1600,
-     hideLabels:['普照桥  /  连拱石桥']}
+     hideLabels:['普照桥  /  连拱石桥']},
+    {id:'yangen_pavilion',file:'yangen_pavilion.glb.gz',pos:[1553,-884,0],yaw:8,owner:'pavilion',maxDist:1600,
+     hideLabels:['仰恩阁  /  重檐与栏廊','仰恩阁']},
+    {id:'sports_center',file:'sports_center.glb.gz',pos:[966,-229,0],yaw:8,owner:'hall',maxDist:1700,
+     hideLabels:['12  仰恩文体中心  /  长券窗','仰 恩 文 体 中 心']},
+    {id:'zechuan_center',file:'zechuan_center.glb.gz',pos:[1208.5,-491.5,0],yaw:-52.288954,owner:'zc',maxDist:1600,
+     hideLabels:['15、16  泽钏电教楼  /  网络信息中心','泽钏电教中心']}
   ]
   const loadedLandmarks=[]
   const select=h.selectLOD.bind(h)
