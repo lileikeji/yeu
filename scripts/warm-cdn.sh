@@ -63,21 +63,30 @@ list_static() {
     assets/road29.texture
     assets/street43.bin
     assets/survey28.texture
+    landmarks/admin_center.glb.gz
+    landmarks/campus_gate.glb.gz
+    landmarks/east_canteen.glb.gz
+    landmarks/gonghe_hall.glb.gz
     landmarks/jilong_hall.glb.gz
+    landmarks/lakeside_annex.glb.gz
+    landmarks/lakeside_theater.glb.gz
     landmarks/library.glb.gz
+    landmarks/north_canteen.glb.gz
+    landmarks/old_library.glb.gz
     landmarks/puzhao_auditorium.glb.gz
     landmarks/puzhao_bridge.glb.gz
     landmarks/rainbow_bridge.glb.gz
     landmarks/sports_center.glb.gz
+    landmarks/xiangxian_hall.glb.gz
     landmarks/yangen_pavilion.glb.gz
     landmarks/zechuan_center.glb.gz
     south/lights.json
     south/south.glb.gz
   )
   cdn="$(grep -oE 'https://cdn\.huiliyill\.cn/campus-3d/v8r[0-9]+' "$dir/index.html" | sort -u)"
-  [[ "$cdn" == 'https://cdn.huiliyill.cn/campus-3d/v8r58' ]] || { echo '校园资源版本与 v8r58 不匹配' >&2; return 1; }
+  [[ "$cdn" == 'https://cdn.huiliyill.cn/campus-3d/v8r59' ]] || { echo '校园资源版本与 v8r59 不匹配' >&2; return 1; }
   for file in "${objects[@]}"; do
-    [[ -s "$dir/$file" ]] || { echo "缺少 v8r58 分包 $file" >&2; return 1; }
+    [[ -s "$dir/$file" ]] || { echo "缺少 v8r59 分包 $file" >&2; return 1; }
     printf '%s/%s\n' "$cdn" "$file"
   done
   printf '%s/south/south.js?v=%s\n' "$dir" "${cdn##*/}"

@@ -1,10 +1,10 @@
-/* campus-objects v8r58 ["assets/aerial55.bin","assets/atlas.texture","assets/fold29.texture","assets/grade.bin","assets/interior.bin","assets/lake55.bin","assets/landscape.bin","assets/outside.bin","assets/radar.webp","assets/road29.texture","assets/street43.bin","assets/survey28.texture","landmarks/jilong_hall.glb.gz","landmarks/library.glb.gz","landmarks/puzhao_auditorium.glb.gz","landmarks/puzhao_bridge.glb.gz","landmarks/rainbow_bridge.glb.gz","landmarks/sports_center.glb.gz","landmarks/yangen_pavilion.glb.gz","landmarks/zechuan_center.glb.gz","south/lights.json","south/south.glb.gz"] */
+/* campus-objects v8r59 ["assets/aerial55.bin","assets/atlas.texture","assets/fold29.texture","assets/grade.bin","assets/interior.bin","assets/lake55.bin","assets/landscape.bin","assets/outside.bin","assets/radar.webp","assets/road29.texture","assets/street43.bin","assets/survey28.texture","landmarks/admin_center.glb.gz","landmarks/campus_gate.glb.gz","landmarks/east_canteen.glb.gz","landmarks/gonghe_hall.glb.gz","landmarks/jilong_hall.glb.gz","landmarks/lakeside_annex.glb.gz","landmarks/lakeside_theater.glb.gz","landmarks/library.glb.gz","landmarks/north_canteen.glb.gz","landmarks/old_library.glb.gz","landmarks/puzhao_auditorium.glb.gz","landmarks/puzhao_bridge.glb.gz","landmarks/rainbow_bridge.glb.gz","landmarks/sports_center.glb.gz","landmarks/xiangxian_hall.glb.gz","landmarks/yangen_pavilion.glb.gz","landmarks/zechuan_center.glb.gz","south/lights.json","south/south.glb.gz"] */
 // 南门与 Blender 写实地标包只含本地嵌入贴图、非交错顶点、三角面和 TRS 节点。格式由导出门禁校验。
 window.installCampusSouth = async h => {
   const T=window.__THREE__
   const base=window.CAMPUS_3D_ASSET_BASE
   const lmBase=base.replace(/south\/?$/,'landmarks/')
-  h.canvas.dataset.southVersion='v8r58'
+  h.canvas.dataset.southVersion='v8r59'
   const fetchGlb=async url=>{
     const response=await fetch(url)
     if(!response.ok)throw Error(url+' '+response.status)
@@ -35,7 +35,8 @@ window.installCampusSouth = async h => {
       aim,rgb:new T.Vector3().fromArray(color).multiplyScalar(power)}
   })
   const vectors=()=>({value:Array.from({length:6},()=>new T.Vector3())})
-  const shared={lampPos:vectors(),lampAim:vectors(),lampRGB:vectors()}
+  const showTime={value:0}
+  const shared={lampPos:vectors(),lampAim:vectors(),lampRGB:vectors(),showTime}
   for(const key of ['sunVP','sunZ','texel','shadowOK','atmosphere','toSun','day','distanceFog'])shared[key]=h.U[key]
   const vertexShader=`
     attribute vec4 paint;
@@ -53,7 +54,7 @@ window.installCampusSouth = async h => {
   const fragmentShader=`
     uniform vec3 lampPos[6],lampAim[6],lampRGB[6];
     uniform vec3 colorBase,emissive,toSun,atmosphere,distanceFog;
-    uniform float rough,metal,cutoff,day,texel,shadowOK,nightOnly,useLamps;
+    uniform float rough,metal,cutoff,day,texel,shadowOK,nightOnly,useLamps,showTime,isAccent;
     uniform sampler2D baseMap,emissionMap,sunZ;
     varying vec2 st;
     varying vec3 pos,N,ink;
@@ -67,6 +68,25 @@ window.installCampusSouth = async h => {
         value+=smoothstep(-.00006,.00006,textureLod(sunZ,a.xy+d*texel,0.).r-ref);
       }
       return value*.25;
+    }
+    vec3 lightShowTint(vec3 p,float t){
+      // 48 秒四幕全校地标流灯波前（双色纯净分离、不过曝发白）
+      float cyc=mod(t,48.);
+      float m1=smoothstep(0.,2.,cyc)*(1.-smoothstep(10.,12.,cyc));
+      float m2=smoothstep(10.,12.,cyc)*(1.-smoothstep(22.,24.,cyc));
+      float m3=smoothstep(22.,24.,cyc)*(1.-smoothstep(34.,36.,cyc));
+      float m4=smoothstep(34.,36.,cyc)*(1.-smoothstep(46.,48.,cyc));
+      vec3 cyan=vec3(.16,.84,1.02),gold=vec3(1.18,.78,.28),amber=vec3(1.12,.54,.18);
+      float w1=.5+.5*sin(p.x*.009-cyc*1.35);
+      float rLake=length(p.xy-vec2(1553.,-884.));
+      float w2=.5+.5*sin(rLake*.014-cyc*1.65);
+      float w3=.5+.5*sin((p.x+p.y)*.008-cyc*1.40+p.z*.08);
+      float w4=.5+.5*sin(p.x*.007+cyc*1.50);
+      vec3 c=mix(vec3(1.),mix(cyan,vec3(.32,.56,1.08),w1),m1*.58);
+      c=mix(c,mix(cyan,gold,w2),m2*.62);
+      c=mix(c,mix(gold,amber,w3),m3*.55);
+      c=mix(c,mix(cyan,gold,w4),m4*.64);
+      return c;
     }
     void main(){
       vec4 img=texture2D(baseMap,st);
@@ -86,8 +106,14 @@ window.installCampusSouth = async h => {
       col+=sky*(.04+.63*metal+.31*fresnel)*(1.-rough)*(.29+.71*day);
       col+=vec3(1.,.92,.76)*sheen*sun*(.052+.32*metal)*(1.-rough)*day;
       col*=mix(vec3(.073,.098,.16),vec3(1.),day);
-      float emScale=mix(1.,1.-.92*day,nightOnly);
-      col+=emissive*emScale*pow(texture2D(emissionMap,st).rgb,vec3(2.2));
+      float emScale=mix(1.,1.-.96*day,nightOnly);
+      vec3 emBase=emissive*emScale*pow(texture2D(emissionMap,st).rgb,vec3(2.2));
+      if(nightOnly>.5&&day<.65&&isAccent>.5){
+        float nightW=smoothstep(.65,.12,day);
+        float pulse=.86+.26*sin(showTime*.95+pos.x*.012-pos.y*.010);
+        emBase*=mix(vec3(1.),lightShowTint(pos,showTime)*pulse,nightW);
+      }
+      col+=emBase;
       if(useLamps>.5&&dist<68.)for(int i=0;i<6;i++){
         vec3 L=lampPos[i]-pos;
         float d2=max(.35,dot(L,L));L*=inversesqrt(d2);
@@ -120,15 +146,15 @@ window.installCampusSouth = async h => {
       const colorBase=new T.Vector3().fromArray(p.baseColorFactor||[1,1,1])
       const emissive=new T.Vector3().fromArray(m.emissiveFactor||[0,0,0])
       emissive.multiplyScalar(m.extensions?.KHR_materials_emissive_strength?.emissiveStrength||1)
-      let rough=p.roughnessFactor??.6,metal=p.metallicFactor??0,nightOnly=0
+      let rough=p.roughnessFactor??.6,metal=p.metallicFactor??0,nightOnly=0,isAccent=0
       if(/翠色|花叶|绿化|树叶|棕榈|蒲葵|枝叶|crown|ENV_SHRUB/.test(m.name)){rough=.94;metal=0}
-      else if(/玻璃|GLASS_/.test(m.name)){rough=.065;metal=.56;if(/NIGHTLIT|WARM/.test(m.name)){nightOnly=1;emissive.set(1.35,.98,.46)}}
+      else if(/玻璃|GLASS_/.test(m.name)){rough=.065;metal=.58;if(/NIGHTLIT|WARM/.test(m.name)){nightOnly=1;isAccent=.45;emissive.set(1.32,.95,.44)}}
       else if(/GLAZE_TILE|GLAZE_RIDGE/.test(m.name)){rough=.18;metal=.22}
-      else if(/GLOW_/.test(m.name)){nightOnly=1;rough=.2;metal=.05;if(emissive.lengthSq()<.01)emissive.copy(colorBase).multiplyScalar(1.8)}
+      else if(/GLOW_/.test(m.name)){nightOnly=1;isAccent=1;rough=.2;metal=.05;if(emissive.lengthSq()<.01)emissive.copy(colorBase).multiplyScalar(1.8)}
       else if(/铁灰栏杆|拉丝铝|镀锌|METAL_/.test(m.name)){rough=Math.min(rough,.28);metal=Math.max(metal,.62)}
       const mat=new T.ShaderMaterial({name:m.name,side:isLandmark?0:T.DoubleSide,vertexShader,fragmentShader,
         uniforms:{...shared,hasPaint:{value:!isLandmark&&m.name.startsWith('街景 · ')},colorBase:{value:colorBase},emissive:{value:emissive},metal:{value:metal},
-         rough:{value:rough},cutoff:{value:m.alphaCutoff||0},nightOnly:{value:nightOnly},useLamps:{value:isLandmark?0:1},
+         rough:{value:rough},cutoff:{value:m.alphaCutoff||0},nightOnly:{value:nightOnly},isAccent:{value:isAccent},useLamps:{value:isLandmark?0:1},
          baseMap:{value:texture(p.baseColorTexture)},emissionMap:{value:texture(m.emissiveTexture)}}})
       mat.defaultAttributeValues.paint=[1,1,1,1]
       return mat
@@ -181,7 +207,8 @@ window.installCampusSouth = async h => {
   const bounds=new T.Box3().setFromObject(root,true)
   const frustum=new T.Frustum(),vp=new T.Matrix4()
   const center=bounds.getCenter(new T.Vector3()),previous=new T.Vector3(Infinity,0,0)
-  // 8 座官方 Blender 5.3 写实 PBR 地标配置（按视锥与距离加载显示，并精准隐藏对应旧低模杜绝穿模）
+
+  // 20 处官方 Blender 5.3 写实 PBR 地标配置（17 份 GLB，4 大校门复用 campus_gate.glb.gz，精准隐藏对应旧低模零穿模）
   const landmarkSpecs=[
     {id:'rainbow_bridge',file:'rainbow_bridge.glb.gz',pos:[1998,-741,-3.79],yaw:-48.447386,owner:'river',maxDist:1600,
      hideLabels:['彩虹桥  /  双肋与斜索']},
@@ -198,8 +225,158 @@ window.installCampusSouth = async h => {
     {id:'sports_center',file:'sports_center.glb.gz',pos:[966,-229,0],yaw:8,owner:'hall',maxDist:1700,
      hideLabels:['12  仰恩文体中心  /  长券窗','仰 恩 文 体 中 心']},
     {id:'zechuan_center',file:'zechuan_center.glb.gz',pos:[1208.5,-491.5,0],yaw:-52.288954,owner:'zc',maxDist:1600,
-     hideLabels:['15、16  泽钏电教楼  /  网络信息中心','泽钏电教中心']}
+     hideLabels:['15、16  泽钏电教楼  /  网络信息中心','泽钏电教中心']},
+    // R59 新增 12 处核心写实地标与主校门牌坊
+    {id:'gonghe_hall',file:'gonghe_hall.glb.gz',pos:[1828.5,-558,16],yaw:-53.719745,owner:'gh2',maxDist:1700,
+     hideLabels:['32  共和楼']},
+    {id:'old_library',file:'old_library.glb.gz',pos:[1848,-501,16],yaw:-46.847612,owner:'lo',maxDist:1700,
+     hideLabels:['35  旧区图书馆']},
+    {id:'xiangxian_hall',file:'xiangxian_hall.glb.gz',pos:[1921.5,-498.5,12.6],yaw:46.145762,owner:'xx',maxDist:1700,
+     hideLabels:['36  祥贤教学楼']},
+    {id:'admin_center',file:'admin_center.glb.gz',pos:[797,-535,0],yaw:39.000001,owner:'admin_new',maxDist:1700,
+     hideLabels:['09  新区行政楼']},
+    {id:'lakeside_theater',file:'lakeside_theater.glb.gz',pos:[1738,-866,0],yaw:28,owner:'theater',maxDist:1600,
+     hideLabels:['湖边剧场  /  扇形座席']},
+    {id:'lakeside_annex',file:'lakeside_annex.glb.gz',pos:[1332,-581,0],yaw:-47,owner:'annex',maxDist:1600,
+     hideLabels:['湖畔配楼']},
+    {id:'north_canteen',file:'north_canteen.glb.gz',pos:[1947.817641,-550.639361,5.6],yaw:47.290611,owner:'canteen_n',maxDist:1600,
+     hideLabels:['38  北苑餐厅']},
+    {id:'east_canteen',file:'east_canteen.glb.gz',pos:[1935,-668.5,0],yaw:31.138972,owner:'canteen_e',maxDist:1600,
+     hideLabels:['39  东苑餐厅']},
+    {id:'gate_1',file:'campus_gate.glb.gz',pos:[1789,-739,0.629001],yaw:36.000001,owner:'gate1',maxDist:1400,
+     hideLabels:['42  一号门']},
+    {id:'gate_8',file:'campus_gate.glb.gz',pos:[2196,-439,0],yaw:-21.000001,owner:'gate8',maxDist:1400,
+     hideLabels:['43  八号门']},
+    {id:'gate_16',file:'campus_gate.glb.gz',pos:[420.054771,-376.148226,0],yaw:47,owner:'gate16',maxDist:1400,
+     hideLabels:['44  十六号门']},
+    {id:'gate_13',file:'campus_gate.glb.gz',pos:[1069,-117,0],yaw:9,owner:'gate13',maxDist:1400,
+     hideLabels:['46  十三号门']}
   ]
+
+  // city-sandbox 动态生态：3 群共 28 只视距自适应滑翔白鹭 + 2 艘仰恩湖实景画舫游船（纯 BufferGeometry + ShaderMaterial，零依赖）
+  const ecoGroup=new T.Group()
+  ecoGroup.name='campus-eco-motion'
+  const ecoVS=`varying vec3 pos;void main(){vec4 w=modelMatrix*vec4(position,1.);pos=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}`
+  const ecoFS=`uniform vec3 col;uniform float day,glow,alpha;uniform vec3 distanceFog;varying vec3 pos;
+    void main(){
+      float dist=length(cameraPosition-pos);
+      vec3 base=col*mix(mix(.24,1.,glow),1.,day);
+      float fog=smoothstep(distanceFog.x,distanceFog.y,dist);
+      vec3 outc=mix(base,mix(vec3(.236,.283,.423),vec3(.816,.899,.921),day),fog*distanceFog.z);
+      gl_FragColor=vec4(outc,alpha);
+    }`
+  const makeEcoMat=(r,g,b,glow=0,alpha=1,dbl=false)=>new T.ShaderMaterial({
+    vertexShader:ecoVS,fragmentShader:ecoFS,side:dbl?T.DoubleSide:0,
+    transparent:alpha<1,depthWrite:alpha>=1,
+    uniforms:{col:{value:new T.Vector3(r,g,b)},day:h.U.day,distanceFog:h.U.distanceFog,glow:{value:glow},alpha:{value:alpha}}
+  })
+  const makeBoxGeo=(sx,sy,sz)=>{
+    const hx=sx*.5,hy=sy*.5,hz=sz*.5
+    const geo=new T.BufferGeometry()
+    geo.setAttribute('position',new T.BufferAttribute(new Float32Array([
+      -hx,-hy,-hz, hx,-hy,-hz, hx, hy,-hz, -hx, hy,-hz,
+      -hx,-hy, hz, hx,-hy, hz, hx, hy, hz, -hx, hy, hz
+    ]),3))
+    geo.setIndex([0,2,1,0,3,2, 4,5,6,4,6,7, 0,1,5,0,5,4, 2,3,7,2,7,6, 1,2,6,1,6,5, 3,0,4,3,4,7])
+    geo.computeBoundingSphere()
+    return geo
+  }
+  const birdMatBody=makeEcoMat(.96,.98,1.,0.25,1,true)
+  const birdMatTip=makeEcoMat(.24,.30,.38,0.12,1,true)
+  const wingGeoL=new T.BufferGeometry()
+  wingGeoL.setAttribute('position',new T.BufferAttribute(new Float32Array([0,.12,0,-1.05,.22,.05,-1.55,-.18,.02,0,-.18,0]),3))
+  wingGeoL.setIndex([0,1,2,0,2,3])
+  wingGeoL.computeBoundingSphere()
+  const wingGeoR=new T.BufferGeometry()
+  wingGeoR.setAttribute('position',new T.BufferAttribute(new Float32Array([0,.12,0,1.55,-.18,.02,1.05,.22,.05,0,-.18,0]),3))
+  wingGeoR.setIndex([0,1,2,0,2,3])
+  wingGeoR.computeBoundingSphere()
+  const bodyGeo=new T.BufferGeometry()
+  bodyGeo.setAttribute('position',new T.BufferAttribute(new Float32Array([0,.78,0,-.18,-.48,0,.18,-.48,0,0,.05,.18]),3))
+  bodyGeo.setIndex([0,1,2,0,2,3,0,3,1,1,3,2])
+  bodyGeo.computeBoundingSphere()
+  const birds=[]
+  const flocks=[
+    {cx:1395,cy:-935,alt:36,rx:185,ry:115,n:11,spd:.16},
+    {cx:1975,cy:-735,alt:26,rx:115,ry:78,n:9,spd:-.21},
+    {cx:1650,cy:-720,alt:48,rx:155,ry:95,n:8,spd:.13}
+  ]
+  for(const f of flocks){
+    for(let i=0;i<f.n;i++){
+      const g=new T.Group()
+      const b=new T.Mesh(bodyGeo,birdMatBody)
+      const wl=new T.Mesh(wingGeoL,i%3===0?birdMatTip:birdMatBody)
+      const wr=new T.Mesh(wingGeoR,i%3===0?birdMatTip:birdMatBody)
+      g.add(b,wl,wr)
+      ecoGroup.add(g)
+      birds.push({g,wl,wr,f,phase:i*(Math.PI*2/f.n)+(i*.37),rOff:(i%5-2)*11,zOff:(i%4-1.5)*4.2,flapSpd:5.2+(i%4)*.7})
+    }
+  }
+
+  // 2 艘仰恩湖电动画舫游船（严格行驶于实测 zero-hit 纯深水环线，绝不撞岸穿桥）
+  const boats=[]
+  const hullMat=makeEcoMat(.32,.19,.12,0,1)
+  const cabinMat=makeEcoMat(.93,.90,.82,.15,1)
+  const roofMat=makeEcoMat(.48,.14,.10,0,1)
+  const lampMat=makeEcoMat(1.,.82,.42,1,1)
+  const wakeMat=makeEcoMat(.88,.95,.98,.2,.34,true)
+  const hullGeo=makeBoxGeo(3.2,11.8,1.15)
+  const cabinGeo=makeBoxGeo(2.5,6.4,1.65)
+  const roofGeo=makeBoxGeo(3.0,7.2,.38)
+  const lampGeo=makeBoxGeo(.52,.52,.52)
+  const wakeGeo=new T.BufferGeometry()
+  wakeGeo.setAttribute('position',new T.BufferAttribute(new Float32Array([0,-5.4,.08,-4.6,-26,.08,4.6,-26,.08]),3))
+  wakeGeo.setIndex([0,1,2])
+  wakeGeo.computeBoundingSphere()
+  const makeBoat=()=>{
+    const g=new T.Group()
+    const hull=new T.Mesh(hullGeo,hullMat);hull.position.z=.35
+    const cabin=new T.Mesh(cabinGeo,cabinMat);cabin.position.set(0,-.3,1.55)
+    const roof=new T.Mesh(roofGeo,roofMat);roof.position.set(0,-.3,2.52)
+    const lanternF=new T.Mesh(lampGeo,lampMat);lanternF.position.set(0,3.4,2.15)
+    const lanternB=new T.Mesh(lampGeo,lampMat);lanternB.position.set(0,-4.0,2.15)
+    const wake=new T.Mesh(wakeGeo,wakeMat)
+    g.add(hull,cabin,roof,lanternF,lanternB,wake)
+    ecoGroup.add(g)
+    return g
+  }
+  boats.push(
+    {g:makeBoat(),cx:1455,cy:-1055,rx:115,ry:60,spd:.048,phase:0},
+    {g:makeBoat(),cx:1095,cy:-755,rx:85,ry:52,spd:-.055,phase:2.4}
+  )
+  h.scene.add(ecoGroup)
+
+  const updateEco=tSec=>{
+    const showEco=h.world.visible&&['ground','campus','overview'].includes(h.view)
+    ecoGroup.visible=showEco
+    if(!showEco)return
+    const camPos=h.cam.position
+    for(const b of birds){
+      const a=tSec*b.f.spd+b.phase
+      const rx=b.f.rx+b.rOff,ry=b.f.ry+b.rOff*.6
+      const x=b.f.cx+Math.cos(a)*rx,y=b.f.cy+Math.sin(a)*ry
+      const z=b.f.alt+b.zOff+Math.sin(tSec*1.1+b.phase)*2.2
+      const dx=-Math.sin(a)*rx*b.f.spd,dy=Math.cos(a)*ry*b.f.spd
+      b.g.position.set(x,y,z)
+      b.g.rotation.set(0,Math.sign(b.f.spd)*-.22,Math.atan2(dy,dx)-Math.PI/2,'ZYX')
+      const flap=Math.sin(tSec*b.flapSpd+b.phase*3)*.68
+      b.wl.rotation.y=flap
+      b.wr.rotation.y=-flap
+      const dist=camPos.distanceTo(b.g.position)
+      const sc=Math.min(5.2,Math.max(1.25,dist*.0075))
+      b.g.scale.setScalar(sc)
+    }
+    const isNight=h.U.day.value<.5
+    wakeMat.uniforms.alpha.value=isNight?.18:.34
+    for(const bt of boats){
+      const a=tSec*bt.spd+bt.phase
+      const x=bt.cx+Math.cos(a)*bt.rx,y=bt.cy+Math.sin(a)*bt.ry
+      const dx=-Math.sin(a)*bt.rx*bt.spd,dy=Math.cos(a)*bt.ry*bt.spd
+      bt.g.position.set(x,y,-2.48+Math.sin(tSec*1.8+bt.phase)*.04)
+      bt.g.rotation.set(0,0,Math.atan2(dy,dx)-Math.PI/2)
+    }
+  }
+
   const loadedLandmarks=[]
   const select=h.selectLOD.bind(h)
   h.selectLOD=()=>{
@@ -232,10 +409,33 @@ window.installCampusSouth = async h => {
     }
   }
   h.scene.add(root)
-  // 异步并行为 5 座 Blender 写实 PBR 地标挂载（不阻塞南门与首屏）
+
+  // 节流 24Hz 轻量级动画循环（驱动白鹭盘旋、游船巡航与 48 秒夜景灯光秀，页面切后台自动休眠）
+  let lastTick=0
+  const tickEco=now=>{
+    requestAnimationFrame(tickEco)
+    if(document.hidden||!h.world.visible||h.view==='room')return
+    if(now-lastTick<42)return
+    lastTick=now
+    const tSec=now*.001
+    showTime.value=tSec
+    updateEco(tSec)
+    h.request(false)
+  }
+  updateEco(0)
+  requestAnimationFrame(tickEco)
+
+  // 共享下载缓存：4 大校门共用同一份 campus_gate.glb.gz，零重复网络下载
+  const glbCache=new Map()
+  const loadCachedGlb=file=>{
+    if(!glbCache.has(file))glbCache.set(file,fetchGlb(lmBase+file))
+    return glbCache.get(file)
+  }
+
+  // 异步并行挂载全部 20 处 Blender 5.3 写实 PBR 地标（不阻塞南门与首屏）
   Promise.all(landmarkSpecs.map(async spec=>{
     try{
-      const gbin=await fetchGlb(lmBase+spec.file)
+      const gbin=await loadCachedGlb(spec.file)
       const group=new T.Group()
       group.name='blender-landmark-'+spec.id
       group.position.set(spec.pos[0],spec.pos[1],spec.pos[2])
