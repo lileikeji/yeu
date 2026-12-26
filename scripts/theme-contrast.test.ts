@@ -10,6 +10,14 @@ test('主题对比度只覆盖已发布的白纸配色', () => assert.deepEqual(
 // 注册配色 × 浅/深 的可读性回归：值来自 main.css，改色若跌破阈值这里直接红。
 const CSS = readFileSync(new URL('../app/assets/css/main.css', import.meta.url), 'utf8')
 
+test('嵌入校园按宿主色板切换夜景，浮层不保留独立色值', () => {
+  const page = readFileSync(new URL('../public/campus-3d/v8/index.html', import.meta.url), 'utf8')
+  const embedded = page.slice(page.indexOf('/* 嵌入页由宿主'), page.indexOf('@media (prefers-reduced-transparency:reduce)', page.indexOf('/* 嵌入页由宿主')))
+  assert.ok(embedded.includes('var(--night-surface, Canvas)'))
+  assert.doesNotMatch(embedded, /#[0-9a-f]{6,8}\b/i)
+  assert.doesNotMatch(CSS, /\.glass-native[^{}]*\{[^}]*color:\s*#/i)
+})
+
 type Tokens = Record<string, string>
 function collect(): Record<string, Tokens> {
   const out: Record<string, Tokens> = {}
@@ -26,6 +34,13 @@ function collect(): Record<string, Tokens> {
       out[cur][decl[1]] = decl[2].trim()
     if (line.trim() === '}' && cur)
       cur = ''
+  }
+  for (const [key, tokens] of Object.entries(out)) {
+    const palette = out[key.replace(/-dark$/, '-light')]
+    for (const [name, value] of Object.entries(tokens)) {
+      const alias = value.match(/^var\((--night-[a-z-]+)\)$/)?.[1]
+      if (alias) tokens[name] = palette?.[alias] ?? out['root-light'][alias]
+    }
   }
   return out
 }

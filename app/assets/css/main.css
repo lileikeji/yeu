@@ -13,8 +13,8 @@
     -webkit-tap-highlight-color: transparent;
   }
 
-  .dark .glass-native, [data-glass-tone="dark"] { color: #fafafa; }
-  [data-glass-tone="light"] { color: #171717; }
+  .dark .glass-native, [data-glass-tone="dark"] { color: var(--night-ink); }
+  [data-glass-tone="light"] { color: var(--glass-light-ink); }
 }
 
 .shell-popover > button:is(.glass-native, .glass-fallback) {
@@ -191,7 +191,7 @@ body:has(.map-workspace[data-campus-3d='on']) [data-glass-popup]:not(:has(.campu
   --map-accent: var(--color-green-700);
   --map-highlight: color-mix(in srgb, var(--color-green-500) 12%, transparent);
   --map-glass: color-mix(in srgb, var(--surface) 84%, transparent);
-  --map-shine: inset 0 0 0 1px var(--sheet-hairline), inset 0 1px 1px rgb(255 255 255 / 30%), 0 3px 12px rgb(0 0 0 / 8%);
+  --map-shine: inset 0 0 0 1px var(--sheet-hairline), inset 0 1px 1px rgb(var(--shine-rgb) / 30%), 0 3px 12px rgb(var(--shadow-rgb) / 8%);
   --accent-warm: #c2410c;
   --accent-blue: #1d4ed8;
   /* 叮叮车（校车实时）唯一暖橙来源：各配色 共用，暗色见 html.dark。
@@ -337,7 +337,7 @@ body :is(.msearch__tabs, .mgal__chip, .mpro__chip, .msearch__pill) {
 
 body .desktop-map-search {
   background: color-mix(in srgb, var(--surface) 70%, transparent);
-  box-shadow: inset 0 1px 4px rgb(0 0 0 / 9%), 0 1px 0 rgb(255 255 255 / 18%);
+  box-shadow: inset 0 1px 4px rgb(var(--shadow-rgb) / 9%), 0 1px 0 rgb(var(--shine-rgb) / 18%);
 }
 
 body .desktop-map-search:focus-within {
@@ -353,6 +353,7 @@ body .desktop-map-search:focus-within {
 
   :root {
     --map-glass: var(--surface);
+    --night-glass: var(--night-surface);
     --map-highlight: color-mix(in srgb, var(--color-green-500) 12%, var(--surface));
   }
 
@@ -451,9 +452,9 @@ body .desktop-map-search:focus-within {
 /* 暗色主题基础变量：与 .dark 类搭配（页面壳/正文/分隔线等 var() 引用点）。 */
 html.dark {
   --page-bg: #0a0a0a;
-  --surface: #171717;
-  --ink: #fafafa;
-  --muted-ink: #a3a3a3;
+  --surface: var(--night-surface);
+  --ink: var(--night-ink);
+  --muted-ink: var(--night-muted);
   --glass-muted-ink: #d4d4d8;
   --line: #262626;
   --sheet-hairline: rgb(255 255 255 / 14%);
@@ -467,6 +468,17 @@ html.dark {
 }
 
 html {
+  /* 独立夜景与宿主深色模式共用色板，切换场景时无需改动全站主题。 */
+  --shadow-rgb: 0 0 0;
+  --shine-rgb: 255 255 255;
+  --glass-light-ink: var(--color-neutral-900);
+  --night-surface: #171717;
+  --night-ink: #fafafa;
+  --night-muted: #a3a3a3;
+  --night-accent: var(--night-ink);
+  --night-highlight: rgb(255 255 255 / 14%);
+  --night-line: rgb(255 255 255 / 15%);
+  --night-glass: color-mix(in srgb, var(--night-surface) 84%, transparent);
   background: var(--page-bg);
   color: var(--ink);
   scroll-behavior: smooth;
@@ -721,23 +733,6 @@ main:has(.mhome__shell, .mpro__shell, .mgal__shell) {
   }
 }
 
-/* .premium-card 与其 :hover、.glow-effect 在 app/ 已无任何组件引用（且 hover 值仍是旧绿），
-   T-019 修正轮整体删除（N3）；需要卡片描边时统一用 --line / --surface token。 */
-
-.premium-gradient-bg {
-  background: linear-gradient(135deg, #104830 0%, #166040 50%, #0d3c29 100%);
-  position: relative;
-  overflow: hidden;
-}
-
-.premium-gradient-bg::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: radial-gradient(circle at 80% 20%, rgba(251, 149, 51, 0.15) 0%, transparent 50%);
-  pointer-events: none;
-}
-
 /* 每个注册配色分别定义明暗纸面、主色阶与文字色。 */
 html[data-palette='paper'] {
   --page-bg: #f4f4f5;
@@ -759,9 +754,9 @@ html[data-palette='paper'] {
 }
 html.dark[data-palette='paper'] {
   --page-bg: #0a0a0a;
-  --surface: #171717;
-  --ink: #fafafa;
-  --muted-ink: #a3a3a3;
+  --surface: var(--night-surface);
+  --ink: var(--night-ink);
+  --muted-ink: var(--night-muted);
   --glass-muted-ink: #d4d4d8;
   --line: #262626;
   --surface-sunken: #0f0f0f;
@@ -798,9 +793,9 @@ html:not([data-palette]) {
 }
 html.dark:not([data-palette]) {
   --page-bg: #0a0a0a;
-  --surface: #171717;
-  --ink: #fafafa;
-  --muted-ink: #a3a3a3;
+  --surface: var(--night-surface);
+  --ink: var(--night-ink);
+  --muted-ink: var(--night-muted);
   --glass-muted-ink: #d4d4d8;
   --line: #262626;
   --surface-sunken: #101010;

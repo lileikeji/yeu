@@ -108,7 +108,7 @@ function reselectTab(event: MouseEvent): void {
 .shell-dock-fallback {
   padding: 4px;
   background: var(--map-glass);
-  box-shadow: 0 4px 16px rgb(0 0 0 / 12%);
+  box-shadow: 0 4px 16px rgb(var(--shadow-rgb) / 12%);
 }
 
 .shell-dock-fallback button {
@@ -160,7 +160,7 @@ function reselectTab(event: MouseEvent): void {
 .glass-tab-bar:not([data-glass-ready]) :is(.bar-track, .bar-search) {
   background: color-mix(in srgb, var(--surface) 90%, transparent);
   backdrop-filter: blur(14px);
-  box-shadow: 0 4px 16px rgb(0 0 0 / 12%);
+  box-shadow: 0 4px 16px rgb(var(--shadow-rgb) / 12%);
 }
 
 .glass-tab-bar .bar-highlight,

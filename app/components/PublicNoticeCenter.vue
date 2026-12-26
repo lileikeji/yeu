@@ -238,17 +238,17 @@ onMounted(() => {
       >
         <section
           v-if="activities.length"
-          class="rounded-md border border-emerald-200 bg-emerald-50/70 p-3 dark:border-emerald-900 dark:bg-emerald-950/50"
+          class="rounded-md border border-[var(--line)] bg-[var(--map-highlight)] p-3"
         >
           <div class="flex items-center justify-between gap-2">
-            <p class="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-800 dark:text-emerald-300">
+            <p class="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--ink)]">
               <UIcon
                 name="i-lucide-calendar-days"
                 class="size-3.5"
               />
               近期活动
             </p>
-            <span class="text-[11px] text-emerald-700/70 dark:text-emerald-400/70">{{ activities.length }} 场</span>
+            <span class="text-[11px] text-[var(--muted-ink)]">{{ activities.length }} 场</span>
           </div>
           <div class="mt-2 space-y-1.5">
             <div
@@ -273,7 +273,7 @@ onMounted(() => {
                 >
                 <span
                   v-else
-                  class="grid size-11 shrink-0 place-items-center rounded-md bg-emerald-600 text-[11px] font-bold text-white"
+                  class="grid size-11 shrink-0 place-items-center rounded-md bg-[var(--map-accent)] text-[11px] font-bold text-[var(--surface)]"
                 >
                   {{ activityDay(activity.startsAt) }}
                 </span>
@@ -292,7 +292,7 @@ onMounted(() => {
               </NuxtLink>
               <NuxtLink
                 :to="`/activities/${activity.slug}#comments`"
-                class="my-2 inline-flex shrink-0 items-center gap-1 self-center rounded-md border border-emerald-200 px-2 py-1 text-[11px] font-medium text-emerald-700 hover:border-emerald-400 hover:bg-emerald-50 dark:border-emerald-900 dark:text-emerald-300 dark:hover:bg-emerald-950"
+                class="my-2 inline-flex shrink-0 items-center gap-1 self-center rounded-md border border-[var(--line)] px-2 py-1 text-[11px] font-medium text-[var(--ink)] hover:bg-[var(--map-highlight)]"
                 aria-label="查看活动留言"
                 @click="listOpen = false"
               >
@@ -451,7 +451,7 @@ onMounted(() => {
               <span>{{ selectedNotice.confirmationCount }} 人已读</span>
               <span
                 class="inline-flex items-center gap-1 font-medium"
-                :class="selectedNotice.confirmed ? 'text-emerald-700 dark:text-emerald-300' : 'text-amber-700 dark:text-amber-300'"
+                :class="selectedNotice.confirmed ? 'text-success' : 'text-amber-700 dark:text-amber-300'"
               >
                 <UIcon
                   :name="selectedNotice.confirmed ? 'i-lucide-circle-check' : 'i-lucide-circle'"

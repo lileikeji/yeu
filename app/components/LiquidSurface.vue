@@ -17,7 +17,7 @@ const GlassCard = useGlassControl('GlassCard')
 
 <style>
 .liquid-surface {
-  --glass-card-shadow: 0 5px 20px rgb(0 0 0 / 10%);
+  --glass-card-shadow: 0 5px 20px rgb(var(--shadow-rgb) / 10%);
   position: absolute;
   inset: 0;
   z-index: -1;

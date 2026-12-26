@@ -3009,7 +3009,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
                 <span class="flex w-11 shrink-0 flex-col items-start">
                   <span
                     class="text-[13px] font-semibold tabular-nums"
-                    :class="hotspotDayDiff(hotspot.startsAt) <= 0 ? 'text-[var(--rose-600,#be123c)] dark:text-rose-300' : 'text-[var(--ink)]'"
+                    :class="hotspotDayDiff(hotspot.startsAt) <= 0 ? 'text-[var(--color-rose-700)] dark:text-rose-300' : 'text-[var(--ink)]'"
                   >{{ hotspotTimeLabel(hotspot.startsAt) }}</span>
                   <span class="text-[11px] text-[var(--glass-muted-ink,var(--muted-ink))]">{{ hotspotDayLabel(hotspot.startsAt) }}</span>
                 </span>
@@ -3203,7 +3203,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
         <button
           v-if="activityHotspots.length && mapSheetView !== 'bus'"
           type="button"
-          class="map-float-pill map-float-pill--left mb-[52px] pointer-events-auto inline-flex h-11 items-center gap-1.5 rounded-full border border-white/70 px-3.5 text-[13px] font-medium text-[var(--ink)] shadow-lg dark:border-white/15"
+          class="map-float-pill map-float-pill--left mb-[52px] pointer-events-auto inline-flex h-11 items-center gap-1.5 rounded-full border border-[var(--sheet-hairline)] px-3.5 text-[13px] font-medium text-[var(--ink)] shadow-lg"
           data-sheet-opener="activity"
           aria-label="查看附近活动"
           @click="openActivitySheet"
@@ -3979,7 +3979,7 @@ html.dark .map-workspace .maplibregl-ctrl-attrib a {
     border-radius: 28px;
     background: var(--map-glass);
     backdrop-filter: blur(24px) saturate(165%);
-    box-shadow: inset 0 1px 0 rgb(255 255 255 / 45%), 0 6px 24px rgb(0 0 0 / 10%);
+    box-shadow: inset 0 1px 0 rgb(var(--shine-rgb) / 45%), 0 6px 24px rgb(var(--shadow-rgb) / 10%);
     z-index: 1;
   }
 
@@ -4106,7 +4106,7 @@ html.dark .map-workspace .maplibregl-ctrl-attrib a {
   .map-campus-entry {
     background: color-mix(in srgb, var(--surface) 86%, transparent);
     backdrop-filter: blur(14px);
-    box-shadow: 0 3px 12px rgb(0 0 0 / 10%);
+    box-shadow: 0 3px 12px rgb(var(--shadow-rgb) / 10%);
   }
 
   .map-category-scroll {
@@ -4205,7 +4205,7 @@ html.dark .map-workspace .maplibregl-ctrl-attrib a {
   }
 
   .map-workspace .map-sheet-hero[data-tone='activity'] .map-sheet-hero__icon {
-    color: #e11d48;
+    color: var(--color-rose-600);
   }
 
   .map-workspace .map-sheet-hero[data-tone='transit'] .map-sheet-hero__icon {
@@ -4316,15 +4316,15 @@ html.dark .map-workspace .maplibregl-ctrl-attrib a {
   }
 
   .map-workspace .map-sheet-feature-card--transit {
-    border-color: color-mix(in srgb, #1d4ed8 35%, transparent);
-    background: color-mix(in srgb, #1d4ed8 8%, color-mix(in srgb, var(--surface) 74%, transparent));
-    color: #1d4ed8;
+    border-color: color-mix(in srgb, var(--accent-blue) 35%, transparent);
+    background: color-mix(in srgb, var(--accent-blue) 8%, color-mix(in srgb, var(--surface) 74%, transparent));
+    color: var(--accent-blue);
   }
 
   html.dark .map-workspace .map-sheet-feature-card--transit {
-    border-color: color-mix(in srgb, #93c5fd 35%, transparent);
-    background: color-mix(in srgb, #60a5fa 12%, color-mix(in srgb, var(--surface) 74%, transparent));
-    color: #93c5fd;
+    border-color: color-mix(in srgb, var(--color-blue-300) 35%, transparent);
+    background: color-mix(in srgb, var(--color-blue-400) 12%, color-mix(in srgb, var(--surface) 74%, transparent));
+    color: var(--color-blue-300);
   }
 
   .map-workspace .map-sheet-feature-dot {
@@ -4332,7 +4332,7 @@ html.dark .map-workspace .maplibregl-ctrl-attrib a {
     height: 8px;
     flex: none;
     border-radius: 999px;
-    background: #e11d48;
+    background: var(--color-rose-600);
   }
 
   .map-workspace .map-sheet-categories {
@@ -4370,13 +4370,13 @@ html.dark .map-workspace .maplibregl-ctrl-attrib a {
   }
 
   .map-workspace .map-sheet-cat-chip--hotspot {
-    border-color: color-mix(in srgb, #e11d48 34%, transparent);
-    background: color-mix(in srgb, #e11d48 10%, color-mix(in srgb, var(--surface) 72%, transparent));
-    color: #be123c;
+    border-color: color-mix(in srgb, var(--color-rose-600) 34%, transparent);
+    background: color-mix(in srgb, var(--color-rose-600) 10%, color-mix(in srgb, var(--surface) 72%, transparent));
+    color: var(--color-rose-700);
   }
 
   html.dark .map-workspace .map-sheet-cat-chip--hotspot {
-    color: #fda4af;
+    color: var(--color-rose-300);
   }
 
   /* 原生 search 的取消钮与自绘「清空搜索」会并成两个 ×；appearance:none 挡不住伪元素，只能显式隐藏。 */

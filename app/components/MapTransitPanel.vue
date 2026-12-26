@@ -940,9 +940,9 @@ const snapshotText = computed(() => {
         type="button"
         class="min-h-9 flex-1 rounded-md px-2 py-1 text-xs font-semibold transition"
         :class="name === selectedLine
-          ? 'text-white shadow-sm'
+          ? (name === ALL ? 'bg-[var(--ink)] text-[var(--surface)] shadow-sm' : 'text-white shadow-sm')
           : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700'"
-        :style="name === selectedLine ? { backgroundColor: name === ALL ? '#3f3f46' : lineColor(name) } : undefined"
+        :style="name === selectedLine && name !== ALL ? { backgroundColor: lineColor(name) } : undefined"
         @click="selectLine(name)"
       >
         {{ name === ALL ? '全部' : name }}
@@ -1015,7 +1015,7 @@ const snapshotText = computed(() => {
               </span>
               <span
                 v-if="onlineCount(direction)"
-                class="rounded-full bg-emerald-50 px-1.5 py-px font-medium text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300"
+                class="rounded-full bg-[var(--map-highlight)] px-1.5 py-px font-medium text-[var(--ink)]"
               >
                 在线 {{ onlineCount(direction) }} 辆
               </span>
@@ -1078,7 +1078,7 @@ const snapshotText = computed(() => {
           >
             <button
               type="button"
-              class="flex w-full items-center gap-2 px-3 py-1 text-left transition-colors hover:bg-emerald-50 dark:hover:bg-emerald-950/50"
+              class="flex w-full items-center gap-2 px-3 py-1 text-left transition-colors hover:bg-[var(--map-highlight)]"
               @click="emit('focus-vehicle', { plate: vehicle.plate, point: vehicle.point, nextStation: vehicle.nextStation, distanceToNext: vehicle.distanceToNext })"
             >
               <span
@@ -1094,7 +1094,7 @@ const snapshotText = computed(() => {
               </span>
               <span
                 class="shrink-0 text-[10px] tabular-nums"
-                :class="(vehicle.distanceToNext ?? 9999) < 500 ? 'font-semibold text-emerald-600 dark:text-emerald-400' : 'text-zinc-400'"
+                :class="(vehicle.distanceToNext ?? 9999) < 500 ? 'font-semibold text-[var(--map-accent)]' : 'text-zinc-400'"
               >
                 {{ distanceText(vehicle.distanceToNext) }}
               </span>

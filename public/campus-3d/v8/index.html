@@ -1174,6 +1174,10 @@ window.mountCampusV8 = ({ viewer, spots, focus, state, redraw, labels, renderSea
     for (const key of ['surface', 'ink', 'muted', 'accent', 'highlight']) {
       if (typeof msg[key] === 'string' && CSS.supports('color', msg[key])) style.setProperty('--' + key, msg[key])
     }
+    for (const key of ['surface', 'ink', 'muted', 'accent', 'highlight', 'line']) {
+      const value = msg.night?.[key]
+      if (typeof value === 'string' && CSS.supports('color', value)) style.setProperty('--night-' + key, value)
+    }
   })
   if (!viewer) {
     notify('campus3d:ready')
@@ -1691,30 +1695,53 @@ body:has(#return2d:not([hidden])) {
   --edge: max(16px, env(safe-area-inset-left));
   --right: max(16px, env(safe-area-inset-right));
   --card: color-mix(in srgb, var(--surface) 64%, transparent);
-  --shadow: inset 0 1px 1px #ffffff80, inset 0 -1px 1px #ffffff20, 0 5px 18px #091f3424;
+  --shadow: inset 0 1px 1px rgb(255 255 255 / 50%), inset 0 -1px 1px rgb(255 255 255 / 12%), 0 5px 18px rgb(0 0 0 / 14%);
+  --small: 0 1px 5px rgb(0 0 0 / 17%);
   --line: color-mix(in srgb, var(--ink) 13%, transparent);
   --frost: blur(18px) saturate(175%);
   &[data-refraction] { --frost: url(#glassLens) blur(18px) saturate(175%) }
   &[data-night] {
     color-scheme: dark;
-    --surface: #0c1c27;
-    --ink: #f1f7fa;
-    --muted: #cbd9e2;
-    --accent: #92ecca;
-    --highlight: #9deacc30;
+    --surface: var(--night-surface, Canvas);
+    --ink: var(--night-ink, CanvasText);
+    --muted: var(--night-muted, color-mix(in srgb, var(--ink) 65%, var(--surface)));
+    --accent: var(--night-accent, var(--ink));
+    --highlight: var(--night-highlight, color-mix(in srgb, var(--accent) 14%, transparent));
+    --line: var(--night-line, color-mix(in srgb, var(--ink) 15%, transparent));
     --green: var(--accent);
     --mint: var(--highlight);
     --light: var(--highlight);
     --faint: var(--muted);
     --sub: var(--muted);
-    --shadow: inset 0 1px 1px #ffffff3d, inset 0 -1px 1px #ffffff14, 0 5px 18px #0003;
+    --shadow: inset 0 1px 1px rgb(255 255 255 / 24%), inset 0 -1px 1px rgb(255 255 255 / 8%), 0 5px 18px rgb(0 0 0 / 20%);
     color: var(--ink);
   }
   #workspace :is(.pin,.roomPin,.floorPin) {
     background: color-mix(in srgb, var(--surface) 94%, transparent);
     color: var(--ink); border: 1px solid var(--line); border-radius: 999px;
-    box-shadow: 0 1px 5px #061b282b;
+    box-shadow: var(--small);
   }
+  #workspace :is(.pin.hot,.pin:hover,.pin:focus-visible,.floorPin:hover,.roomPin:is(.selected,.highlight,:hover)) {
+    background: var(--accent); color: var(--surface);
+  }
+  #workspace .pin svg { color: currentColor }
+  #workspace .stem { box-shadow: var(--small) }
+  #workspace .stem::after {
+    background: var(--accent); border-color: var(--surface); box-shadow: var(--small);
+  }
+  #workspace :is(.roomPin span,.statusDot) { background: currentColor }
+  #workspace .line { background: var(--line) }
+  #workspace #bottomShade { background: linear-gradient(transparent, rgb(0 0 0 / 30%)) }
+  #workspace :is(.disclaimer,#instructions,.lakeTitle) { text-shadow: 0 1px 4px rgb(0 0 0 / 85%) }
+  #workspace :is(.tool,.disc)[data-tip]:hover::before { background: var(--ink); color: var(--surface) }
+  #head :is(.headBtn:hover,#campusActions #playLaunch), #workspace :is(.tool,.crumbCard button:hover) { color: var(--accent) }
+  #head .headBtn:hover, #workspace .crumbCard button:hover { background: var(--highlight) }
+  #modal .tourCard { background: var(--card); border-color: var(--line) }
+  #modal .tourCard:hover { background: var(--highlight); border-color: var(--accent) }
+  #modal :is(.tourCard strong,.tourCard svg,.placeTile svg,.guideTile svg) { color: var(--ink) }
+  #modal :is(.tourCard em,.tourCard small,.tourStart small) { color: var(--muted) }
+  #modal::backdrop { background: rgb(0 0 0 / 30%) }
+  #notice { background: var(--surface); color: var(--ink) }
   #workspace :is(.uiCard,.toolbox,.disc,.panelBox) { backdrop-filter: var(--frost) }
   --controls-top: var(--glass-top);
   --next-row: calc(var(--glass-top) + 56px);
@@ -1748,10 +1775,20 @@ body:has(#return2d:not([hidden])) {
   }
   #workspace #panel { top:var(--next-row); max-height:calc(100% - var(--next-row) - 80px) }
   #workspace #tools { top:calc(50% + var(--next-row) / 2); max-height:calc(100% - var(--next-row) - 62px) }
-  #campusWeather { top:var(--next-row); background:var(--card); color:var(--ink); border-color:var(--line); backdrop-filter:blur(20px) saturate(165%) }
+  #campusWeather { top:var(--next-row); background:var(--card); color:var(--ink); border-color:var(--line); backdrop-filter:var(--frost); box-shadow:var(--shadow) }
+  #campusWeather label { border-color:var(--line) }
+  #weatherFollow { accent-color:var(--accent) }
   #campusWeather :is(dt,footer,a,#weatherStatus) { color:var(--ink) }
   #campusWeather #weatherRefresh { background:var(--highlight); color:var(--accent) }
-  #playHUD { top: var(--glass-top) }
+  #playHUD {
+    top: var(--glass-top); --glass: var(--surface); --green: var(--accent); color: var(--ink);
+    :is(#playTop,#playLoc,#playMission,#playRear,#playTime,#playRide,#playView,#playBoost,#playDoor) { box-shadow:var(--shadow) }
+    #playMap, #playMap b, kbd { background:var(--glass); color:var(--ink); border-color:var(--line) }
+    #playTrail small { color:var(--muted) }
+    #playSpeed { text-shadow:0 2px 6px rgb(0 0 0 / 65%) }
+    #playPad :is(#playRide,.held), #playRear.held { background:var(--accent); color:var(--surface) }
+    #playPad :is(#playRide,.held) kbd { color:inherit; background:transparent }
+  }
   @media (min-width:768px) {
     #head #campusActions { inset:var(--glass-top) auto auto var(--edge); width:0; height:0 }
     #head #campusActions #return2d { width:84px; height:40px }

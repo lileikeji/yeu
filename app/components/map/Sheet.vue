@@ -133,7 +133,7 @@ watch(content, (el, previous, cleanup) => {
 .glass-sheet-backdrop {
   position: fixed;
   inset: 0;
-  background: rgb(0 0 0 / var(--sheet-dim));
+  background: rgb(var(--shadow-rgb) / var(--sheet-dim));
 }
 
 .map-native-sheet {
@@ -148,7 +148,7 @@ watch(content, (el, previous, cleanup) => {
   border-radius: 26px 26px 0 0;
   background: transparent;
   color: var(--ink);
-  box-shadow: 0 -4px 28px rgb(0 0 0 / 12%);
+  box-shadow: 0 -4px 28px rgb(var(--shadow-rgb) / 12%);
   outline: none;
 }
 

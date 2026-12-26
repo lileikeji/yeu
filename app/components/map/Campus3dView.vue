@@ -58,7 +58,8 @@ function syncTheme(): void {
     surface: token('surface'),
     ink: token('ink'),
     muted: token('muted-ink'),
-    highlight: token('map-highlight')
+    highlight: token('map-highlight'),
+    night: Object.fromEntries(['surface', 'ink', 'muted', 'accent', 'highlight', 'line'].map(key => [key, token('night-' + key)]))
   })
 }
 
@@ -157,7 +158,7 @@ onBeforeUnmount(() => {
       class="campus-3d-frame"
       allowfullscreen
     />
-    <div v-if="active && iframeReady && !transitActive" class="campus-actions hidden md:block" :class="{ night }">
+    <div v-if="active && iframeReady && !transitActive" class="campus-actions hidden md:block" :class="{ night, dark: night }" :data-glass-tone="night ? 'dark' : undefined">
       <GlassMenu v-if="GlassMenu && GlassMenuItem" mode="dropdown" align="end">
         <template #trigger>
           <span class="sr-only">校园更多操作</span>
@@ -235,20 +236,18 @@ onBeforeUnmount(() => {
   right: calc(max(16px, env(safe-area-inset-right)) + 56px) !important;
 }
 
-.campus-actions.night {
-  background: #13232be8;
-  border-radius: 50%;
+.campus-actions.night,
+:global([data-glass-popup]:has(.campus-night-item)) {
+  --surface: var(--night-surface);
+  --ink: var(--night-ink);
+  --map-glass: var(--night-glass);
+  color-scheme: dark;
+  color: var(--ink);
+  background: var(--map-glass);
   box-shadow: var(--map-shine);
 }
 
-.campus-actions.night :deep(button),
-:global([data-glass-popup]:has(.campus-night-item)) {
-  background: #13232be8;
-  color: #f5fafb;
-}
-
-.campus-actions.night :deep(canvas),
-:global([data-glass-popup]:has(.campus-night-item) canvas) {
-  visibility: hidden;
+.campus-actions.night {
+  border-radius: 50%;
 }
 </style>

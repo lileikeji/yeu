@@ -398,7 +398,7 @@ const noticeRows = computed(() => {
 .mhome__search {
   margin: 2px 0 0;
   border-radius: 999px;
-  box-shadow: 0 6px 20px rgb(0 0 0 / 8%);
+  box-shadow: 0 6px 20px rgb(var(--shadow-rgb) / 8%);
   animation: mhome-rise var(--motion-medium) var(--ease-standard) both;
 }
 

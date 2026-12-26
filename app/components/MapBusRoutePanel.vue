@@ -698,7 +698,7 @@ function markerBarTop(ratio: number): string {
           <!-- 到站板：该站最快预计到达 -->
           <span
             v-if="stopArrivals[stopIndex]"
-            class="mt-0.5 shrink-0 rounded-full bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 dark:bg-emerald-950 dark:text-emerald-400"
+            class="mt-0.5 shrink-0 rounded-full bg-[var(--map-highlight)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--ink)]"
           >
             {{ stopArrivals[stopIndex] }}到
           </span>
