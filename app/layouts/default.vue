@@ -1,5 +1,7 @@
 <script setup lang="ts">
 const route = useRoute()
+// 标签在路由提交时交接选中态，不等待新页面的异步数据。
+const { currentRoute } = useRouter()
 const runtimeConfig = useRuntimeConfig()
 const { isAuthenticated, user } = useUserSession()
 const { sharePage } = useShareActions()
@@ -73,7 +75,7 @@ function sectionKeyForPath(rawPath: string): NavigationKey | null {
 }
 
 function resolveActiveKey(items: NavigationItem[]): NavigationKey | null {
-  const key = sectionKeyForPath(route.path)
+  const key = sectionKeyForPath(currentRoute.value.path)
   if (!key) return null
   if (items.some(item => item.key === key)) return key
   const fallback = sectionFallbacks[key]
@@ -92,6 +94,7 @@ const isSearchPage = computed(() => route.path === '/search' || route.path.start
 const useCompactPageDensity = computed(() => !isHomePage.value && !isMapPage.value)
 const mapDisplaySettingsOpen = useState<boolean>('map:display-settings-open', () => false)
 const GlassMenu = useGlassControl('GlassMenu')
+const mobileShell = ref(false)
 const menuItems = computed(() => [
   { value: 'mode', label: activeHomeMode.value === 'full' ? '切换到简洁首页' : '切换到完整首页' },
   ...(mobileShell.value ? [
@@ -102,6 +105,7 @@ const menuItems = computed(() => [
     { value: '/hot', label: '校园热点' },
     { value: '/search', label: '站内搜索' }
   ] : []),
+  ...(isMapPage.value ? [{ value: '/search?mode=ai', label: '站内 / AI 搜索' }] : []),
   { value: '/contact', label: '联系我们' },
   { value: 'share', label: '分享当前页面' },
   { value: '/feedback', label: '反馈纠错' },
@@ -120,7 +124,6 @@ function selectAction(value: string) {
 }
 
 // 首帧与服务端共用静态顶栏，宽屏不挂载仅供手机使用的玻璃组件。
-const mobileShell = ref(false)
 onMounted(() => {
   const viewport = window.matchMedia('(width < 768px)')
   const syncViewport = () => { mobileShell.value = viewport.matches }
@@ -161,6 +164,7 @@ watch(isMapPage, (onMap) => {
           class="brand-island flex min-h-11 min-w-0 shrink items-center gap-2"
           aria-label="迎新指南首页"
         >
+          <LiquidSurface v-if="!mobileShell" class="hidden md:block" />
           <span class="flex min-w-0 items-center gap-2">
             <span class="grid size-9 shrink-0 place-items-center overflow-hidden rounded-md bg-transparent p-0">
               <!-- 两枚 logo 由 CSS 切：SSR 不知道用户存的是暗色，条件 src 会造成 hydration mismatch -->
@@ -197,6 +201,7 @@ watch(isMapPage, (onMap) => {
           class="header-tools relative z-20 flex shrink-0 items-center lg:gap-0.5 [&_.iconify]:size-5"
           :data-map-header-actions="isMapPage ? 'compact' : undefined"
         >
+          <LiquidSurface v-if="!mobileShell" class="hidden md:block" />
           <ThemeModeToggle />
           <button
             v-if="mobileShell && isMapPage"
@@ -219,16 +224,17 @@ watch(isMapPage, (onMap) => {
             <PublicNoticeCenter :mobile="mobileShell" />
           </span>
           <UButton
+            v-if="!isMapPage"
             to="/search?mode=ai"
             icon="i-lucide-search"
             color="neutral"
             variant="ghost"
             aria-label="搜索"
             class="justify-center min-h-10 min-w-10 md:min-h-11 md:min-w-11"
-            :class="isMapPage || isHomePage ? 'hidden md:inline-flex' : 'inline-flex'"
+            :class="isHomePage ? 'hidden md:inline-flex' : 'inline-flex'"
           />
           <div v-if="!mobileShell || isHomePage" class="header-menu" :class="{ 'max-md:hidden': !mobileShell }">
-            <GlassMenu v-if="GlassMenu" :items="menuItems" align="end" @select="selectAction">
+            <GlassMenu v-if="GlassMenu" mode="dropdown" :items="menuItems" align="end" @select="selectAction">
               <template #trigger>
                 <UIcon :name="mobileShell ? 'i-lucide-menu' : 'i-lucide-ellipsis'" />
                 <span class="sr-only">{{ mobileShell ? '打开菜单' : '更多操作' }}</span>
@@ -376,7 +382,6 @@ watch(isMapPage, (onMap) => {
   .app-header-shell:not(:has(> .liquid-surface)) {
     background: var(--surface);
   }
-
 }
 
 .header-tools :deep(button.glass-native) {
@@ -434,9 +439,7 @@ watch(isMapPage, (onMap) => {
   .header-tools {
     height: 48px;
     border-radius: 999px;
-    background: var(--map-glass);
-    backdrop-filter: blur(18px) saturate(150%);
-    box-shadow: var(--map-shine);
+    position: relative;
   }
 
   .brand-island {

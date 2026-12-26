@@ -45,6 +45,7 @@ const LINE_ORDER = ['K2', 'K6'] as const
 const LINE_COLORS: Record<string, string> = { K2: '#1a6cf5', K6: '#e8590c' }
 
 const ALL = 'all'
+const sheetClock = ref(Date.now())
 const selectedLine = ref<string>(ALL)
 const expandedId = ref<string>('')
 
@@ -525,7 +526,6 @@ const sheetFirstLast = computed(() => {
   }
 })
 
-const sheetClock = ref(Date.now())
 let sheetClockTimer: ReturnType<typeof setInterval> | null = null
 
 onMounted(() => {
@@ -713,7 +713,7 @@ const snapshotText = computed(() => {
 
     <div
       v-show="!drawerOpen"
-      class="scrollbar-none min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-2"
+      class="scrollbar-none min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-3 pb-2"
       aria-label="线路与站点"
     >
       <div
@@ -819,7 +819,7 @@ const snapshotText = computed(() => {
 
     <div
       :inert="!drawerOpen"
-      class="scrollbar-none min-h-0 overflow-y-auto overscroll-contain border-t border-zinc-100 bg-[color-mix(in_srgb,var(--surface)_90%,transparent)] px-3 pb-2 transition-[opacity] duration-200 ease-out dark:border-zinc-800 dark:bg-zinc-950/90"
+      class="scrollbar-none min-h-0 overflow-x-hidden overflow-y-auto overscroll-contain border-t border-zinc-100 bg-[color-mix(in_srgb,var(--surface)_90%,transparent)] px-3 pb-2 transition-[opacity] duration-200 ease-out dark:border-zinc-800 dark:bg-zinc-950/90"
       :class="drawerOpen ? 'flex-1 opacity-100' : 'pointer-events-none max-h-0 flex-none border-t-0 !p-0 opacity-0'"
       aria-label="今日时刻表"
     >
@@ -965,7 +965,7 @@ const snapshotText = computed(() => {
       </button>
     </div>
 
-    <div class="min-h-0 flex-1 overflow-y-auto overscroll-y-contain">
+    <div class="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-y-contain">
       <article
         v-for="direction in lineDirections"
         :key="direction.id"
@@ -1070,7 +1070,7 @@ const snapshotText = computed(() => {
         <!-- 在途车辆：车牌 + 到哪一站 + 还有多远，点一下地图跟过去 -->
         <ol
           v-if="vehiclesOf(direction).length"
-          class="overscroll-y-contain border-t border-dashed border-zinc-100 pb-1 md:max-h-40 md:overflow-y-auto dark:border-zinc-800"
+          class="overscroll-y-contain border-t border-dashed border-zinc-100 pb-1 md:max-h-40 overflow-x-hidden md:overflow-y-auto dark:border-zinc-800"
         >
           <li
             v-for="vehicle in vehiclesOf(direction)"
@@ -1109,7 +1109,7 @@ const snapshotText = computed(() => {
           <p class="px-3 pb-1.5 text-[10px] text-zinc-400 dark:text-zinc-500">
             点站名在地图上定位；下一班与在途车辆来自掌上公交，20 秒刷新。
           </p>
-          <ol class="overscroll-y-contain md:max-h-72 md:overflow-y-auto">
+          <ol class="overscroll-y-contain md:max-h-72 overflow-x-hidden md:overflow-y-auto">
             <li
               v-for="stop in direction.stops"
               :key="stop.seq"

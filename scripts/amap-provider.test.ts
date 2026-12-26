@@ -309,7 +309,7 @@ class FakeAMapMap {
   readonly listeners = new Map<string, Set<AMapListener>>()
   readonly added: FakeMarker[] = []
   readonly removed: FakeMarker[] = []
-  readonly fitCalls: Array<{ overlays: FakeMarker[], maxZoom?: number }> = []
+  readonly fitCalls: Array<{ overlays: FakeMarker[], avoid?: number[], maxZoom?: number }> = []
   readonly zoomCalls: Array<{ zoom: number, center: [number, number] }> = []
   zoom: number
   destroyed = false
@@ -381,10 +381,10 @@ class FakeAMapMap {
   setFitView(
     overlays: FakeMarker[],
     _immediately?: boolean,
-    _avoid?: number[],
+    avoid?: number[],
     maxZoom?: number
   ): void {
-    this.fitCalls.push({ overlays, maxZoom })
+    this.fitCalls.push({ overlays, avoid, maxZoom })
   }
 }
 
@@ -547,6 +547,11 @@ test('AMap provider resizes a zero-sized canvas after mount', async () => {
 test('AMap provider clusters 76 points, keeps names visible, plans walking routes, and hides area boxes', async () => {
   const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window')
   const originalDocument = Object.getOwnPropertyDescriptor(globalThis, 'document')
+  const originalStyle = Object.getOwnPropertyDescriptor(globalThis, 'getComputedStyle')
+  Object.defineProperty(globalThis, 'getComputedStyle', {
+    configurable: true,
+    value: () => ({ getPropertyValue: (key: string) => key === '--map-fit-left' ? '396px' : '' })
+  })
   const conversionSources: string[] = []
   FakeAMapMap.instances = []
   FakeMarkerCluster.instances = []
@@ -608,7 +613,8 @@ test('AMap provider clusters 76 points, keeps names visible, plans walking route
     const selectedAreas: Array<string | null> = []
     provider.onPoiSelect(poi => selected.push(poi?.id ?? null))
     provider.onAreaSelect(area => selectedAreas.push(area?.id ?? null))
-    await provider.mount(new FakeElement() as unknown as HTMLElement, { zoom: 16 })
+    const element = Object.assign(new FakeElement(), { clientWidth: 1280, clientHeight: 800 })
+    await provider.mount(element as unknown as HTMLElement, { zoom: 16 })
     provider.setDisplayOptions({
       showPois: true,
       showAreas: true,
@@ -763,6 +769,7 @@ test('AMap provider clusters 76 points, keeps names visible, plans walking route
     provider.fitToPois()
     assert.equal(map.fitCalls.at(-1)?.overlays.length, 77)
     assert.equal(map.fitCalls.at(-1)?.maxZoom, 17)
+    assert.deepEqual(map.fitCalls.at(-1)?.avoid, [168, 88, 72, 396])
     assert.equal(provider.flyToPoi('poi-2'), true)
     assert.deepEqual(map.zoomCalls.at(-1), {
       zoom: 18,
@@ -787,6 +794,8 @@ test('AMap provider clusters 76 points, keeps names visible, plans walking route
     assert.equal(cluster.map, null)
     assert.equal(map.destroyed, true)
   } finally {
+    if (originalStyle) Object.defineProperty(globalThis, 'getComputedStyle', originalStyle)
+    else Reflect.deleteProperty(globalThis, 'getComputedStyle')
     if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow)
     else Reflect.deleteProperty(globalThis, 'window')
     if (originalDocument) Object.defineProperty(globalThis, 'document', originalDocument)

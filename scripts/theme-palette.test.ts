@@ -41,7 +41,8 @@ test('A1: palette storage key and default palette are pinned', () => {
 })
 
 test('A2: 注册配色候选都在册，label / swatch / theme-color 齐全', () => {
-  assert.deepEqual(THEME_PALETTE_IDS, THEME_PALETTES.map(palette => palette.id))
+  assert.deepEqual(THEME_PALETTE_IDS, ['paper'])
+  assert.deepEqual(THEME_PALETTES.map(palette => palette.id), ['paper'])
   assert.equal(THEME_PALETTES.length, THEME_PALETTE_IDS.length)
   for (const p of THEME_PALETTES) {
     assert.ok(p.label.length > 0, `${p.id} 缺少 label`)

@@ -47,7 +47,7 @@ test('T-029 面板内线路视图：头部返回、折叠中间站、可滚动',
   assert.match(sheetSource, /中间 \{\{ row\.count \}\} 站（点开）/)
   assert.match(sheetSource, /toggleSheetStops\(sheetActiveDirection\)/)
   assert.match(sheetSource, /展开中间 /)
-  assert.match(sheetSource, /scrollbar-none min-h-0 flex-1 overflow-y-auto overscroll-contain/)
+  assert.match(sheetSource, /scrollbar-none min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain/)
   assert.match(sheetSource, /aria-label="线路与站点"/)
 })
 
@@ -98,13 +98,13 @@ test('修正 01 F1+05：抽屉在 400 半屏内铺满，不再把面板顶到 54
   assert.match(pageSource, /function handleTransitDrawerChange\(open: boolean\): void \{/)
   assert.doesNotMatch(pageSource, /transitDrawerRaised\.value = true/)
   assert.match(pageSource, /@update:drawer-open="handleTransitDrawerChange\(\$event\)"/)
-  assert.match(componentSource, /min-h-0 overflow-y-auto overscroll-contain/)
+  assert.match(componentSource, /min-h-0 overflow-x-hidden overflow-y-auto overscroll-contain/)
   assert.match(componentSource, /drawerOpen \? 'flex-1 opacity-100' :/)
   assert.match(componentSource, /const drawer = document\.querySelector<HTMLElement>/)
 })
 
 test('修正 01/02 F2：抽屉打开时线路体与方向切换都还在', () => {
-  assert.match(componentSource, /v-show="!drawerOpen"\n {6}class="scrollbar-none min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-2"/)
+  assert.match(componentSource, /v-show="!drawerOpen"\n {6}class="scrollbar-none min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-3 pb-2"/)
   assert.match(componentSource, /v-for="segment in sheetDirectionSegments"/)
   assert.match(componentSource, /@click="toggleDirection\(segment\.direction\)"/)
   assert.doesNotMatch(componentSource, /<footer[\s\S]{0,200}?v-show=/)

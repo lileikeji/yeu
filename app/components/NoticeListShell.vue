@@ -12,7 +12,7 @@ const open = defineModel<boolean>({ required: true })
   </UModal>
   <ShellPopover v-else v-model="open" label="查看公告" align="end">
     <template #trigger><slot name="trigger" /></template>
-    <div class="notice-list max-h-[75dvh] overflow-auto rounded-3xl py-4 text-[var(--ink)]">
+    <div class="notice-list max-h-[75dvh] overflow-y-auto overflow-x-hidden rounded-3xl py-4 text-[var(--ink)]">
       <h2 class="mb-3 px-5 text-base font-semibold">{{ title }}</h2>
       <slot />
     </div>

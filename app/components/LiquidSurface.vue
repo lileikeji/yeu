@@ -1,13 +1,12 @@
 <script setup lang="ts">
 defineProps<{ live?: boolean }>()
 
-const GlassCard = defineAsyncComponent(() => import('@thegw/liquidglass-vue')
-  .then(module => module.GlassCard)
-  .catch(() => defineComponent({ render: () => h('div') })))
+const GlassCard = useGlassControl('GlassCard')
 </script>
 
 <template>
-  <GlassCard
+  <component
+    :is="GlassCard ?? 'div'"
     aria-hidden="true"
     class="liquid-surface"
     :live="live"

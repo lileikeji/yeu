@@ -133,6 +133,7 @@ test('收起和展开地点栏时地图始终铺满视口，顶栏外可直接�
 })
 
 test('三维校园独占全屏，主题同步后返回二维保留地点栏状态', async ({ page }) => {
+  test.slow()
   // 分享缩略图使用本次构建产物，避免本地地图验收依赖线上域名。
   await page.route('https://yx.huiliyill.cn/icons/app-icon-512.png*', route =>
     route.fulfill({ path: '.output/public/icons/app-icon-512.png' }))
@@ -147,8 +148,14 @@ test('三维校园独占全屏，主题同步后返回二维保留地点栏状�
   })
   const mobile = isNarrow(page.viewportSize()?.width)
   await page.setViewportSize(mobile ? { width: 375, height: 812 } : { width: 1280, height: 800 })
+  let busRequests = 0
+  page.on('request', request => {
+    if (request.url().includes(BUS_POSITIONS_API_PATH)) busRequests++
+  })
   await page.goto('/map')
+  await expect.poll(() => busRequests).toBeGreaterThan(0)
   await page.getByRole('button', { name: /3D 校园/ }).click()
+  const pausedCount = busRequests
   const frame = page.frameLocator('.campus-3d-frame')
   await expect(frame.locator('#return2d')).toBeVisible({ timeout: 20000 })
   await expect(page.locator('.map-sidebar')).toBeHidden()
@@ -159,23 +166,45 @@ test('三维校园独占全屏，主题同步后返回二维保留地点栏状�
   await expect(frame.locator('#head')).toHaveCSS('pointer-events', 'none')
   await expect(frame.locator('#head')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
   await expect(page.locator('.maplibregl-canvas').locator('xpath=ancestor::*[@inert]').first()).toHaveCount(1)
-  const more = frame.getByRole('button', { name: '更多操作', exact: true })
-  if (!mobile) {
+  await expect(page.locator('.maplibregl-canvas')).toBeHidden()
+  if (mobile) {
+    for (const id of ['transitLink', 'desktopDownload', 'playLaunch', 'helpBtn', 'baseInfo']) {
+      await frame.locator('#' + id).click({ trial: true })
+    }
+  } else {
+    const more = page.getByRole('button', { name: '校园更多操作' })
+    await expect(more).toHaveAttribute('data-glass-host', '')
     const tops = await frame.locator('#return2d, #upper, #nav, #rightHead').evaluateAll(els => els.map(el => el.getBoundingClientRect().top))
+    tops.push((await more.boundingBox())!.y)
     expect(Math.max(...tops) - Math.min(...tops)).toBeLessThanOrEqual(1)
+    const right = (await frame.locator('#rightHead').boundingBox())!
+    expect(right.x + right.width).toBeLessThan((await more.boundingBox())!.x)
+    await expect(page.locator('.header-tools [aria-label="搜索"]')).toHaveCount(0)
     await more.click()
-    await expect(more).toHaveAttribute('aria-expanded', 'true')
-  }
-  for (const id of ['transitLink', 'desktopDownload', 'playLaunch', 'helpBtn', 'baseInfo']) {
-    await frame.locator('#' + id).click({ trial: true })
-  }
-  if (!mobile) {
+    const items = page.locator('[data-glass-popup] [role="menuitem"]')
+    await expect(items).toHaveText(['叮叮车', '校园游戏', '电脑版下载', '模型说明与依据', '操作帮助'])
+    await expect(items.locator('.iconify')).toHaveCount(5)
+    const compass = (await frame.locator('#tools .disc').boundingBox())!
+    const menu = page.locator('[data-glass-popup]:has(.campus-action-item)')
+    await expect.poll(() => menu.evaluate(el => el.getBoundingClientRect().right)).toBeLessThan(compass.x)
     await page.keyboard.press('Escape')
     await expect(more).toBeFocused()
-    await expect(more).toHaveAttribute('aria-expanded', 'false')
+    for (const trigger of [more, page.locator('.header-menu button'), page.locator('.theme-toggle-root button'), page.locator('.header-tools .shell-popover button')]) {
+      await trigger.click()
+      await expect(trigger).toHaveAttribute('aria-expanded', 'true')
+      await frame.locator('#scene').click({ position: { x: 600, y: 400 } })
+      await expect(trigger).toHaveAttribute('aria-expanded', 'false')
+    }
     await more.click()
-    await frame.locator('#scene').click({ position: { x: 600, y: 400 } })
-    await expect(frame.locator('#campusMenu')).toBeHidden()
+    await items.last().click()
+    await expect(frame.locator('#modal')).toBeVisible()
+    await page.keyboard.press('Escape')
+    const evening = frame.locator('#tools [data-act=evening]')
+    if (await frame.locator('body[data-night]').count()) await evening.click()
+    await evening.click()
+    await expect(page.locator('.campus-actions')).toHaveClass(/night/)
+    await evening.click()
+    await expect(page.locator('.campus-actions')).not.toHaveClass(/night/)
   }
   const campusControls = frame.locator('#upper .group button, #upper .beginWalk')
   await expect(campusControls).toHaveCount(4)
@@ -205,7 +234,9 @@ test('三维校园独占全屏，主题同步后返回二维保留地点栏状�
     await expect(page.locator('.glass-sheet-frame')).toBeHidden()
     await page.setViewportSize({ width: 1280, height: 800 })
   }
+  expect(busRequests).toBe(pausedCount)
   await frame.locator('#return2d').click()
+  await expect.poll(() => busRequests).toBeGreaterThan(pausedCount)
   await expect(page.locator('.campus-3d-frame')).toBeHidden()
   await expect(page.locator('.map-sidebar')).toBeVisible({ visible: !mobile })
   await expect(page.locator('.maplibregl-canvas')).toBeVisible()
@@ -310,7 +341,7 @@ test('桌面导航、地图模式、工具栏与设置随主题变化，版权�
   await client.send('Emulation.setEmulatedMedia', {
     features: [{ name: 'prefers-reduced-transparency', value: 'reduce' }]
   })
-  await expect(page.locator('.brand-island')).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  await expect(page.locator('.brand-island .liquid-surface')).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
 })
 
 test('平板顶栏玻璃挂载后核心页面无横向溢出', async ({ page }) => {
@@ -324,7 +355,7 @@ test('平板顶栏玻璃挂载后核心页面无横向溢出', async ({ page }) 
     }
     for (const width of [768, 820, 900, 1023]) {
       await page.setViewportSize({ width, height: 800 })
-      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth), { message: path }).toBeLessThanOrEqual(width)
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), { message: path }).toBe(true)
       if (path !== '/map') {
         const title = page.locator('main h1:visible').first()
         await expect(title).toBeVisible()
@@ -508,6 +539,14 @@ test('玻璃分包阻断时桌面导航和移动抽屉依然可用', async ({ pa
   await expect(style).toBeVisible()
   await expect(style.locator('option')).toHaveText(['标准地图', '卫星地图'])
   await page.keyboard.press('Escape')
+  const notices = page.getByRole('button', { name: '查看公告' })
+  await notices.click()
+  await expect(page.locator('.notice-list')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(notices).toBeFocused()
+  const theme = page.locator('.theme-toggle-root select')
+  await theme.selectOption('dark')
+  await expect(page.locator('html')).toHaveClass(/dark/)
   await page.getByRole('button', { name: '更多操作' }).click()
   await expect(page.getByText('分享当前页面', { exact: true })).toBeVisible()
 })
@@ -641,7 +680,7 @@ test('版权、浮钮和统计不压在地图导航下', async ({ page }) => {
     expect(await el.evaluate(node => node.getBoundingClientRect().bottom)).toBeLessThan(top)
   }
   await expect(page.getByText(/人看过/)).not.toBeVisible()
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth === document.documentElement.clientWidth)).toBe(true)
   await page.getByRole('button', { name: '打开地图显示设置' }).click()
   const settings = page.locator('#map-display-settings-panel')
   await expect(settings).toContainText(/高德|参考底图/)
@@ -682,6 +721,10 @@ test('窄屏底栏为 4 槽，/map 顶栏右侧为「外观 + 显示设置 + 我
   test.skip(!isNarrow(page.viewportSize()?.width), '移动端顶栏精简布局只在窄屏断点以下验证')
 
   await page.goto('/map')
+  const categories = (await page.locator('.map-categories').boundingBox())!
+  const zoom = page.locator('.map-zoom-dock')
+  await expect(zoom).toBeVisible()
+  expect((await zoom.boundingBox())!.y).toBeGreaterThan(categories.y + categories.height)
   const dockLinks = page.locator('.glass-tab-bar .bar-item')
   await expect(dockLinks).toHaveText(['首页', '地图', '办事', '生活'])
   await expect(dockLinks.nth(1)).toHaveAttribute('aria-current', 'page')
@@ -737,7 +780,15 @@ test('桌面地图选择器在气泡内独立选站与关闭', async ({ page }) 
   await page.goto('/map')
   const settings = page.getByRole('button', { name: '地图显示设置', exact: true })
   await expect(settings).toHaveAttribute('data-glass-host', '')
+  await expect(page.locator('.map-sidebar [aria-label="地点分类"] button')).toHaveCount(8)
   await settings.click()
+  await expect(settings.locator('.iconify')).toHaveCSS('opacity', '1')
+  await expect(settings).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  for (const selector of ['.map-place-list', '#map-display-settings-panel > div']) {
+    const scroller = page.locator(selector).first()
+    await expect(scroller).toBeVisible()
+    expect(await scroller.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0)
+  }
   const size = page.getByRole('combobox', { name: '文字大小' })
   await size.click()
   await page.getByRole('option', { name: '大', exact: true }).click()
@@ -747,6 +798,7 @@ test('桌面地图选择器在气泡内独立选站与关闭', async ({ page }) 
   const bus = page.getByRole('button', { name: '展开校车线路总览' })
   await bus.click()
   await page.locator('[data-glass-popup] summary').filter({ hasText: '两站查询' }).click()
+  expect(await page.locator('.map-popup').evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0)
   for (const [label, stop] of [['起点', '图书馆'], ['终点', '南门']] as const) {
     const select = page.getByRole('combobox', { name: label })
     await select.click()

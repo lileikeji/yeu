@@ -25,7 +25,7 @@ function choose(value: ThemeMode | ThemePalette) {
 <template>
   <ShellSelect
     class="theme-toggle-root"
-    label="外观主题：点击切换浅色/深色/跟随系统与配色"
+    label="外观主题：点击切换浅色/深色/跟随系统"
     :model-value="mode"
     :options="options"
     @update:model-value="choose"
@@ -54,6 +54,14 @@ function choose(value: ThemeMode | ThemePalette) {
   width: 40px;
   height: 40px;
   border-radius: 50%;
+}
+
+.theme-toggle-root :deep(button.glass-native) {
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  justify-content: center;
+  border: 0;
 }
 
 .theme-toggle-root:has(select:focus-visible) {

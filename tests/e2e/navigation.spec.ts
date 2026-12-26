@@ -226,7 +226,36 @@ test('桌面外观选择与公告列表支持 Escape 和焦点归还', async ({ 
   await expect(theme).toBeFocused()
   const notices = page.getByRole('button', { name: '查看公告' })
   await notices.click()
-  await expect(page.locator('[data-glass-popup] .notice-list')).toBeVisible()
+  const list = page.locator('[data-glass-popup] .notice-list')
+  await expect(list).toBeVisible()
+  expect(await list.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0)
+  await expect(notices.locator('.iconify')).toHaveCSS('opacity', '1')
   await page.keyboard.press('Escape')
   await expect(notices).toBeFocused()
+})
+
+test('延迟导航期间玻璃标签不回弹', async ({ page }) => {
+  await page.goto('/')
+  const nav = page.locator('.glass-tab-bar:visible')
+  const target = nav.getByText('地图', { exact: true })
+  await expect(target).toBeVisible()
+  await page.evaluate(() => {
+    const root = document.getElementById('__nuxt') as HTMLElement & {
+      __vue_app__: { config: { globalProperties: { $router: { beforeEach: (guard: () => Promise<void>) => void } } } }
+    }
+    root.__vue_app__.config.globalProperties.$router.beforeEach(() => new Promise<void>(resolve => setTimeout(resolve, 250)))
+  })
+  await nav.evaluate(el => {
+    const record = () => {
+      const active = el.querySelector('[aria-current="page"]')?.textContent?.trim()
+      if (active) el.dataset.timeline = (el.dataset.timeline ?? '') + active + ','
+    }
+    new MutationObserver(record).observe(el, { subtree: true, attributeFilter: ['aria-current'] })
+  })
+  await target.click()
+  await page.waitForTimeout(150)
+  await expect(nav.locator('[aria-current="page"]')).toHaveText('地图', { timeout: 60 })
+  await expect(page).toHaveURL(/\/map$/)
+  await expect(nav.locator('[aria-current="page"]')).toHaveText('地图')
+  expect(await nav.getAttribute('data-timeline')).toMatch(/^(地图,)+$/)
 })

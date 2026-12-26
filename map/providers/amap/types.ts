@@ -127,6 +127,8 @@ export interface AMapMap {
   /** 平移/缩放分开设置的旧口径（部分版本没有，用完兜底 setZoomAndCenter）。 */
   setCenter?(center: AMapPosition | AMapLngLat): void
   setZoom?(zoom: number): void
+  setRotation?(rotation: number): void
+  getRotation?(): number
   getBounds(): AMapBounds
   /** 高德 2.0 的 center 同时接受 LngLat 实例与 [lng, lat] 元组。 */
   setZoomAndCenter(zoom: number, center: AMapPosition | AMapLngLat): void

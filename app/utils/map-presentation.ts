@@ -47,19 +47,6 @@ export function resolveMapCategoryIcon(categoryId: string): string {
   return mapCategories.find(category => category.id === categoryId)?.icon ?? 'i-lucide-map-pin'
 }
 
-export function resolveMapDataLabel(input: {
-  publishedCount: number
-  ownerMapCount: number
-  hasPublicPlaceError: boolean
-  activeScope: string | null | undefined
-}): string {
-  if (input.activeScope === 'nearby') return '周边生活'
-  if (input.publishedCount) return '校园地点'
-  if (input.ownerMapCount) return '校园地点'
-  if (input.hasPublicPlaceError) return '地点清单'
-  return '平面图地点'
-}
-
 export function resolveMapFallbackMessage(input: {
   ownerMapCount: number
   hasPublicPlaceError: boolean

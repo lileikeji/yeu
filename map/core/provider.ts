@@ -1,9 +1,21 @@
 import type { GeoPoint, MapArea, MapBus, MapBusRoute, MapMountOptions, MapPoi, MapSpeedBump, MapTransitVehicle } from './types'
 
+export function resolveMapFitPadding(width: number, height: number, inset: number) {
+  const desktop = width >= 768
+  const top = desktop ? 168 : 72
+  const scale = Number.isFinite(height) ? Math.min(1, Math.max(0, height - 1) / (top + 72)) : 1
+  return {
+    top: Math.floor(top * scale),
+    right: desktop ? 88 : 56,
+    bottom: Math.floor(72 * scale),
+    left: desktop && Number.isFinite(inset) && inset > 0 ? inset : 56
+  }
+}
+
 export function mapFitPadding(element: HTMLElement | null) {
-  const desktop = (element?.clientWidth ?? 0) >= 768
-  const left = desktop && element ? parseFloat(getComputedStyle(element).getPropertyValue('--map-fit-left')) : 56
-  return { top: desktop ? 168 : 72, right: desktop ? 88 : 56, bottom: 72, left: left || 56 }
+  const width = element?.clientWidth ?? 0
+  const left = element && width >= 768 ? parseFloat(getComputedStyle(element).getPropertyValue('--map-fit-left')) : 56
+  return resolveMapFitPadding(width, element?.clientHeight ?? NaN, left)
 }
 
 export type PointPickedHandler = (point: GeoPoint) => void
@@ -28,14 +40,14 @@ export interface MapFeatureSelection {
 export type FeatureSelectHandler = (selection: MapFeatureSelection | null) => void
 export type ViewportChangeHandler = () => void
 
-/** 只读相机（调试探针用）：2D 底图（离线示意 / 高德栅格）的 bearing、pitch 恒为 0。 */
+/** 当前视野，旋转角度以顺时针为正。 */
 export interface MapCamera {
   zoom: number
   bearing: number
   pitch: number
 }
 
-/** 相机直设（调试 / 测试用，不播过场动画）；生产路径不调用。 */
+/** 直接设置视野，可单独缩放或回正。 */
 export interface MapCameraTarget {
   center?: GeoPoint
   zoom?: number

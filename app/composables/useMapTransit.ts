@@ -21,6 +21,7 @@ interface MapTransitNotice {
 interface UseMapTransitOptions {
   mapProvider: Ref<MapProvider | null>
   userLocation: Ref<GeoPoint | null>
+  paused: Ref<boolean>
   notify: (notice: MapTransitNotice) => void
   /**
    * 跟车期间的镜头是否还允许移动。页面在面板抬起时返回 false，
@@ -40,7 +41,7 @@ export function useMapTransit(options: UseMapTransitOptions) {
 
   // 校车图层：路线 + 起终点 + 实时车位置（云一卡通 5s 轮询）；快照数据喂掌上公交面板
   const busSelectedRouteId = ref('')
-  const { routes: busRoutes, buses: busVehicles, fetchedAt: busFetchedAt } = useMapBusPositions({ mapProvider, activeRouteId: busSelectedRouteId })
+  const { routes: busRoutes, buses: busVehicles, fetchedAt: busFetchedAt } = useMapBusPositions({ mapProvider, activeRouteId: busSelectedRouteId, paused: options.paused })
   // 校车面板默认收起（桌面只显示紧凑单行条，移动端是浮钮）；
   // 展开时桌面是 320px 竖面板，移动端是全屏浮层。
   const busPanelOpen = ref(false)
@@ -428,6 +429,7 @@ export function useMapTransit(options: UseMapTransitOptions) {
   }
 
   function startTransitLive(): void {
+    if (options.paused.value) return
     void loadTransitDepartures()
     ensureAgeTimer()
     void refreshTransitLive()
@@ -437,11 +439,21 @@ export function useMapTransit(options: UseMapTransitOptions) {
     }, 20_000)
   }
 
-  function stopTransitLive(): void {
+  function pauseTransitTimers(): void {
     if (transitLiveTimer) clearInterval(transitLiveTimer)
     transitLiveTimer = null
     if (transitAgeTimer) clearInterval(transitAgeTimer)
     transitAgeTimer = null
+  }
+
+  watch(options.paused, paused => {
+    if (paused) pauseTransitTimers()
+    else if (transitLinesOpen.value) startTransitLive()
+    else if (transitVehicleFocus.value) ensureAgeTimer()
+  })
+
+  function stopTransitLive(): void {
+    pauseTransitTimers()
     transitVehicleFocus.value = null
     mapProvider.value?.setTransitVehicles?.([])
   }

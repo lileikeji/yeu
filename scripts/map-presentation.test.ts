@@ -19,7 +19,6 @@ import {
   resolveMapCategoryIcon,
   resolveMapRouteApplyDecision,
   resolveMapCategoryLabel,
-  resolveMapDataLabel,
   resolveMapFallbackMessage,
   resolveMapPoiStatusText,
   resolveDockSearchMobileSheetState,
@@ -126,8 +125,8 @@ test('map page is a thin shell over map-presentation util for labels and checkli
   assert.doesNotMatch(utilSource, /文字目录|官网文字索引|47 个编号/)
 })
 
-test('两端分类保留全部入口，桌面采用横向滚动胶囊', () => {
-  assert.ok(pageSource.includes('md:snap-x md:overflow-x-auto md:overscroll-x-contain'))
+test('两端分类保留全部入口，桌面采用四列分类网格', () => {
+  assert.ok(pageSource.includes('mt-2 grid grid-cols-4 gap-1'))
   assert.ok(pageSource.includes('justify-center map-option rounded-full px-1'))
   assert.ok(pageSource.includes('scroll-snap-type: x mandatory'))
   assert.equal(mapCategories.length, 8)
@@ -163,43 +162,6 @@ test('map data labels and fallback messages follow scope and data readiness', ()
     placeDetailsPanelSource,
     /平面图可看，暂不能导航/
   )
-
-  assert.equal(resolveMapDataLabel({
-    publishedCount: 2,
-    ownerMapCount: 0,
-    hasPublicPlaceError: false,
-    activeScope: null
-  }), '校园地点')
-  assert.equal(resolveMapDataLabel({
-    publishedCount: 0,
-    ownerMapCount: 3,
-    hasPublicPlaceError: false,
-    activeScope: null
-  }), '校园地点')
-  assert.equal(resolveMapDataLabel({
-    publishedCount: 0,
-    ownerMapCount: 0,
-    hasPublicPlaceError: true,
-    activeScope: null
-  }), '地点清单')
-  assert.equal(resolveMapDataLabel({
-    publishedCount: 0,
-    ownerMapCount: 0,
-    hasPublicPlaceError: false,
-    activeScope: 'nearby'
-  }), '周边生活')
-  assert.equal(resolveMapDataLabel({
-    publishedCount: 4,
-    ownerMapCount: 0,
-    hasPublicPlaceError: false,
-    activeScope: 'nearby'
-  }), '周边生活')
-  assert.equal(resolveMapDataLabel({
-    publishedCount: 0,
-    ownerMapCount: 0,
-    hasPublicPlaceError: false,
-    activeScope: null
-  }), '平面图地点')
 
   assert.equal(resolveMapFallbackMessage({
     ownerMapCount: 76,

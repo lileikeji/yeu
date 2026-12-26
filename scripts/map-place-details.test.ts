@@ -63,7 +63,7 @@ test('map place details use compact mobile and desktop-only floating panels', ()
   assert.equal((detailsSource.match(/label="规划步行路线"/g) || []).length, 2)
   assert.equal((detailsSource.match(/label="选起点规划"/g) || []).length, 1)
   assert.ok(shellDockSource.includes("aria-label=\"展开我的地图\""))
-  assert.match(pageSource, /class="desktop-map-search min-h-10(?:\s+dark:[^"\s]+)*\s+w-full(?:\s+dark:[^"\s]+)*\s+md:mt-1(?:\s+dark:[^"\s]+)*\s+md:min-h-11(?:\s+dark:[^"\s]+)*"/)
+  assert.match(pageSource, /class="desktop-map-search mt-3 min-h-11 w-full"/)
   assert.equal(pageSource.match(/map-option min-h-10 rounded-full px-3/g)?.length, 3)
   assert.doesNotMatch(detailsSource, /max-h-\[min\(56dvh,30rem\)\]/)
   assert.doesNotMatch(detailsSource, /md:hidden/)
@@ -126,7 +126,7 @@ test('mobile sheet drops the empty desktop search strip and its border', () => {
   )
   assert.match(
     pageSource,
-    /class="hidden shrink-0 border-b border-\[var\(--line\)\] px-3 py-2 md:block md:px-4 md:py-2"/
+    /class="hidden shrink-0 px-3 pt-3 pb-2 md:block"/
   )
 })
 
@@ -203,7 +203,7 @@ test('mobile map header exposes the display settings entry without duplicating i
   assert.doesNotMatch(pageSource, /aria-label="打开地图显示设置"/, '半屏面板标题行不应再保留重复的移动端显示设置按钮')
   assert.match(pageSource, /<ShellPopover\s+v-if="panelIsDesktop"\s+v-model="displaySettingsOpen"\s+label="地图显示设置"/)
   assert.match(pageSource, /useState<boolean>\('map:display-settings-open', \(\) => false\)/)
-  assert.match(pageSource, /\.map-workspace \.maplibregl-ctrl-top-right \.map-zoom-dock \{\s*margin-top: 3\.75rem;/)
+  assert.match(pageSource, /\.map-workspace \.map-zoom-dock \{\s*top: calc\(var\(--header-height\) \+ 3\.75rem\);/)
 })
 
 test('page source keeps no multiple consecutive blank lines', () => {

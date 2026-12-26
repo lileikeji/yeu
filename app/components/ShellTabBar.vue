@@ -1,5 +1,7 @@
 <script setup lang="ts">
-const GlassTabBar = shallowRef<typeof import('@thegw/liquidglass-vue')['GlassTabBar']>()
+const GlassTabBar = useGlassControl('GlassTabBar')
+const pendingKey = ref<string>()
+let navigation = 0
 
 interface ShellDockItem {
   to: string
@@ -19,27 +21,27 @@ const props = defineProps<{
 const emit = defineEmits<{ search: [] }>()
 const tabs = computed(() => props.items.map(item => ({ value: item.key, label: item.label })))
 
-function selectTab(key: string): void {
+async function selectTab(key: string) {
   const target = props.items.find(item => item.key === key)
-  if (target) void navigateTo(target.to)
+  if (!target) return
+  const sequence = ++navigation
+  pendingKey.value = key
+  try {
+    await navigateTo(target.to)
+  } finally {
+    if (sequence === navigation) pendingKey.value = undefined
+  }
 }
 
 // 重选当前栏目不触发更新事件。仅接受当前轨道内已聚焦的按钮，忽略拖动到其他标签的点击。
 function reselectTab(event: MouseEvent): void {
-  if (event.defaultPrevented || !props.activeKey) return
+  if (event.defaultPrevented || pendingKey.value || !props.activeKey) return
   if (!(event.target instanceof Element) || !(event.currentTarget instanceof HTMLElement)) return
   const track = event.target.closest('.bar-track')
   if (!track || track.closest('[inert]') || !event.currentTarget.contains(track)) return
   const current = track.querySelector('button[aria-current="page"]:focus')
   if (current && (event.target === track || current.contains(event.target))) selectTab(props.activeKey)
 }
-onMounted(() => {
-  // 分包等待或加载失败时仍保留可操作的基础导航。
-  void import('@thegw/liquidglass-vue').then(
-    module => { GlassTabBar.value = module.GlassTabBar },
-    () => { GlassTabBar.value = undefined }
-  )
-})
 </script>
 
 <template>
@@ -49,7 +51,7 @@ onMounted(() => {
     lens="liquid"
     :mode="compact ? 'text' : 'both'"
     :items="tabs"
-    :model-value="activeKey ?? null"
+    :model-value="pendingKey ?? activeKey ?? null"
     :collapse-on-scroll="false"
     :label="label"
     :live="live"
@@ -75,7 +77,7 @@ onMounted(() => {
       v-for="item in items"
       :key="item.key"
       type="button"
-      :aria-current="item.key === activeKey ? 'page' : undefined"
+      :aria-current="item.key === (pendingKey ?? activeKey) ? 'page' : undefined"
       @click="selectTab(item.key)"
     >
       <UIcon v-if="!compact" :name="item.icon" class="size-5" />
@@ -138,10 +140,6 @@ onMounted(() => {
   height: 100%;
   padding: 4px;
   border-radius: inherit;
-}
-
-.glass-tab-bar:not(:has(.bar-search)) .bar-track {
-  backdrop-filter: blur(14px);
 }
 
 .glass-tab-bar .bar-item {

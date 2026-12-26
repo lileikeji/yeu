@@ -474,7 +474,7 @@ function markerBarTop(ratio: number): string {
     <div
       ref="stopsScrollRef"
       data-bus-stops-fade
-      class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 scrollbar-none"
+      class="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-3 scrollbar-none"
       :data-bus-stops-overflow="stopsOverflowing ? 'on' : 'off'"
       :style="stopsFadeStyle"
     >
@@ -656,7 +656,7 @@ function markerBarTop(ratio: number): string {
     >
       <div
         ref="rowsWrapRef"
-        class="relative min-h-0 flex-1 overflow-y-auto"
+        class="relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto"
       >
         <!-- 站点主线 -->
         <div

@@ -15,16 +15,8 @@ const emit = defineEmits<{
   snap: [state: MobileSheetState]
 }>()
 
-const GlassSheet = shallowRef<typeof import('@thegw/liquidglass-vue')['GlassSheet']>()
+const GlassSheet = useGlassControl('GlassSheet', () => !props.desktop)
 const fallback = ref<HTMLDialogElement>()
-watch(() => props.desktop, desktop => {
-  if (import.meta.server || desktop || GlassSheet.value) return
-  // 分包等待或加载失败时使用原生对话框，保留关闭、焦点约束及滚动。
-  void import('@thegw/liquidglass-vue').then(
-    module => { GlassSheet.value = module.GlassSheet },
-    () => { GlassSheet.value = undefined }
-  )
-}, { immediate: true })
 watch(fallback, dialog => dialog?.showModal())
 
 const viewport = ref(1)
@@ -124,7 +116,7 @@ watch(content, (el, previous, cleanup) => {
     :snap="snap"
     :dim="0.08"
     :tint="0.82"
-    :show-close="settings || view !== 'transit' && view !== 'activity'"
+    :show-close="settings || (view !== 'transit' && view !== 'activity')"
     :close-label="settings ? '关闭地图显示设置' : view === 'bus' ? '收起叮叮车面板' : '收起地点面板'"
     handle-label="切换面板高度"
     @update:model-value="!$event && emit('close')"

@@ -25,6 +25,7 @@ defineProps<{ mobile: boolean }>()
 const open = ref(false)
 const listOpen = ref(false)
 const selectedNoticeId = ref('')
+let returnNoticeId = ''
 const confirmingId = ref('')
 const autoPopupReady = ref(false)
 const autoPopupShown = ref(false)
@@ -141,9 +142,19 @@ function handleModalOpenChange(nextOpen: boolean): void {
   }
 
   open.value = false
-  listOpen.value = detailSource.value === 'list'
+  returnNoticeId = detailSource.value === 'list' ? selectedNoticeId.value : ''
   selectedNoticeId.value = ''
   detailSource.value = null
+}
+
+async function focusListEntry(event: Event): Promise<void> {
+  if (!returnNoticeId) return
+  event.preventDefault()
+  const id = returnNoticeId
+  returnNoticeId = ''
+  listOpen.value = true
+  await nextTick()
+  document.querySelector<HTMLButtonElement>(`[data-notice-id="${CSS.escape(id)}"]`)?.focus()
 }
 
 function todayKey(): string {
@@ -303,6 +314,7 @@ onMounted(() => {
         <button
           v-for="notice in notices"
           :key="notice.id"
+          :data-notice-id="notice.id"
           type="button"
           class="group w-full rounded-md border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2"
           :class="notice.confirmed
@@ -398,6 +410,7 @@ onMounted(() => {
       body: 'p-0'
     }"
     @update:open="handleModalOpenChange"
+    :content="{ onCloseAutoFocus: focusListEntry }"
   >
     <template #title>
       <span class="inline-flex items-center gap-2">

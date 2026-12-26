@@ -55,8 +55,7 @@ test('桌面显示设置由工具栏气泡锚定，移动端保留设置抽屉',
 
 test('地图抽屉只使用原生弹簧与把手，主体可独立滚动', () => {
   const sheet = read('app/components/map/Sheet.vue')
-  assert.ok(sheet.includes("import('@thegw/liquidglass-vue').then("))
-  assert.ok(sheet.includes('GlassSheet.value = module.GlassSheet'))
+  assert.ok(sheet.includes("useGlassControl('GlassSheet', () => !props.desktop)"))
   assert.ok(sheet.includes(":snap-points=\"points\""))
   assert.ok(sheet.includes("@update:snap=\"syncSnap\""))
   assert.match(sheet, /.glass-sheet-body[\s\S]{0,100}overflow-y: auto/)

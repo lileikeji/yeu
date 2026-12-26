@@ -2,7 +2,10 @@ import assert from 'node:assert/strict'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { test } from 'node:test'
 
-import { THEME_PALETTE_IDS as PAGES } from '../app/utils/theme-mode'
+import { THEME_PALETTE_IDS } from '../app/utils/theme-mode'
+
+const PAGES = ['paper'] as const
+test('主题对比度只覆盖已发布的白纸配色', () => assert.deepEqual(THEME_PALETTE_IDS, PAGES))
 
 // 注册配色 × 浅/深 的可读性回归：值来自 main.css，改色若跌破阈值这里直接红。
 const CSS = readFileSync(new URL('../app/assets/css/main.css', import.meta.url), 'utf8')

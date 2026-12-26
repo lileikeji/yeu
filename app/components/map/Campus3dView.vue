@@ -21,6 +21,20 @@ const iframeSrc = computed(() => transitActive.value
 const frameRef = ref<HTMLIFrameElement | null>(null)
 const listening = ref(false)
 const iframeReady = ref(false)
+const night = ref(false)
+const GlassMenu = useGlassControl('GlassMenu')
+const GlassMenuItem = useGlassControl('GlassMenuItem')
+const actions = [
+  { value: 'transit', label: '叮叮车', icon: 'i-lucide-bus-front' },
+  { value: 'play', label: '校园游戏', icon: 'i-lucide-gamepad-2' },
+  { value: 'download', label: '电脑版下载', icon: 'i-lucide-download' },
+  { value: 'sources', label: '模型说明与依据', icon: 'i-lucide-info' },
+  { value: 'help', label: '操作帮助', icon: 'i-lucide-circle-help' }
+] as const
+
+function sendAction(action: typeof actions[number]['value']) {
+  postToFrame({ type: 'campus3d:action', action })
+}
 
 function postToFrame(payload: Record<string, unknown>): void {
   if (!iframeReady.value) return
@@ -56,10 +70,17 @@ function handleMessage(event: MessageEvent): void {
   if (typeof window === 'undefined') return
   if (event.origin !== window.location.origin) return
   if (event.source !== frameRef.value?.contentWindow) return
-  const data = event.data as { type?: unknown, kind?: unknown, id?: unknown } | null
+  const data = event.data as { type?: unknown, kind?: unknown, id?: unknown, evening?: unknown } | null
   if (!data || typeof data !== 'object') return
 
-  if (data.type === 'campus3d:ready') {
+  if (data.type === 'campus3d:interact' && props.active) {
+    // iframe 的指针事件不会冒泡到宿主文档。
+    document.querySelectorAll<HTMLButtonElement>(
+      ':is(.header-tools,.campus-actions) button[aria-expanded="true"]'
+    ).forEach(trigger => trigger.click())
+  } else if (data.type === 'campus3d:night') {
+    night.value = data.evening === true
+  } else if (data.type === 'campus3d:ready') {
     iframeReady.value = true
     syncTheme()
     emit('ready')
@@ -136,6 +157,28 @@ onBeforeUnmount(() => {
       class="campus-3d-frame"
       allowfullscreen
     />
+    <div v-if="active && iframeReady && !transitActive" class="campus-actions hidden md:block" :class="{ night }">
+      <GlassMenu v-if="GlassMenu && GlassMenuItem" mode="dropdown" align="end">
+        <template #trigger>
+          <span class="sr-only">校园更多操作</span>
+          <UIcon name="i-lucide-ellipsis" class="size-5" />
+        </template>
+        <GlassMenuItem
+          v-for="item in actions"
+          :key="item.value"
+          :value="item.value"
+          :label="item.label"
+          class="campus-action-item"
+          :class="{ 'campus-night-item': night }"
+          @select="sendAction(item.value)"
+        >
+          <UIcon :name="item.icon" class="size-4" />{{ item.label }}
+        </GlassMenuItem>
+      </GlassMenu>
+      <UDropdownMenu v-else :items="actions.map(item => ({ ...item, onSelect: () => sendAction(item.value) }))">
+        <button type="button" aria-label="校园更多操作"><UIcon name="i-lucide-ellipsis" class="size-5" /></button>
+      </UDropdownMenu>
+    </div>
   </div>
 </template>
 
@@ -166,5 +209,44 @@ onBeforeUnmount(() => {
   height: 100%;
   border: 0;
   background: transparent;
+}
+.campus-actions {
+  position: absolute;
+  z-index: 3;
+  top: calc(var(--header-height) + 8px);
+  right: max(16px, env(safe-area-inset-right));
+}
+
+.campus-actions :deep(button) {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  padding: 0;
+  color: var(--ink);
+  background: var(--map-glass);
+  box-shadow: var(--map-shine);
+}
+
+:global([data-glass-popup]:has(.campus-action-item)) {
+  margin-inline-start: -56px !important;
+}
+
+.campus-actions.night {
+  background: #13232be8;
+  border-radius: 50%;
+  box-shadow: var(--map-shine);
+}
+
+.campus-actions.night :deep(button),
+:global([data-glass-popup]:has(.campus-night-item)) {
+  background: #13232be8;
+  color: #f5fafb;
+}
+
+.campus-actions.night :deep(canvas),
+:global([data-glass-popup]:has(.campus-night-item) canvas) {
+  visibility: hidden;
 }
 </style>

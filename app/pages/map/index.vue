@@ -124,6 +124,12 @@ const mapViewMode = ref<'geographic' | 'official-plan'>(
 )
 const MapCampus3dView = defineAsyncComponent(() => import('~/components/map/Campus3dView.vue'))
 const campus3dActive = ref(mapQueryValue(route.query.view) === '3d')
+const pageHidden = ref(import.meta.client && document.hidden)
+function syncVisibility() {
+  pageHidden.value = document.hidden
+}
+onMounted(() => document.addEventListener('visibilitychange', syncVisibility))
+onBeforeUnmount(() => document.removeEventListener('visibilitychange', syncVisibility))
 const campus3dMounted = ref(campus3dActive.value)
 // 手机端一进来先把地点栏收起来：半屏面板会把地图压到两百多像素，
 // 楼栋图标全在面板底下，点了当然没反应。收起来后地图全屏可点，列表往上拖就有。
@@ -151,6 +157,12 @@ const mapBaseStyle = ref<MapBaseStyle>('standard')
 const mapDisplayOptions = ref<MapDisplayOptions>({ ...defaultMapDisplayOptions })
 const mapElement = ref<HTMLElement | null>(null)
 const mapProvider = shallowRef<MapProvider | null>(null)
+const mapBearing = ref(0)
+function zoomMap(delta: number) {
+  const provider = mapProvider.value
+  const zoom = provider?.getZoom?.()
+  if (zoom != null) provider?.setCamera?.({ zoom: zoom + delta })
+}
 
 function resolveMobileSourceSummary(): string {
   const parts = [activeMapProviderId.value === 'amap' ? '高德' : '校园范围参考底图']
@@ -175,7 +187,6 @@ const {
   filteredMapPois,
   filteredAreas,
   providerAreas,
-  mapDataLabel,
   mapFallbackMessage,
   onSearchQueryInput,
   onSearchCompositionStart,
@@ -1214,6 +1225,7 @@ watch(mapProvider, (provider) => {
     handlePinFeatureSelected(selection as unknown as PinSelection | null)
   })
   provider.onViewportChange?.(() => {
+    mapBearing.value = provider.getCamera?.().bearing ?? 0
     schedulePinAnchorRefresh()
   })
 }, { immediate: true })
@@ -1702,6 +1714,7 @@ const {
   stopTransitLive,
   closeVehicleDetails
 } = useMapTransit({
+  paused: computed(() => campus3dActive.value || pageHidden.value),
   mapProvider,
   userLocation,
   notify: notice => toast.add(notice),
@@ -2452,7 +2465,6 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
         class="map-sidebar relative flex h-full w-full min-h-0 min-w-0 flex-col overflow-hidden max-md:hidden"
         :inert="panelIsDesktop && (sidebarCollapsed || campus3dActive)"
       >
-        <LiquidSurface v-if="panelIsDesktop" class="hidden md:block" />
         <template v-if="mapSheetView !== 'bus'">
           <!-- F23：搜索结果块移出「展开/收起」按钮，与头部行同级——按钮里不能再套按钮。 -->
           <div
@@ -2495,38 +2507,32 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
             </template>
           </div>
           <div
-            class="hidden shrink-0 border-b border-[var(--line)] px-3 py-2 md:block md:px-4 md:py-2"
+            class="hidden shrink-0 px-3 pt-3 pb-2 md:block"
           >
-            <!-- 桌面端的搜索框与分类栏留在侧栏里（现状不变）；移动端这两块搬到顶部浮层，见下方 md:hidden 的浮层。 -->
-            <div class="hidden md:block">
-              <div class="flex items-center justify-between gap-2">
-                <h1 class="text-base font-bold text-[var(--ink)]">校园地图</h1>
-                <div class="flex items-center gap-1">
-                  <UBadge
-                    color="neutral"
-                    variant="soft"
-                    size="sm"
-                  >
-                    {{ mapDataLabel }}
-                  </UBadge>
-                  <UTooltip text="收起地点栏">
-                    <UButton
-                      icon="i-lucide-panel-left-close"
-                      color="neutral"
-                      variant="ghost"
-                      size="xs"
-                      class="justify-center hidden size-11 md:inline-flex"
-                      aria-label="收起地点栏"
-                      @click="toggleSidebar"
-                    />
-                  </UTooltip>
+            <div>
+              <div class="flex items-center justify-between gap-1 pl-1">
+                <div>
+                  <h1 class="text-base font-bold text-[var(--ink)]">校园地图</h1>
+                  <p class="text-xs text-[var(--muted-ink)]">共 {{ filteredPois.length }} 个地点<template v-if="visibleAreas.length"> · {{ visibleAreas.length }} 个区域</template></p>
                 </div>
+                <button type="button" class="ml-auto min-h-10 text-xs font-medium text-[var(--map-accent)]" @click="fitToVisiblePois">
+                  查看全部
+                </button>
+                <UButton
+                  icon="i-lucide-panel-left-close"
+                  color="neutral"
+                  variant="ghost"
+                  class="size-10 justify-center rounded-full"
+                  title="收起地点栏"
+                  aria-label="收起地点栏"
+                  @click="toggleSidebar"
+                />
               </div>
 
               <UInput
                 :model-value="searchQuery"
                 size="md"
-                class="desktop-map-search min-h-10 w-full md:mt-1 md:min-h-11"
+                class="desktop-map-search mt-3 min-h-11 w-full"
                 :ui="{ base: 'min-h-10 md:min-h-11' }"
                 icon="i-lucide-search"
                 placeholder="搜索地点或附近商家"
@@ -2553,8 +2559,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
               </UInput>
 
               <div
-                class="mt-2 grid grid-cols-4 gap-1 md:flex md:snap-x md:overflow-x-auto md:overscroll-x-contain md:py-1 [scrollbar-width:thin]"
-                :class="mobileSheetState === 'collapsed' ? 'hidden md:flex' : ''"
+                class="mt-2 grid grid-cols-4 gap-1"
                 aria-label="地点分类"
               >
                 <UButton
@@ -2565,7 +2570,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
                   color="neutral"
                   variant="ghost"
                   size="xs"
-                  class="min-h-9 min-w-0 justify-center map-option rounded-full px-1 text-[11px] md:snap-start md:shrink-0 md:px-3 md:text-xs"
+                  class="min-h-9 min-w-0 justify-center map-option rounded-full px-1 text-[11px] gap-1 lg:text-xs"
                   :aria-pressed="activeCategory === category.id"
                   @click="setCategory(category.id)"
                 />
@@ -2867,19 +2872,6 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
           </div>
 
           <div
-            class="hidden items-center justify-between border-b border-[var(--line)] px-3 py-1 text-xs text-zinc-500 dark:text-zinc-400 md:flex md:px-5 md:py-2"
-          >
-            <span>共 {{ filteredPois.length }} 个地点<template v-if="visibleAreas.length"> · {{ visibleAreas.length }} 个区域</template></span>
-            <button
-              class="min-h-9 min-w-11 px-2 font-medium text-green-700 dark:text-green-400 hover:text-green-800 dark:hover:text-green-300 md:min-h-11"
-              type="button"
-              @click="fitToVisiblePois"
-            >
-              查看全部
-            </button>
-          </div>
-
-          <div
             v-show="mapSheetShowsFullList && mapSheetView === 'all' && !mapSheetSearching"
             class="flex shrink-0 items-center justify-between border-b border-[var(--line)] px-3 py-1 md:hidden"
           >
@@ -2911,12 +2903,12 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
               :key="poi.id"
               :ref="poiRowRef(poi.id)"
               type="button"
-              class="flex w-full items-center gap-2.5 border-b border-zinc-100 dark:border-zinc-800 px-3 py-2 text-left transition hover:bg-zinc-50 dark:hover:bg-zinc-800/60 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-green-700 md:gap-3 md:px-5 md:py-3"
+              class="mx-2 flex w-[calc(100%-1rem)] items-center gap-2.5 rounded-2xl px-3 py-2.5 text-left transition hover:bg-[var(--map-highlight)] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-green-700"
               :class="selectedPoiId === poi.id ? 'bg-[var(--map-highlight)]' : ''"
               @click="selectPoiFromSheet(poi)"
             >
               <span
-                class="grid size-8 shrink-0 place-items-center rounded-md md:size-9"
+                class="grid size-8 shrink-0 place-items-center rounded-full md:size-9"
                 :class="selectedPoiId === poi.id ? 'bg-[var(--map-highlight)] text-[var(--map-accent)]' : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300'"
               >
                 <UIcon
@@ -3114,6 +3106,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
       <div
         v-show="mapViewMode === 'geographic'"
         :inert="campus3dActive"
+        :class="{ invisible: campus3dActive }"
         class="absolute inset-0"
       >
         <div
@@ -3304,10 +3297,10 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
       </section>
       <div
         class="map-categories pointer-events-none absolute inset-x-0 top-0 z-[var(--z-overlay)] flex items-center gap-2 px-[10px] pt-2 md:hidden"
-        :class="campus3dActive ? 'campus-3d-switch-layer' : ''"
+        v-if="!campus3dActive"
       >
         <div
-          v-show="mobileSheetState === 'collapsed' && !campus3dActive"
+          v-show="mobileSheetState === 'collapsed'"
           class="map-category-scroll pointer-events-auto flex min-w-0 flex-1 gap-1 overflow-x-auto overscroll-x-contain rounded-full p-1"
           aria-label="地点分类"
         >
@@ -3330,30 +3323,44 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
 
         <div class="shrink-0 ml-auto">
           <button
-            v-show="(!displaySettingsOpen && mobileSheetState === 'collapsed') || campus3dActive"
+            v-show="!displaySettingsOpen && mobileSheetState === 'collapsed'"
             type="button"
             class="map-option map-campus-entry pointer-events-auto ml-auto flex min-h-9 items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold shadow-sm"
-            :aria-label="campus3dActive ? '返回 2D 地图' : '切换到 3D 校园'"
-            :aria-pressed="campus3dActive"
-            @click="setCampus3dActive(!campus3dActive)"
+            aria-label="切换到 3D 校园"
+            @click="setCampus3dActive(true)"
           >
             <UIcon
-              :name="campus3dActive ? 'i-lucide-map' : 'i-lucide-globe'"
+              name="i-lucide-globe"
               class="size-3.5 shrink-0"
             />
-            {{ campus3dActive ? '返回 2D' : '3D 校园' }}
+            3D 校园
           </button>
         </div>
       </div>
 
       <LazyMapOfficialCampusPlan
         :inert="campus3dActive"
+        :class="{ invisible: campus3dActive }"
         v-if="canShowOfficialPlan && mapViewMode === 'official-plan'"
         :selected-map-number="selectedOfficialPlanNumber(selectedPoi)"
         :selected-reference-label="selectedPoi?.referenceLabel"
         :selected-place-name="selectedPoi?.name"
         @select-number="selectOfficialPlanNumber"
       />
+
+      <div
+        v-if="!campus3dActive && mapViewMode === 'geographic' && mapProvider?.setCamera"
+        class="map-zoom-dock absolute z-[var(--z-overlay)] flex flex-col rounded-full p-0.5"
+        role="group"
+        aria-label="地图缩放和方向"
+      >
+        <LiquidSurface :live="true" />
+        <button type="button" aria-label="放大地图" @click="zoomMap(1)"><UIcon name="i-lucide-plus" /></button>
+        <button type="button" aria-label="缩小地图" @click="zoomMap(-1)"><UIcon name="i-lucide-minus" /></button>
+        <button type="button" aria-label="恢复正北" @click="mapProvider?.setCamera?.({ bearing: 0, pitch: 0 })">
+          <UIcon name="i-lucide-navigation-2" :style="{ transform: 'rotate(' + -mapBearing + 'deg)' }" />
+        </button>
+      </div>
 
       <MapCampus3dView
         v-if="campus3dMounted"
@@ -3380,11 +3387,12 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
       <!-- 视图切换 + 右侧工具栏：保持在顶部一行（工具栏靠右） -->
       <div class="campus-3d-switch-layer pointer-events-none absolute inset-x-3 top-3 z-[var(--z-overlay)] flex items-start justify-end gap-3 md:inset-x-4 md:top-[var(--map-top)]">
         <div
-          v-show="!campus3dActive"
+          v-if="!campus3dActive"
           class="map-mode pointer-events-auto absolute left-1/2 top-0 hidden -translate-x-1/2 rounded-full p-1 md:flex"
           role="group"
           aria-label="地图显示模式"
         >
+          <LiquidSurface :live="true" />
           <UButton
             icon="i-lucide-map"
             label="地图"
@@ -3416,8 +3424,9 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
         </div>
         <div
           v-if="mapViewMode === 'geographic' && !campus3dActive"
-          class="map-rail pointer-events-auto hidden flex-col rounded-full p-0.5 md:flex"
+          class="map-rail pointer-events-auto relative hidden flex-col rounded-full p-0.5 md:flex"
         >
+          <LiquidSurface :live="true" />
           <UTooltip :text="transitLinesOpen ? '隐藏 K2 / K6 校外公交线路' : '显示 K2 / K6 校外公交线路'">
             <UButton
               icon="i-lucide-bus-front"
@@ -3503,8 +3512,6 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
           </ShellPopover>
         </div>
       </div>
-
-
 
       <div
         v-if="!campus3dActive && mapViewMode === 'geographic' && routeSummary"
@@ -3832,55 +3839,35 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
   bottom: 0.5rem;
 }
 
-/* 四个工具按钮和内边距共 180px，缩放组另留 10px。 */
-.map-workspace .maplibregl-ctrl-top-right .map-zoom-dock {
-  margin-top: calc(var(--map-top) + 190px);
-  margin-right: 1rem;
-  overflow: hidden;
-  border-radius: 24px;
-  background: var(--map-glass);
-  backdrop-filter: blur(15px) saturate(1.35);
-  box-shadow: var(--map-shine);
+/* 工具栏高 180px，两组之间留 10px。 */
+.map-workspace .map-zoom-dock {
+  top: calc(var(--map-top) + 190px);
+  right: 16px;
+  color: var(--ink);
 }
 
-.map-workspace .maplibregl-ctrl-top-right .map-zoom-dock button {
+.map-zoom-dock button {
+  display: grid;
+  place-items: center;
   width: 44px;
   height: 44px;
-  background-color: transparent;
-  border-color: var(--sheet-hairline);
+  font-size: 19px;
+  border-radius: 50%;
 }
 
-html.dark .map-zoom-dock .maplibregl-ctrl-icon {
-  filter: invert(1);
-}
+.map-zoom-dock button:hover { background: var(--map-highlight); }
 
 @media (max-width: 767px) {
-  /*
-   * 移动端缩放组留在单行分类栏下方。
-   */
-  .map-workspace .maplibregl-ctrl-top-right .map-zoom-dock {
-    margin-top: 3.75rem;
-    margin-right: 12px;
+  .map-workspace .map-zoom-dock {
+    top: calc(var(--header-height) + 3.75rem);
+    right: 12px;
   }
 }
 
-/* 横屏矮视口将缩放组移到工具栏左侧。 */
 @media (min-width: 768px) and (max-height: 34.375rem) {
-  .map-workspace #map-display-settings-panel {
-    right: 8rem;
-  }
-
-  .map-workspace .maplibregl-ctrl-top-right .map-zoom-dock {
-    margin-top: var(--map-top);
-    margin-right: 4.375rem;
-  }
-}
-
-/* 窄屏横屏矮视口：已无右侧工具栏，缩放控件继续贴合分类 chips 下方并右对齐。 */
-@media (max-width: 767px) and (max-height: 34.9375rem) {
-  .map-workspace .maplibregl-ctrl-top-right .map-zoom-dock {
-    margin-top: 3.75rem;
-    margin-right: 0.75rem;
+  .map-workspace .map-zoom-dock {
+    top: var(--map-top);
+    right: 4.375rem;
   }
 }
 
@@ -3989,8 +3976,10 @@ html.dark .map-workspace .maplibregl-ctrl-attrib a {
     inset: var(--map-top) auto 16px 16px;
     width: var(--map-offset);
     height: auto;
-    border-radius: 24px;
-    box-shadow: var(--map-shine);
+    border-radius: 28px;
+    background: var(--map-glass);
+    backdrop-filter: blur(24px) saturate(165%);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 45%), 0 6px 24px rgb(0 0 0 / 10%);
     z-index: 1;
   }
 
@@ -4003,9 +3992,6 @@ html.dark .map-workspace .maplibregl-ctrl-attrib a {
   }
 
   .map-workspace :is(.map-mode, .map-rail, .map-reopen) {
-    background: var(--map-glass);
-    backdrop-filter: blur(16px);
-    box-shadow: var(--map-shine);
     color: var(--ink);
   }
 
@@ -4036,6 +4022,7 @@ html.dark .map-workspace .maplibregl-ctrl-attrib a {
 }
 
 .map-workspace .map-place-list {
+  overflow-x: hidden;
   overscroll-behavior-y: contain;
   -webkit-overflow-scrolling: touch;
   scrollbar-gutter: stable;
@@ -4073,8 +4060,7 @@ html.dark .map-workspace .maplibregl-ctrl-attrib a {
     top: calc(-1 * var(--header-height));
   }
 
-  .map-categories,
-  .map-workspace .maplibregl-ctrl-top-right {
+  .map-categories {
     top: var(--header-height);
   }
 

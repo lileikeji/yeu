@@ -167,6 +167,17 @@ test('管理员可登录、编辑、发布、公开检索并下线受控内容',
   const publicResult = page.getByRole('link', { name: new RegExp(fixture.title) }).first()
   await expect(publicResult).toBeVisible()
   await expect(publicResult).toContainText(updatedSummary)
+  if (testInfo.project.name === 'desktop-chromium') {
+    const bell = page.getByRole('button', { name: '查看公告' })
+    await bell.click()
+    const entry = page.locator('.notice-list button').filter({ hasText: fixture.title })
+    await entry.click()
+    await expect(page.getByRole('dialog', { name: '公告详情' })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(entry).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(bell).toBeFocused()
+  }
 
   await page.goto('/admin/content')
   await searchAdminRecords(page, fixture.title)

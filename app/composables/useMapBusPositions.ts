@@ -92,10 +92,12 @@ export function useMapBusPositions(options: {
   mapProvider: Ref<MapProvider | null>
   /** 只看某条线路（去程/回程各算一条）；空串 = 两条都画，叠在一起会看不清。 */
   activeRouteId?: Ref<string>
+  paused: Ref<boolean>
 }) {
   let timer: ReturnType<typeof globalThis.setInterval> | null = null
   let motionTimer: ReturnType<typeof globalThis.setInterval> | null = null
-  let stopped = false
+  let stopped = true
+  let generation = 0
 
   // 面板数据（MapBusRoutePanel）：与地图图层同源，按轮询刷新。
   const routes = ref<BusRouteSnapshot[]>([])
@@ -342,9 +344,11 @@ export function useMapBusPositions(options: {
   }
 
   async function refresh(): Promise<void> {
+    if (stopped) return
+    const current = generation
     try {
       const data = await plainFetch<BusPositionsResponse>(BUS_POSITIONS_API_PATH)
-      if (stopped) return
+      if (stopped || current !== generation) return
       lastData = data
       routes.value = data.routes
       fetchedAt.value = data.fetchedAt
@@ -357,22 +361,21 @@ export function useMapBusPositions(options: {
     }
   }
 
-  onMounted(() => {
+  onMounted(() => watch(options.paused, (paused, _, onCleanup) => {
+    if (paused) return
+    stopped = false
     void refresh()
     timer = globalThis.setInterval(() => void refresh(), POLL_INTERVAL_MS)
     motionTimer = globalThis.setInterval(() => tickMotion(), MOTION_TICK_MS)
-  })
+    onCleanup(() => {
+      stopped = true
+      generation++
+      if (timer !== null) globalThis.clearInterval(timer)
+      if (motionTimer !== null) globalThis.clearInterval(motionTimer)
+    })
+  }, { immediate: true }))
 
   onBeforeUnmount(() => {
-    stopped = true
-    if (timer !== null) {
-      globalThis.clearInterval(timer)
-      timer = null
-    }
-    if (motionTimer !== null) {
-      globalThis.clearInterval(motionTimer)
-      motionTimer = null
-    }
     renders.clear()
     pendingRoute.clear()
     lastData = null

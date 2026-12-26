@@ -13,7 +13,7 @@ test('校车和活动视图跟随抽屉收起导航', () => {
 })
 
 test('D2 站列真能滚：overflow-y-auto + 隐藏滚动条 + 只在真溢出时给 12px 渐隐', () => {
-  assert.match(componentSource, /class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 scrollbar-none"/)
+  assert.match(componentSource, /class="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-3 scrollbar-none"/)
   assert.match(componentSource, /class="relative -ml-2 grid min-h-full auto-rows-\[minmax\(32px,1fr\)\] pl-2 \[contain:layout\]"/)
   assert.match(componentSource, /:data-bus-stops-overflow="stopsOverflowing \? 'on' : 'off'"/)
   assert.match(componentSource, /el\.scrollHeight > el\.clientHeight \+ 1/)

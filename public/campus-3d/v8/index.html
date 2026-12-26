@@ -1142,56 +1142,31 @@ window.mountCampusV8 = ({ viewer, spots, focus, state, redraw, labels, renderSea
   back.onclick = () => notify('campus3d:close')
   document.getElementById('transitLink').hidden = !embedded
   document.getElementById('transitLink').onclick = () => notify('campus3d:transit')
-  if (embedded) queueMicrotask(() => {
-    const right = document.getElementById('rightHead')
-    const trigger = document.createElement('button')
-    trigger.id = 'campusMore'
-    trigger.textContent = '⋯'
-    trigger.setAttribute('aria-label', '更多操作')
-    trigger.setAttribute('aria-expanded', 'false')
-    trigger.setAttribute('aria-controls', 'campusMenu')
-    const menu = document.createElement('div')
-    menu.id = 'campusMenu'
-    menu.popover = 'auto'
-    menu.setAttribute('role', 'group')
-    menu.setAttribute('aria-label', '更多操作')
-    trigger.popoverTargetElement = menu
-    right.append(trigger, menu)
-    const entries = ['transitLink', 'playLaunch', 'desktopDownload', 'baseInfo', 'helpBtn']
-      .map(id => document.getElementById(id)).filter(Boolean)
-    const desktop = matchMedia('(min-width: 761px)')
-    function arrangeActions() {
-      menu.hidePopover()
-      trigger.hidden = !desktop.matches
-      if (desktop.matches) menu.append(...entries)
-      else {
-        for (const entry of entries) {
-          if (entry.id === 'baseInfo' || entry.id === 'helpBtn') right.append(entry)
-          else actions.append(entry)
-        }
-      }
+  const actionTargets = new Map([
+    ['transit', 'transitLink'], ['play', 'playLaunch'], ['download', 'desktopDownload'],
+    ['sources', 'baseInfo'], ['help', 'helpBtn']
+  ])
+  if (embedded) {
+    document.addEventListener('pointerdown', () => notify('campus3d:interact'), true)
+    if (window.chrome && CSS.supports('backdrop-filter', 'url(#glassLens)')) {
+      document.body.insertAdjacentHTML('beforeend', `
+        <svg width="0" height="0" aria-hidden="true" style="position:absolute">
+          <filter id="glassLens" color-interpolation-filters="sRGB">
+            <feTurbulence baseFrequency=".025" numOctaves="1" result="lens"/>
+            <feDisplacementMap in="SourceGraphic" in2="lens" scale="4" xChannelSelector="R" yChannelSelector="G"/>
+          </filter>
+        </svg>`)
+      document.body.setAttribute('data-refraction', '')
     }
-    arrangeActions()
-    desktop.addEventListener('change', arrangeActions)
-    menu.addEventListener('toggle', () => {
-      const open = menu.matches(':popover-open')
-      trigger.setAttribute('aria-expanded', String(open))
-      if (open) menu.firstElementChild.focus()
-    })
-    menu.addEventListener('keydown', event => {
-      if (event.key === 'Escape') {
-        event.stopPropagation()
-        menu.hidePopover()
-        trigger.focus()
-      }
-    })
-    menu.addEventListener('click', event => {
-      if (event.target.closest('a,button')) menu.hidePopover()
-    })
-  })
+  }
   if (embedded) window.addEventListener('message', event => {
     if (event.origin !== location.origin || event.source !== window.parent) return
     const msg = event.data
+    if (msg?.type === 'campus3d:action' && matchMedia('(min-width:768px)').matches) {
+      const target = actionTargets.get(msg.action)
+      if (target) document.getElementById(target)?.click()
+      return
+    }
     if (msg?.type !== 'campus3d:theme') return
     const style = document.documentElement.style
     style.colorScheme = msg.dark ? 'dark' : 'light'
@@ -1244,7 +1219,7 @@ window.mountCampusV8 = ({ viewer, spots, focus, state, redraw, labels, renderSea
   spots.shops.name = '旧区学生街'
   const request = viewer.request.bind(viewer)
   viewer.request = depth => {
-    if (active) request(depth)
+    if (active && (!embedded || !document.hidden)) request(depth)
   }
   function configureCamera() {
     const campus = state.mode === 'campus'
@@ -1434,26 +1409,42 @@ window.mountCampusV8 = ({ viewer, spots, focus, state, redraw, labels, renderSea
   configureCamera()
   if (state.mode === 'campus' && ['gate', 'shops'].includes(state.spot)) viewer.toShot(spots[state.spot].shot, false)
   if (!embedded) return
+  function syncNight() {
+    const evening = Boolean(state.evening)
+    if (document.body.hasAttribute('data-night') === evening) return
+    document.body.toggleAttribute('data-night', evening)
+    notify('campus3d:night', { evening })
+  }
+  new MutationObserver(syncNight).observe(document.getElementById('tools'), { childList: true, subtree: true })
+  syncNight()
+  function syncVisibility() {
+    const visible = active && !document.hidden
+    viewer.weather.setActive(visible)
+    if (visible) {
+      viewer.size()
+      if (pending) {
+        updateCatalog(pending)
+        pending = undefined
+      }
+      viewer.request(true)
+    } else {
+      cancelAnimationFrame(viewer.frameID)
+      viewer.frameID = 0
+      viewer.moving = 0
+      clearTimeout(viewer.settleTimer)
+      viewer.settleTimer = 0
+      viewer.keys.clear()
+      viewer.walk = { x: 0, y: 0 }
+      viewer.stopLook()
+    }
+  }
+  document.addEventListener('visibilitychange', syncVisibility)
   window.addEventListener('message', event => {
     if (event.origin !== location.origin || event.source !== window.parent) return
     const msg = event.data
     if (msg?.type === 'campus3d:visibility') {
       active = Boolean(msg.active)
-      viewer.weather.setActive(active)
-      if (active) {
-        viewer.size()
-        if (pending) {
-          updateCatalog(pending)
-          pending = undefined
-        }
-        viewer.request(true)
-      } else {
-        cancelAnimationFrame(viewer.frameID)
-        viewer.frameID = 0
-        viewer.keys.clear()
-        viewer.walk = { x: 0, y: 0 }
-        viewer.stopLook()
-      }
+      syncVisibility()
     } else if (msg?.type === 'campus3d:catalog') {
       if (active) updateCatalog(msg)
       else {
@@ -1644,7 +1635,8 @@ body:not(:is([data-mode=campus],[data-mode=ground])) #playLaunch{display:none}
 #nav button.active:after { display:none }
 #workspace #upper { top: var(--controls-top); left: 16px }
 #workspace #tools { right: max(16px,env(safe-area-inset-right)) }
-#head, #modal, #workspace :is(.uiCard,.group,.modeSwitch,.toc,.toolbox,.dockBox,.panelBox,.disc,.dpad,.pin,.locationBox,.roomBox,.miniBox,.roomPin,.floorPin,.chipHint,.mapSelection) {
+body:has(#return2d[hidden]) #workspace :is(.pin,.roomPin,.floorPin),
+#head, #modal, #workspace :is(.uiCard,.group,.modeSwitch,.toc,.toolbox,.dockBox,.panelBox,.disc,.dpad,.locationBox,.roomBox,.miniBox,.chipHint,.mapSelection) {
   background: var(--card); color: var(--ink); border: 1px solid var(--line); border-radius: 22px;
   backdrop-filter: blur(20px) saturate(165%); box-shadow: var(--shadow);
 }
@@ -1698,6 +1690,32 @@ body :focus-visible { outline: 2px solid var(--accent); outline-offset: -3px }
 body:has(#return2d:not([hidden])) {
   --edge: max(16px, env(safe-area-inset-left));
   --right: max(16px, env(safe-area-inset-right));
+  --card: color-mix(in srgb, var(--surface) 64%, transparent);
+  --shadow: inset 0 1px 1px #ffffff80, inset 0 -1px 1px #ffffff20, 0 5px 18px #091f3424;
+  --line: color-mix(in srgb, var(--ink) 13%, transparent);
+  --frost: blur(18px) saturate(175%);
+  &[data-refraction] { --frost: url(#glassLens) blur(18px) saturate(175%) }
+  &[data-night] {
+    color-scheme: dark;
+    --surface: #0c1c27;
+    --ink: #f1f7fa;
+    --muted: #cbd9e2;
+    --accent: #92ecca;
+    --highlight: #9deacc30;
+    --green: var(--accent);
+    --mint: var(--highlight);
+    --light: var(--highlight);
+    --faint: var(--muted);
+    --sub: var(--muted);
+    --shadow: inset 0 1px 1px #ffffff3d, inset 0 -1px 1px #ffffff14, 0 5px 18px #0003;
+    color: var(--ink);
+  }
+  #workspace :is(.pin,.roomPin,.floorPin) {
+    background: color-mix(in srgb, var(--surface) 94%, transparent);
+    color: var(--ink); border: 1px solid var(--line); border-radius: 999px;
+    box-shadow: 0 1px 5px #061b282b;
+  }
+  #workspace :is(.uiCard,.toolbox,.disc,.panelBox) { backdrop-filter: var(--frost) }
   --controls-top: var(--glass-top);
   --next-row: calc(var(--glass-top) + 56px);
   #head {
@@ -1707,7 +1725,7 @@ body:has(#return2d:not([hidden])) {
   }
   #head :is(#nav,#rightHead,#campusActions > *) {
     pointer-events: auto; background: var(--card); border: 1px solid var(--line);
-    border-radius: 999px; backdrop-filter: blur(20px) saturate(165%); box-shadow: var(--shadow);
+    border-radius: 999px; backdrop-filter: var(--frost); box-shadow: var(--shadow);
   }
   #head #nav, #head #rightHead { position: absolute; top: 0; padding: 3px; height: 48px; gap: 2px }
   #head #nav { left: 50%; transform: translateX(-50%); max-width: 40vw }
@@ -1725,7 +1743,7 @@ body:has(#return2d:not([hidden])) {
   #workspace #upper :is(.toc,.group button) { padding-inline:9px; min-width:0 }
   #workspace #upper:has(.crumbCard) { top:var(--next-row) }
   #workspace #mini { top:calc(var(--next-row) + 50px); right:calc(var(--right) + 66px) }
-  @media (min-width:761px) {
+  @media (min-width:768px) {
     &[data-mode=room] #stick { bottom:calc(250px + var(--safeB)) }
   }
   #workspace #panel { top:var(--next-row); max-height:calc(100% - var(--next-row) - 80px) }
@@ -1734,33 +1752,21 @@ body:has(#return2d:not([hidden])) {
   #campusWeather :is(dt,footer,a,#weatherStatus) { color:var(--ink) }
   #campusWeather #weatherRefresh { background:var(--highlight); color:var(--accent) }
   #playHUD { top: var(--glass-top) }
-  @media (min-width:761px) {
+  @media (min-width:768px) {
     #head #campusActions { inset:var(--glass-top) auto auto var(--edge); width:0; height:0 }
     #head #campusActions #return2d { width:84px; height:40px }
     #head #nav, #head #rightHead { height:40px; padding:2px }
     #head #nav button, #head #rightHead button { height:34px; min-height:34px; font-size:13px }
     #head #nav button { gap:5px; padding-inline:10px }
-    #head #rightHead #campusMore { font-size:22px; padding:0; justify-content:center }
-    #head #rightHead #campusMenu {
-      position:fixed; inset:var(--next-row) calc(var(--right) + 54px) auto auto; margin:0;
-      width:202px; max-height:calc(100dvh - var(--next-row) - 12px); padding:6px;
-      border:1px solid var(--line); border-radius:24px; box-shadow:var(--shadow);
-      background:var(--card); color:var(--ink); backdrop-filter:blur(22px) saturate(155%);
-      pointer-events:auto;
-    }
-    #head #rightHead #campusMenu :is(button,a) {
-      display:flex; align-items:center; justify-content:flex-start; gap:10px; padding:0 14px;
-      width:100%; height:40px; border-radius:18px; background:transparent; color:inherit;
-      font-size:14px; font-weight:500; text-decoration:none;
-    }
-    #campusMenu svg { fill:none; stroke:currentColor; stroke-width:1.7; width:18px; height:18px }
-    #head #rightHead #campusMenu #desktopDownload { padding-left:42px }
-    #campusMenu .headBtn::after { content:attr(aria-label) }
-    #head #rightHead #campusMenu :is(button,a):is(:hover,:focus-visible) { background:var(--highlight) }
+    #head #campusActions :is(#transitLink,#playLaunch,#desktopDownload),
+    #head #rightHead :is(#baseInfo,#helpBtn) { display:none }
+    #head #rightHead { right:48px }
+    #head #rightHead #searchOpen { width:auto; gap:4px; padding-inline:9px }
+    #head #searchOpen::after { content:'搜建筑'; white-space:nowrap }
     #workspace #upper:has(.beginWalk) {
       left:calc(var(--edge) + 92px); align-items:center; height:40px; padding:2px; gap:2px;
       background:var(--card); border:1px solid var(--line); box-shadow:var(--shadow);
-      border-radius:24px; backdrop-filter:blur(20px) saturate(165%);
+      border-radius:24px; backdrop-filter:var(--frost);
     }
     #workspace #upper :is(.toc,.group,.group button) {
       height:34px; min-height:0; padding-inline:8px; border-radius:20px; font-size:13px;
@@ -1773,23 +1779,23 @@ body:has(#return2d:not([hidden])) {
     #workspace #tools .tool { width:40px; height:40px; border-radius:50% }
     #workspace #tools .disc { width:46px; height:46px }
   }
-  @media (761px <= width < 1210px) {
+  @media (768px <= width < 1210px) {
     #workspace #upper .toc span, #head #nav svg { display:none }
     #workspace #upper .toc { width:34px; gap:0; font-size:0 }
     #workspace #upper .group button { padding-inline:5px }
     #head #nav button { padding-inline:6px }
   }
-  @media (761px <= width < 1040px) {
+  @media (768px <= width < 1040px) {
     #head #nav button[data-key] { font-size:0; gap:0; width:38px }
     #head #nav button[data-key] svg { display:block; width:18px; height:18px }
     #head #campusActions #return2d { width:68px; padding:0; font-size:12px }
     #workspace #upper:has(.beginWalk) { left:calc(var(--edge) + 74px) }
   }
-  @media (min-width: 761px) and (max-height: 580px) {
+  @media (min-width: 768px) and (max-height: 580px) {
     #workspace #tools { top: calc(var(--next-row) + 48px); transform: none; overflow-y: auto }
     #workspace #panel.campusPanel { max-height: calc(100% - var(--next-row) - 68px) }
   }
-  @media (max-width: 760px) {
+  @media (max-width: 767px) {
     --edge: max(10px, env(safe-area-inset-left));
     --right: max(10px, env(safe-area-inset-right));
     --next-row: calc(var(--glass-top) + 52px);
@@ -1826,7 +1832,10 @@ body:has(#return2d:not([hidden])) {
   }
 }
 @media (prefers-reduced-transparency:reduce) {
-  :root { --card: var(--surface) }
+  :root, body:has(#return2d:not([hidden])) { --card: var(--surface) }
+  body:has(#return2d:not([hidden])) :is(#head,#workspace,#modal,#campusWeather,#head *,#workspace *) {
+    backdrop-filter:none !important;
+  }
 }
 @media (prefers-reduced-motion:reduce) {
   #head *, #workspace :not(canvas), #modal * { transition: none !important; animation: none !important }

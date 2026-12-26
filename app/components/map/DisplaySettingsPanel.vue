@@ -42,7 +42,7 @@ const displayToggleItems: Array<{ key: DisplayToggleKey, label: string, icon: st
     class="md:w-80"
     aria-label="地图显示设置"
   >
-    <div class="px-4 pb-5 max-md:overflow-x-clip md:p-4 md:max-h-[min(65dvh,500px)] md:overflow-y-auto md:overscroll-contain">
+    <div class="px-4 pb-5 overflow-x-hidden md:p-4 md:max-h-[min(65dvh,500px)] md:overflow-y-auto md:overscroll-contain">
       <div class="hidden items-center justify-between gap-3 md:flex">
         <h2 class="text-sm font-bold text-[var(--ink)]">
           地图显示设置
@@ -57,7 +57,7 @@ const displayToggleItems: Array<{ key: DisplayToggleKey, label: string, icon: st
         />
       </div>
 
-      <div class="grid grid-cols-[3fr_2fr] gap-2 md:mt-3">
+      <div class="grid min-w-0 grid-cols-[minmax(0,3fr)_minmax(0,2fr)] [&>*]:min-w-0 gap-2 md:mt-3">
         <div>
           <p class="map-display-label mb-2 text-xs font-semibold">地图样式</p>
           <ShellSelect

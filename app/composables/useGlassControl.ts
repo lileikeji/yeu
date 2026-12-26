@@ -1,8 +1,9 @@
 type GlassLibrary = typeof import('@thegw/liquidglass-vue')
 
-export function useGlassControl<K extends 'GlassMenu' | 'GlassPopover' | 'GlassSelect'>(name: K) {
+export function useGlassControl<K extends 'GlassMenu' | 'GlassPopover' | 'GlassSelect' | 'GlassCard' | 'GlassTabBar' | 'GlassSheet' | 'GlassMenuItem'>(name: K, enabled: () => boolean = () => true) {
   const control = shallowRef<GlassLibrary[K]>()
-  onMounted(() => {
+  onMounted(() => watch(enabled, active => {
+    if (!active || control.value) return
     Promise.all([
       import('@thegw/liquidglass-vue'),
       import('~/assets/css/glass-controls.css')
@@ -10,6 +11,6 @@ export function useGlassControl<K extends 'GlassMenu' | 'GlassPopover' | 'GlassS
       ([library]) => { control.value = library[name] },
       () => { control.value = undefined }
     )
-  })
+  }, { immediate: true }))
   return control
 }
