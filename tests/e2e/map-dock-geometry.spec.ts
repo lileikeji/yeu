@@ -89,6 +89,8 @@ test('短屏滚动设置时玻璃不移动，合并附近标记保持单行', as
   // 两列选择器在 550px 高的屏幕内已完整显示，再缩短视口验证抽屉滚动。
   await page.setViewportSize({ width: 375, height: 480 })
   await expect.poll(() => scroll.evaluate(el => el.scrollHeight - el.clientHeight)).toBeGreaterThan(0)
+  // 缩短视口时原生弹簧会重新吸附，溢出先于玻璃稳定出现。
+  await (await background.elementHandle()).waitForElementState('stable')
   const before = (await background.boundingBox())!
   expect(before.y).toBeGreaterThan(await credits.evaluate(el => el.getBoundingClientRect().bottom))
   expect(await scroll.evaluate(el => (el.scrollTop = el.scrollHeight, el.scrollTop))).toBeGreaterThan(0)

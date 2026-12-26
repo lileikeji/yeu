@@ -159,7 +159,7 @@ test('导航 key 都在 NavigationKey 联合类型内', () => {
 
 test('窄屏底栏 4 列，底栏与顶栏账号入口都用 aria-current', () => {
   expect(tabsSource).toContain('<GlassTabBar')
-  expect(tabsSource).toContain(':model-value="activeKey ?? null"')
+  expect(tabsSource).toContain(':model-value="pendingKey ?? activeKey ?? null"')
   expect(dockSource).toContain('<ShellTabBar')
   expect(layoutSource).toContain(':items="desktopNavigation"')
   expect(layoutSource).toContain(':active-key="activeDesktopKey"')

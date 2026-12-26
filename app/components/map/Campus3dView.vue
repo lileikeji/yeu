@@ -230,7 +230,9 @@ onBeforeUnmount(() => {
 }
 
 :global([data-glass-popup]:has(.campus-action-item)) {
-  margin-inline-start: -56px !important;
+  /* 位置由组件写入行内样式，右侧留出罗盘和缩放条。 */
+  left: auto !important;
+  right: calc(max(16px, env(safe-area-inset-right)) + 56px) !important;
 }
 
 .campus-actions.night {
