@@ -143,6 +143,7 @@ watch(displaySettingsOpen, (open) => {
 async function toggleSidebar() {
   sidebarCollapsed.value = !sidebarCollapsed.value
   await nextTick()
+  await new Promise(requestAnimationFrame)
   const target = sidebarCollapsed.value ? '.map-reopen' : '.desktop-map-search input'
   mapWorkspaceElement.value?.querySelector<HTMLElement>(target)?.focus({ preventScroll: true })
 }

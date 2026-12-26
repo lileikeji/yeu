@@ -1,6 +1,5 @@
-@import "tailwindcss" source(none);
+@import "tailwindcss";
 @import "@nuxt/ui";
-@source "../../../node_modules/@thegw/liquidglass-vue/dist-lib";
 
 @media (min-width: 768px) {
   html { scrollbar-gutter: stable both-edges; }

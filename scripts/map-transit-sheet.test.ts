@@ -6,7 +6,7 @@ import { resolveSheetBackAction, resolveSheetHistorySync } from '../app/utils/ma
 
 const pageSource = readFileSync(resolve('app/pages/map/index.vue'), 'utf8')
 const componentSource = readFileSync(resolve('app/components/MapTransitPanel.vue'), 'utf8')
-const sheetSource = componentSource.slice(0, componentSource.indexOf('<ShellPopover\s+v-else'))
+const sheetSource = componentSource.slice(0, componentSource.indexOf('<ShellPopover'))
 
 test('半屏非对称双卡突出校外公交，下方横向分类芯片带原生滚动', () => {
   assert.match(pageSource, /type MapSheetView = 'sections' \| 'all' \| 'activity' \| 'bus' \| 'transit'/)
@@ -86,7 +86,7 @@ test('T-029 守卫层跟着面板状态进出，popstate 与 Esc 共用一条判
 })
 
 test('桌面公交气泡在触发器上方展开', () => {
-  assert.match(componentSource, /v-else-if="!open"/)
+  assert.match(componentSource, /<ShellPopover\s+v-else/)
   assert.match(componentSource, /side="top"/)
   assert.match(pageSource, /<LazyMapTransitPanel\s+v-if="transitLinesOpen/)
   assert.ok(pageSource.includes('left-offset="var(--map-credit-left)"'))

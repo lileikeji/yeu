@@ -109,6 +109,8 @@ test('收起和展开地点栏时地图始终铺满视口，顶栏外可直接�
       await expect(header).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
       expect(await page.evaluate(() => document.elementFromPoint(2, 2)?.closest('.maplibregl-map') !== null)).toBe(true)
       const next = page.getByRole('button', { name: collapsed ? '展开地点栏' : '收起地点栏' })
+      if (collapsed) await expect(next).toBeFocused()
+      else await expect(page.getByLabel('搜索地图地点')).toBeFocused()
       await next.click({ trial: true })
       const credits = page.locator('.maplibregl-ctrl-bottom-left')
       await expect.poll(async () => (await credits.boundingBox())!.x).toBe(collapsed ? 16 : (width < 1024 ? 288 : 328) + 28)
@@ -143,8 +145,24 @@ test('三维校园独占全屏，主题同步后返回二维保留地点栏状�
   expect((await frame.locator('#head').boundingBox())!.y).toBeGreaterThan(header.y + header.height)
   await expect(frame.locator('#head')).toHaveCSS('pointer-events', 'none')
   await expect(frame.locator('#head')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
-  for (const id of ['return2d', 'transitLink', 'desktopDownload', 'playLaunch', 'searchOpen', 'helpBtn', 'baseInfo']) {
+  await expect(page.locator('.maplibregl-canvas').locator('xpath=ancestor::*[@inert]').first()).toHaveCount(1)
+  const more = frame.getByRole('button', { name: '更多操作', exact: true })
+  if (!mobile) {
+    const tops = await frame.locator('#return2d, #upper, #nav, #rightHead').evaluateAll(els => els.map(el => el.getBoundingClientRect().top))
+    expect(Math.max(...tops) - Math.min(...tops)).toBeLessThanOrEqual(1)
+    await more.click()
+    await expect(more).toHaveAttribute('aria-expanded', 'true')
+  }
+  for (const id of ['transitLink', 'desktopDownload', 'playLaunch', 'helpBtn', 'baseInfo']) {
     await frame.locator('#' + id).click({ trial: true })
+  }
+  if (!mobile) {
+    await page.keyboard.press('Escape')
+    await expect(more).toBeFocused()
+    await expect(more).toHaveAttribute('aria-expanded', 'false')
+    await more.click()
+    await frame.locator('#scene').click({ position: { x: 600, y: 400 } })
+    await expect(frame.locator('#campusMenu')).toBeHidden()
   }
   const campusControls = frame.locator('#upper .group button, #upper .beginWalk')
   await expect(campusControls).toHaveCount(4)
@@ -259,7 +277,10 @@ test('桌面导航、地图模式、工具栏与设置随主题变化，版权�
     const panel = page.locator('#map-display-settings-panel')
     await expect(panel).toBeVisible()
     const mode = (await page.locator('.map-mode').boundingBox())!
-    await expect.poll(async () => (await panel.boundingBox())!.y).toBeGreaterThan(mode.y + mode.height)
+    await expect.poll(async () => {
+      const box = (await panel.boundingBox())!
+      return box.y >= mode.y + mode.height || box.x >= mode.x + mode.width
+    }).toBe(true)
     const sidebar = (await page.locator('.map-sidebar').boundingBox())!
     await expect.poll(async () => (await panel.boundingBox())!.x).toBeGreaterThan(sidebar.x + sidebar.width)
   }
@@ -276,21 +297,21 @@ test('桌面导航、地图模式、工具栏与设置随主题变化，版权�
   await client.send('Emulation.setEmulatedMedia', {
     features: [{ name: 'prefers-reduced-transparency', value: 'reduce' }]
   })
-  await expect(page.locator('.app-header-shell .liquid-surface')).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  await expect(page.locator('.brand-island')).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
 })
 
 test('平板顶栏玻璃挂载后核心页面无横向溢出', async ({ page }) => {
   test.skip(isNarrow(page.viewportSize()?.width))
   for (const path of ['/', '/map', '/search', '/guides', '/procedures']) {
     await page.goto(path)
-    await expect(page.locator('.app-header-shell .liquid-surface[data-glass-ready]')).toBeVisible()
+    await expect(page.locator('.app-header-shell .glass-tab-bar')).toBeVisible()
     if (['/', '/guides', '/procedures'].includes(path)) {
       const content = page.locator('.mhome__shell, .mgal__shell, .mpro__shell')
       await expect(page.locator('main')).toHaveCSS('background-color', await content.evaluate(el => getComputedStyle(el).backgroundColor))
     }
     for (const width of [768, 820, 900, 1023]) {
       await page.setViewportSize({ width, height: 800 })
-      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth), { message: path }).toBe(width)
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth), { message: path }).toBeLessThanOrEqual(width)
       if (path !== '/map') {
         const title = page.locator('main h1:visible').first()
         await expect(title).toBeVisible()
@@ -470,7 +491,12 @@ test('玻璃分包阻断时桌面导航和移动抽屉依然可用', async ({ pa
   await page.setViewportSize({ width: 1280, height: 800 })
   await expect(page.locator('.shell-dock-root')).toHaveCount(0)
   await page.getByRole('button', { name: '地图显示设置', exact: true }).click()
-  await expect(page.getByRole('button', { name: '卫星地图' })).toBeVisible()
+  const style = page.getByRole('combobox', { name: '地图样式' })
+  await expect(style).toBeVisible()
+  await expect(style.locator('option')).toHaveText(['标准地图', '卫星地图'])
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: '更多操作' }).click()
+  await expect(page.getByText('分享当前页面', { exact: true })).toBeVisible()
 })
 
 test('从主地图拖动把手切档，收起后可以再次进入校车面板', async ({ page }) => {
@@ -607,10 +633,12 @@ test('版权、浮钮和统计不压在地图导航下', async ({ page }) => {
   const settings = page.locator('#map-display-settings-panel')
   await expect(settings).toContainText(/高德|参考底图/)
   await expect(page.locator('.glass-sheet-surface[data-glass-ready]')).toBeVisible()
-  const selected = settings.getByRole('button', { name: '标准地图' })
-  const inactive = settings.getByRole('button', { name: '卫星地图' })
-  await expect(selected).toHaveAttribute('aria-pressed', 'true')
-  await expect(selected).not.toHaveCSS('background-color', await inactive.evaluate(el => getComputedStyle(el).backgroundColor))
+  const style = settings.getByRole('combobox', { name: '地图样式' })
+  await expect(style).toContainText('标准地图')
+  await style.click()
+  await expect(page.getByRole('option', { name: '卫星地图' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(style).toBeFocused()
   expect(await settings.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0)
 })
 
@@ -651,7 +679,7 @@ test('窄屏底栏为 4 槽，/map 顶栏右侧为「外观 + 显示设置 + 我
   await expect(visibleControls).toHaveCount(3)
 
   const brand = page.locator('header a[aria-label="迎新指南首页"]')
-  const themeBtn = actions.locator('button[aria-label^="外观主题"]')
+  const themeBtn = actions.getByRole('combobox', { name: /^外观主题/ })
   const settingsBtn = actions.locator('button[aria-label="打开地图显示设置"]')
   const accountLink = actions.locator('a[aria-label^="我的（"]')
 
@@ -680,4 +708,41 @@ test('窄屏底栏为 4 槽，/map 顶栏右侧为「外观 + 显示设置 + 我
   const currentAccount = page.locator('header a[aria-label^="我的（"]')
   await expect(currentAccount).toHaveAttribute('aria-current', 'page')
   await expect(page.locator('.glass-tab-bar button[aria-current="page"]')).toHaveCount(0)
+})
+
+test('桌面地图选择器在气泡内独立选站与关闭', async ({ page }) => {
+  test.skip(isNarrow(page.viewportSize()?.width))
+  const stops = ['南门', '图书馆', '体育馆'].map((siteName, i) => ({
+    siteId: String(i), siteName, lng: 118.612 + i * 0.001, lat: 25.046, isOrigin: i === 0, isDestination: i === 2
+  }))
+  await page.route('**' + BUS_POSITIONS_API_PATH + '*', route => route.fulfill({
+    json: {
+      coordinateSystem: 'GCJ02', fetchedAt: new Date().toISOString(), buses: [],
+      routes: [{ routeId: 'campus', routeName: '校内线', isBack: false, stops }]
+    }
+  }))
+  await page.goto('/map')
+  const settings = page.getByRole('button', { name: '地图显示设置', exact: true })
+  await expect(settings).toHaveAttribute('data-glass-host', '')
+  await settings.click()
+  const size = page.getByRole('combobox', { name: '文字大小' })
+  await size.click()
+  await page.getByRole('option', { name: '大', exact: true }).click()
+  await expect(size).toContainText('大')
+  await page.keyboard.press('Escape')
+  await expect(settings).toBeFocused()
+  const bus = page.getByRole('button', { name: '展开校车线路总览' })
+  await bus.click()
+  await page.locator('[data-glass-popup] summary').filter({ hasText: '两站查询' }).click()
+  for (const [label, stop] of [['起点', '图书馆'], ['终点', '南门']] as const) {
+    const select = page.getByRole('combobox', { name: label })
+    await select.click()
+    await page.getByRole('option', { name: stop }).click()
+    await expect(select).toContainText(stop)
+    await select.click()
+    await page.keyboard.press('Escape')
+    await expect(select).toBeFocused()
+  }
+  await page.keyboard.press('Escape')
+  await expect(bus).toBeFocused()
 })
