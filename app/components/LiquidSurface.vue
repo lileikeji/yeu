@@ -9,9 +9,7 @@ const GlassCard = useGlassControl('GlassCard')
     :is="GlassCard ?? 'div'"
     aria-hidden="true"
     class="liquid-surface"
-    :live="live"
-    :tint="0.68"
-    :blur="14"
+    v-bind="GlassCard ? { live, tint: 0.68, blur: 14 } : {}"
   />
 </template>
 

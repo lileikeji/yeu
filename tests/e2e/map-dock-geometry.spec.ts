@@ -192,6 +192,13 @@ test('三维校园独占全屏，主题同步后返回二维保留地点栏状�
     await expect.poll(() => menu.evaluate(el => el.getBoundingClientRect().right)).toBeLessThan(compass.x)
     await page.keyboard.press('Escape')
     await expect(more).toBeFocused()
+    await frame.locator('#rightHead .weatherButton').click()
+    const weather = frame.locator('#campusWeather')
+    await expect(weather).toBeVisible()
+    const box = (await weather.boundingBox())!
+    expect(box.x + box.width).toBeLessThan(compass.x)
+    await page.keyboard.press('Escape')
+    await expect(weather).toBeHidden()
     for (const trigger of [more, page.locator('.header-menu button'), page.locator('.theme-toggle-root button'), page.locator('.header-tools .shell-popover button')]) {
       await trigger.click()
       await expect(trigger).toHaveAttribute('aria-expanded', 'true')
@@ -510,6 +517,8 @@ test('玻璃分包阻断时桌面导航和移动抽屉依然可用', async ({ pa
   await page.goto('/checklist', { waitUntil: 'domcontentloaded' })
   await expect(page.getByRole('heading').first()).toBeVisible()
   await expect.poll(() => requested).toBe(true)
+  await expect(page.locator('.brand-island div.liquid-surface')).toHaveCount(1)
+  await expect(page.locator('div.liquid-surface:is([live],[blur],[tint])')).toHaveCount(0)
   await expect(page.locator('.shell-dock-root')).toHaveCount(0)
   await page.getByRole('navigation', { name: '主导航', exact: true }).getByText('办事').click()
   await expect(page).toHaveURL(/\/procedures$/)

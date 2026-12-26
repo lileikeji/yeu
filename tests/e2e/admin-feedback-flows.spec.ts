@@ -138,8 +138,10 @@ async function exerciseOfflineCoordinateQueue(page: Page): Promise<void> {
   await expect(heading).toHaveCount(0)
 }
 
-test.beforeEach(async ({ page }) => {
-  await page.route(/^https?:\/\/(?!127\.0\.0\.1:4173(?:\/|$))/, route => route.abort())
+test.beforeEach(async ({ page, baseURL }) => {
+  if (!baseURL) throw new Error('后台用例需要配置 baseURL')
+  const { origin } = new URL(baseURL)
+  await page.route(url => /^https?:$/.test(url.protocol) && url.origin !== origin, route => route.abort())
 })
 
 test('管理员可登录、编辑、发布、公开检索并下线受控内容', async ({ page }, testInfo) => {

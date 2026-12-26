@@ -1788,6 +1788,9 @@ body:has(#return2d:not([hidden])) {
   #workspace #panel { top:var(--next-row); max-height:calc(100% - var(--next-row) - 80px) }
   #workspace #tools { top:calc(50% + var(--next-row) / 2); max-height:calc(100% - var(--next-row) - 62px) }
   #campusWeather { top:var(--next-row); background:var(--card); color:var(--ink); border-color:var(--line); backdrop-filter:var(--frost); box-shadow:var(--shadow) }
+  @media (min-width:761px) {
+    #campusWeather { right:calc(var(--right) + 56px) }
+  }
   #campusWeather label { border-color:var(--line) }
   #weatherFollow { accent-color:var(--accent) }
   #campusWeather :is(dt,footer,a,#weatherStatus) { color:var(--ink) }

@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
+import type { Router } from 'vue-router'
 
 /**
  * 一级导航与页面族的映射闸门（纯静态解析，不启动服务、不需要构建产物）。
@@ -241,7 +242,7 @@ test('延迟导航期间玻璃标签不回弹', async ({ page }) => {
   await expect(target).toBeVisible()
   await page.evaluate(() => {
     const root = document.getElementById('__nuxt') as HTMLElement & {
-      __vue_app__: { config: { globalProperties: { $router: { beforeEach: (guard: () => Promise<void>) => void } } } }
+      __vue_app__: { config: { globalProperties: { $router: Router } } }
     }
     root.__vue_app__.config.globalProperties.$router.beforeEach(() => new Promise<void>(resolve => setTimeout(resolve, 250)))
   })
@@ -258,4 +259,58 @@ test('延迟导航期间玻璃标签不回弹', async ({ page }) => {
   await expect(page).toHaveURL(/\/map$/)
   await expect(nav.locator('[aria-current="page"]')).toHaveText('地图')
   expect(await nav.getAttribute('data-timeline')).toMatch(/^(地图,)+$/)
+})
+
+test('取消和重定向恢复实际栏目，快速连点只保留最后一次导航', async ({ page }) => {
+  await page.goto('/')
+  const nav = page.locator('.glass-tab-bar:visible')
+  const current = nav.locator('[aria-current="page"]')
+  const click = (label: string) => nav.getByText(label, { exact: true }).click()
+  await expect(current).toHaveText('首页')
+  await page.evaluate(() => {
+    const root = document.getElementById('__nuxt') as HTMLElement & {
+      __vue_app__: { config: { globalProperties: { $router: Router } } }
+    }
+    const router = root.__vue_app__.config.globalProperties.$router
+    const wait = (name: string) => new Promise<void>(resolve => {
+      root.dataset.guard = name
+      window.addEventListener(name, () => resolve(), { once: true })
+    })
+    let attempts = 0
+    router.beforeEach(async to => {
+      if (to.path === '/map') {
+        if (++attempts === 1) {
+          await wait('cancel')
+          return false
+        }
+        if (attempts === 2) return '/guides'
+        await wait('first')
+      }
+      if (to.path === '/procedures') await wait('last')
+    })
+    router.afterEach((to, _, failure) => {
+      if (failure && to.path === '/map' && attempts === 3) root.dataset.cancelled = 'true'
+    })
+  })
+  const release = (name: string) => page.evaluate(event => window.dispatchEvent(new Event(event)), name)
+  const root = page.locator('#__nuxt')
+  await click('地图')
+  await expect(root).toHaveAttribute('data-guard', 'cancel')
+  await expect(current).toHaveText('地图')
+  await release('cancel')
+  await expect(current).toHaveText('首页')
+  await expect(page).toHaveURL('/')
+  await click('地图')
+  await expect(page).toHaveURL('/guides')
+  await expect(current).toHaveText('生活')
+  await click('地图')
+  await expect(root).toHaveAttribute('data-guard', 'first')
+  await click('办事')
+  await expect(root).toHaveAttribute('data-guard', 'last')
+  await release('first')
+  await expect(root).toHaveAttribute('data-cancelled', 'true')
+  await expect(current).toHaveText('办事')
+  await release('last')
+  await expect(page).toHaveURL('/procedures')
+  await expect(current).toHaveText('办事')
 })
