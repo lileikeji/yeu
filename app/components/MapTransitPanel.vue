@@ -895,27 +895,21 @@ const snapshotText = computed(() => {
     </footer>
   </section>
 
-  <!-- 收起态：地图左下角浮钮 -->
-  <!-- 收起态浮钮只有桌面会挂载（挂载点 app/pages/map/index.vue 带 v-if="transitLinesOpen && panelIsDesktop"），
-       所以只写 md: 定位，不再给手机补 bottom 值。 -->
-  <UButton
-    v-else-if="!open"
-    icon="i-lucide-bus"
-    label="公交线路"
-    color="neutral"
-    variant="ghost"
-    class="map-primary absolute z-30 rounded-full shadow-lg md:bottom-24 md:left-[var(--transit-left,1rem)]"
-    :style="{ '--transit-left': leftOffset ?? '1rem' }"
-    @click="emit('update:open', true)"
-  />
-
-  <section
+  <ShellPopover
     v-else
-    class="absolute inset-x-3 bottom-2 top-2 z-50 flex flex-col overflow-hidden rounded-3xl border border-zinc-200 shadow-xl dark:border-zinc-700 md:inset-x-auto md:bottom-24 md:left-[var(--transit-left,1rem)] md:top-auto md:z-50 md:max-h-[62vh] md:w-80 max-md:landscape:inset-x-auto max-md:landscape:left-2 max-md:landscape:w-60"
-    :style="{ '--transit-left': leftOffset ?? '1rem' }"
-    aria-label="校外公交线路"
+    class="absolute bottom-24 z-30"
+    :style="{ left: leftOffset ?? '1rem' }"
+    label="公交线路"
+    side="top"
+    align="start"
+    :model-value="open"
+    @update:model-value="emit('update:open', $event)"
   >
-    <LiquidSurface />
+    <template #trigger>
+      <UIcon name="i-lucide-bus" class="size-4" />
+      K2 / K6
+    </template>
+    <section class="map-popup flex flex-col" aria-label="校外公交线路">
     <header class="flex shrink-0 items-center gap-2 border-b border-zinc-100 px-3 py-1.5 dark:border-zinc-800">
       <UIcon
         name="i-lucide-bus"
@@ -1141,5 +1135,6 @@ const snapshotText = computed(() => {
         公交线路加载中…
       </p>
     </div>
-  </section>
+    </section>
+  </ShellPopover>
 </template>

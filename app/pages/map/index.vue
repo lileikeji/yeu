@@ -12,7 +12,7 @@ import { officialSources } from '~~/data/seeds/public-content'
 import { haversineMeters } from '~~/shared/utils/bus-route-progress'
 import { gcj02ToWgs84 } from '~~/shared/utils/coordinate-convert'
 import { safeExternalHref } from '~/utils/safe-external-href'
-import { markPanelOriginFromPoint, readTriggerPoint } from '~/utils/panel-origin'
+
 import { parsePublicPhoneContacts } from '~/utils/public-phone-contact'
 import { hasWebGpu } from '~/gpu/device'
 import { isStaleOverlayAttempt, nextOverlayRetry, overlayFallbackNotice, resolveOverlayAvailability, shouldHideProviderLayers } from '~/gpu/overlay/availability'
@@ -135,40 +135,18 @@ const mapWorkspaceElement = ref<HTMLElement | null>(null)
 /** T-031 B4：胶囊层 DOM 句柄，逐帧定位器直接写 style，不再走 Vue patch。 */
 const busEtaLayerElement = ref<HTMLElement | null>(null)
 const sidebarCollapsed = ref(false)
-const displaySettingsOpen = ref(false)
-const sharedDisplaySettingsOpen = useState<boolean>('map:display-settings-open', () => false)
-const sharedDisplaySettingsOrigin = useState<{ x: number, y: number } | null>('map:display-settings-origin', () => null)
-// 面板「从按钮长出来」需要按钮现场几何，所以在打开那一刻把触发点坐标记下来。
-const displaySettingsTriggerPoint = shallowRef<{ x: number, y: number } | null>(null)
-
-function toggleDisplaySettings(event?: MouseEvent): void {
-  const nextOpen = !displaySettingsOpen.value
-  if (nextOpen && event) displaySettingsTriggerPoint.value = readTriggerPoint(event.currentTarget as Element)
-  displaySettingsOpen.value = nextOpen
-  if (nextOpen) mobileSheetState.value = 'collapsed'
-}
-
-watch(sharedDisplaySettingsOpen, (open) => {
-  if (open && sharedDisplaySettingsOrigin.value) {
-    displaySettingsTriggerPoint.value = sharedDisplaySettingsOrigin.value
-  }
-  if (displaySettingsOpen.value !== open) {
-    displaySettingsOpen.value = open
-  }
-  if (open) mobileSheetState.value = 'collapsed'
-})
-
+const displaySettingsOpen = useState<boolean>('map:display-settings-open', () => false)
 watch(displaySettingsOpen, (open) => {
-  if (sharedDisplaySettingsOpen.value !== open) {
-    sharedDisplaySettingsOpen.value = open
-  }
-  if (!open) sharedDisplaySettingsOrigin.value = null
+  if (open && !panelIsDesktop.value) mobileSheetState.value = 'collapsed'
 })
 
-/** 显示设置面板的入场原点 = 刚才那个齿轮按钮。 */
-function applyDisplaySettingsOrigin(element: Element): void {
-  markPanelOriginFromPoint(element, displaySettingsTriggerPoint.value, { horizontal: true })
+async function toggleSidebar() {
+  sidebarCollapsed.value = !sidebarCollapsed.value
+  await nextTick()
+  const target = sidebarCollapsed.value ? '.map-reopen' : '.desktop-map-search input'
+  mapWorkspaceElement.value?.querySelector<HTMLElement>(target)?.focus({ preventScroll: true })
 }
+
 const mapBaseStyle = ref<MapBaseStyle>('standard')
 const mapDisplayOptions = ref<MapDisplayOptions>({ ...defaultMapDisplayOptions })
 const mapElement = ref<HTMLElement | null>(null)
@@ -434,6 +412,8 @@ function setCampus3dActive(next: boolean): void {
   if (next) {
     campus3dMounted.value = true
     campus3dActive.value = true
+    busPanelOpen.value = false
+    transitPanelOpen.value = false
     displaySettingsOpen.value = false
     mobileSheetState.value = 'collapsed'
     return
@@ -1834,8 +1814,6 @@ onBeforeUnmount(() => {
   window.removeEventListener('popstate', handleSheetPopState)
   window.removeEventListener('keydown', handleSheetKeydown)
   displaySettingsOpen.value = false
-  sharedDisplaySettingsOpen.value = false
-  sharedDisplaySettingsOrigin.value = null
   sheetHistoryPushed = false
   suppressNextPop = false
 })
@@ -2147,8 +2125,6 @@ function handleSheetKeydown(event: KeyboardEvent): void {
 // 下次回到地图不会被当成「面板已经压过一层」，否则每来一次都会再压一条同 URL 的记录。
 onBeforeRouteLeave(() => {
   displaySettingsOpen.value = false
-  sharedDisplaySettingsOpen.value = false
-  sharedDisplaySettingsOrigin.value = null
   if (!sheetHistoryPushed) return
   sheetHistoryPushed = false
   suppressNextPop = false
@@ -2518,22 +2494,15 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
             </template>
           </div>
           <div
-            class="hidden shrink-0 border-b border-[var(--line)] px-3 py-2 md:block md:px-5 md:py-4"
+            class="hidden shrink-0 border-b border-[var(--line)] px-3 py-2 md:block md:px-4 md:py-2"
           >
             <!-- 桌面端的搜索框与分类栏留在侧栏里（现状不变）；移动端这两块搬到顶部浮层，见下方 md:hidden 的浮层。 -->
             <div class="hidden md:block">
-              <div class="hidden items-start justify-between gap-3 md:flex">
-                <div class="min-w-0">
-                  <p class="text-xs font-semibold text-green-700 dark:text-green-400">
-                    校园地图
-                  </p>
-                  <h1 class="mt-1 text-lg font-bold text-zinc-950 dark:text-zinc-100">
-                    校园与周边
-                  </h1>
-                </div>
+              <div class="flex items-center justify-between gap-2">
+                <h1 class="text-base font-bold text-[var(--ink)]">校园地图</h1>
                 <div class="flex items-center gap-1">
                   <UBadge
-                    color="warning"
+                    color="neutral"
                     variant="soft"
                     size="sm"
                   >
@@ -2547,7 +2516,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
                       size="xs"
                       class="justify-center hidden size-11 md:inline-flex"
                       aria-label="收起地点栏"
-                      @click="() => { sidebarCollapsed = true }"
+                      @click="toggleSidebar"
                     />
                   </UTooltip>
                 </div>
@@ -2556,7 +2525,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
               <UInput
                 :model-value="searchQuery"
                 size="md"
-                class="desktop-map-search min-h-10 w-full md:mt-3 md:min-h-11"
+                class="desktop-map-search min-h-10 w-full md:mt-1 md:min-h-11"
                 :ui="{ base: 'min-h-10 md:min-h-11' }"
                 icon="i-lucide-search"
                 placeholder="搜索地点或附近商家"
@@ -2583,7 +2552,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
               </UInput>
 
               <div
-                class="mt-2 grid grid-cols-4 gap-1 md:mt-3 md:flex md:overflow-x-auto scrollbar-none md:py-1"
+                class="mt-2 grid grid-cols-4 gap-1 md:flex md:snap-x md:overflow-x-auto md:overscroll-x-contain md:py-1 [scrollbar-width:thin]"
                 :class="mobileSheetState === 'collapsed' ? 'hidden md:flex' : ''"
                 aria-label="地点分类"
               >
@@ -2595,7 +2564,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
                   color="neutral"
                   variant="ghost"
                   size="xs"
-                  class="min-h-9 min-w-0 justify-center map-option rounded-full px-1 text-[11px] md:min-h-11 md:shrink-0 md:basis-[calc((100%-0.75rem)/4)] md:text-xs"
+                  class="min-h-9 min-w-0 justify-center map-option rounded-full px-1 text-[11px] md:snap-start md:shrink-0 md:px-3 md:text-xs"
                   :aria-pressed="activeCategory === category.id"
                   @click="setCategory(category.id)"
                 />
@@ -2899,7 +2868,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
           <div
             class="hidden items-center justify-between border-b border-[var(--line)] px-3 py-1 text-xs text-zinc-500 dark:text-zinc-400 md:flex md:px-5 md:py-2"
           >
-            <span>{{ filteredPois.length }} 个地点</span>
+            <span>共 {{ filteredPois.length }} 个地点<template v-if="filteredAreas.length"> · {{ filteredAreas.length }} 个区域</template></span>
             <button
               class="min-h-9 min-w-11 px-2 font-medium text-green-700 dark:text-green-400 hover:text-green-800 dark:hover:text-green-300 md:min-h-11"
               type="button"
@@ -2956,7 +2925,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
               </span>
               <span class="min-w-0 flex-1">
                 <span class="block truncate text-sm font-semibold text-zinc-900 dark:text-zinc-100">{{ poi.name }}</span>
-                <span class="mt-0.5 block text-xs text-[var(--glass-muted-ink,var(--muted-ink))]">{{ categoryLabel(poi.category) }} · {{ poiStatusText(poi) }}</span>
+                <span class="mt-0.5 block text-xs text-[var(--glass-muted-ink,var(--muted-ink))]">{{ categoryLabel(poi.category) }} · {{ panelIsDesktop ? (poi.pointIsVerified ? '可导航' : poi.referenceLabel || '附近参考') : poiStatusText(poi) }}</span>
               </span>
               <UIcon
                 name="i-lucide-chevron-right"
@@ -3143,6 +3112,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
     >
       <div
         v-show="mapViewMode === 'geographic'"
+        :inert="campus3dActive"
         class="absolute inset-0"
       >
         <div
@@ -3376,6 +3346,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
       </div>
 
       <LazyMapOfficialCampusPlan
+        :inert="campus3dActive"
         v-if="canShowOfficialPlan && mapViewMode === 'official-plan'"
         :selected-map-number="selectedOfficialPlanNumber(selectedPoi)"
         :selected-reference-label="selectedPoi?.referenceLabel"
@@ -3398,7 +3369,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
         type="button"
         class="map-reopen absolute left-4 top-[var(--map-top)] z-[var(--z-overlay)] hidden h-11 items-center gap-2 rounded-full px-4 text-sm font-semibold text-[var(--ink)] md:flex"
         aria-label="展开地点栏"
-        @click="sidebarCollapsed = false"
+        @click="toggleSidebar"
       >
         <LiquidSurface />
         <UIcon name="i-lucide-panel-left-open" class="size-4" />
@@ -3458,17 +3429,56 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
               @click="toggleTransitLines"
             />
           </UTooltip>
-          <UTooltip text="地图显示设置">
-            <UButton
-              icon="i-lucide-layers-3"
-              color="neutral"
-              variant="ghost"
-              class="justify-center map-control-btn map-option size-10 rounded-full md:size-11"
-              aria-label="地图显示设置"
-              :aria-expanded="displaySettingsOpen"
-              @click="toggleDisplaySettings($event)"
-            />
-          </UTooltip>
+          <ShellPopover
+            v-if="panelIsDesktop"
+            v-model="displaySettingsOpen"
+            label="地图显示设置"
+            side="left"
+            align="start"
+          >
+            <template #trigger><UIcon name="i-lucide-layers-3" class="size-5" /></template>
+            <MapDisplaySettingsPanel
+              :base-style="mapBaseStyle"
+              :display-options="mapDisplayOptions"
+              :source-summary="resolveMobileSourceSummary()"
+              @close="displaySettingsOpen = false"
+              @set-base-style="setMapBaseStyle"
+              @toggle-option="toggleDisplayOption"
+              @set-label-size="setLabelSize"
+            >
+              <div class="mt-3 flex flex-wrap gap-1 text-xs">
+                <button
+                  type="button"
+                  class="map-option rounded-full px-2 py-3"
+                  aria-label="显示校园减速带"
+                  :aria-pressed="speedBumpsVisible"
+                  @click="toggleSpeedBumps"
+                >
+                  减速带
+                </button>
+                <button
+                  type="button"
+                  class="map-option rounded-full px-2 py-3"
+                  aria-label="切换底图注记显示范围"
+                  :aria-pressed="basemapLabelsVisible"
+                  @click="toggleBasemapLabels"
+                >
+                  校内注记
+                </button>
+                <button
+                  type="button"
+                  class="map-option rounded-full px-2 py-3 disabled:opacity-60"
+                  aria-label="相机跟随我的位置"
+                  :disabled="!tracking"
+                  :aria-pressed="following"
+                  @click="toggleFollowing"
+                >
+                  相机跟随
+                </button>
+              </div>
+            </MapDisplaySettingsPanel>
+          </ShellPopover>
+
           <UTooltip text="显示全部地点">
             <UButton
               icon="i-lucide-scan"
@@ -3494,53 +3504,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
         </div>
       </div>
 
-      <Transition
-        name="pv-origin"
-        @before-enter="applyDisplaySettingsOrigin"
-      >
-        <MapDisplaySettingsPanel
-          v-if="panelIsDesktop && !campus3dActive && mapViewMode === 'geographic' && displaySettingsOpen"
-          panel-is-desktop
-          :base-style="mapBaseStyle"
-          :display-options="mapDisplayOptions"
-          :source-summary="resolveMobileSourceSummary()"
-          @close="displaySettingsOpen = false"
-          @set-base-style="setMapBaseStyle"
-          @toggle-option="toggleDisplayOption"
-          @set-label-size="setLabelSize"
-        >
-          <div class="mt-3 flex flex-wrap gap-1 text-xs">
-            <button
-              type="button"
-              class="map-option rounded-full px-2 py-3"
-              aria-label="显示校园减速带"
-              :aria-pressed="speedBumpsVisible"
-              @click="toggleSpeedBumps"
-            >
-              减速带
-            </button>
-            <button
-              type="button"
-              class="map-option rounded-full px-2 py-3"
-              aria-label="切换底图注记显示范围"
-              :aria-pressed="basemapLabelsVisible"
-              @click="toggleBasemapLabels"
-            >
-              校内注记
-            </button>
-            <button
-              type="button"
-              class="map-option rounded-full px-2 py-3 disabled:opacity-60"
-              aria-label="相机跟随我的位置"
-              :disabled="!tracking"
-              :aria-pressed="following"
-              @click="toggleFollowing"
-            >
-              相机跟随
-            </button>
-          </div>
-        </MapDisplaySettingsPanel>
-      </Transition>
+
 
       <div
         v-if="!campus3dActive && mapViewMode === 'geographic' && routeSummary"
@@ -3808,7 +3772,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
     </section>
 
     <!-- 掌上公交式校车面板：线路总览 + 车辆进度 + 预计距离 -->
-    <div v-show="!campus3dActive">
+    <div v-if="panelIsDesktop && !campus3dActive">
       <LazyMapBusRoutePanel
         v-model:open="busPanelOpen"
         :routes="busRoutes"
@@ -3824,7 +3788,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
 
     <div v-show="!campus3dActive">
       <LazyMapTransitPanel
-        v-if="transitLinesOpen && panelIsDesktop"
+        v-if="transitLinesOpen && panelIsDesktop && !campus3dActive"
         v-model:open="transitPanelOpen"
         :directions="transitDirections"
         :fetched-at="transitFetchedAt"
@@ -4028,8 +3992,10 @@ html.dark .map-workspace .maplibregl-ctrl-attrib a {
     opacity: 0;
   }
 
-  .map-workspace .map-mode {
-    left: var(--map-center);
+  @media (width < 860px) {
+    .map-workspace:not([data-sidebar-collapsed='true']) .map-mode {
+      left: calc(50% + 30px);
+    }
   }
 
   .map-workspace :is(.map-mode, .map-rail, .map-reopen) {

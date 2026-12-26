@@ -96,7 +96,6 @@ export function useMapFilter(options: UseMapFilterOptions) {
   }))
   const mapFallbackMessage = computed(() => resolveMapFallbackMessage({
     ownerMapCount: options.ownerMapPlacesInScope.value.length,
-    areaCount: filterMapAreasForProviderScope(amapImportedAreas, options.activeScope.value).length,
     hasPublicPlaceError: options.hasPublicPlaceError.value,
     activeScope: options.activeScope.value,
     publishedCount: options.publishedPlacesInScope.value.length

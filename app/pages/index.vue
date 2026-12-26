@@ -15,7 +15,7 @@ useHead({
 const showIntro = ref(false)
 const route = useRoute()
 const forceIntro = ref(route.query.intro === '1')
-const { mode: activeHomeMode } = useHomeMode()
+const { mode: activeHomeMode, setMode: setHomeMode } = useHomeMode()
 watch(activeHomeMode, (mode) => {
   if (mode === 'compact') showIntro.value = false
 })
@@ -137,6 +137,28 @@ const noticeRows = computed(() => {
 
 <template>
   <div class="mhome">
+    <div
+      class="mx-auto my-2 hidden w-fit shrink-0 grid-cols-2 rounded-full bg-[var(--map-glass)] p-0.5 shadow-sm md:grid"
+      aria-label="首页显示模式"
+    >
+      <button
+        type="button"
+        class="map-option min-h-9 min-w-10 rounded-full text-xs lg:min-w-12"
+        :aria-pressed="activeHomeMode === 'full'"
+        @click="setHomeMode('full')"
+      >
+        完整
+      </button>
+      <button
+        type="button"
+        class="map-option min-h-9 min-w-10 rounded-full text-xs lg:min-w-12"
+        :aria-pressed="activeHomeMode === 'compact'"
+        @click="setHomeMode('compact')"
+      >
+        简洁
+      </button>
+    </div>
+
     <HomeCompactWechatGuide v-if="activeHomeMode === 'compact'" />
 
     <ClientOnly>

@@ -175,3 +175,19 @@ test('窄屏首页使用单行顶栏并保留模式切换', () => {
   expect(layoutSource).toMatch(/hidden shrink-0 grid-cols-2 rounded-full[^"]*md:grid/)
   expect(layoutSource).not.toMatch(/app-header-shell[^"]*flex-wrap/)
 })
+
+test('桌面三岛独立悬浮，跨路由主导航保持居中', async ({ page }) => {
+  test.skip(page.viewportSize()!.width < 768)
+  await page.goto('/map')
+  const bar = page.locator('.desktop-navigation .glass-tab-bar')
+  await expect(bar).toBeVisible()
+  await expect(page.locator('.app-header-shell > .liquid-surface')).toHaveCount(0)
+  const initial = (await bar.boundingBox())!
+  for (const [name, path] of [['首页', '/'], ['办事', '/procedures'], ['生活', '/guides'], ['热点', '/hot'], ['地图', '/map']] as const) {
+    await bar.getByText(name, { exact: true }).click()
+    await expect(page).toHaveURL(path)
+    const box = (await bar.boundingBox())!
+    expect(Math.abs(box.x - initial.x)).toBeLessThanOrEqual(1)
+    expect(Math.abs(box.x + box.width / 2 - page.viewportSize()!.width / 2)).toBeLessThanOrEqual(1)
+  }
+})

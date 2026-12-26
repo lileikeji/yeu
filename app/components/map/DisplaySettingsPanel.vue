@@ -4,7 +4,6 @@ import type { MapBaseStyle, MapDisplayOptions, MapLabelSize } from '~~/map/core/
 type DisplayToggleKey = Exclude<keyof MapDisplayOptions, 'labelSize'>
 
 const props = defineProps<{
-  panelIsDesktop?: boolean
   baseStyle: MapBaseStyle
   displayOptions: MapDisplayOptions
   sourceSummary: string
@@ -24,9 +23,9 @@ const labelSizeOptions: Array<{ value: MapLabelSize, label: string }> = [
   { value: 'extra-small', label: '极小' }
 ]
 
-const mapBaseStyleOptions: Array<{ value: MapBaseStyle, label: string, icon: string }> = [
-  { value: 'standard', label: '标准地图', icon: 'i-lucide-map' },
-  { value: 'satellite', label: '卫星地图', icon: 'i-lucide-satellite' }
+const mapBaseStyleOptions: Array<{ value: MapBaseStyle, label: string }> = [
+  { value: 'standard', label: '标准地图' },
+  { value: 'satellite', label: '卫星地图' }
 ]
 
 const displayToggleItems: Array<{ key: DisplayToggleKey, label: string, icon: string }> = [
@@ -40,11 +39,10 @@ const displayToggleItems: Array<{ key: DisplayToggleKey, label: string, icon: st
 <template>
   <section
     id="map-display-settings-panel"
-    class="md:absolute md:right-20 md:top-[calc(var(--map-top)+56px)] md:z-20 md:w-[19rem] md:rounded-3xl md:border md:border-[var(--line)] md:shadow-xl"
+    class="md:w-80"
     aria-label="地图显示设置"
   >
-    <LiquidSurface v-if="panelIsDesktop" class="overflow-clip" />
-    <div class="px-4 pb-5 md:p-3 md:max-h-[calc(100dvh-var(--map-top)-120px)] md:overflow-y-auto md:overscroll-contain">
+    <div class="px-4 pb-5 md:p-4 md:max-h-[min(65dvh,500px)] md:overflow-y-auto md:overscroll-contain">
       <div class="hidden items-center justify-between gap-3 md:flex">
         <h2 class="text-sm font-bold text-[var(--ink)]">
           地图显示设置
@@ -59,24 +57,25 @@ const displayToggleItems: Array<{ key: DisplayToggleKey, label: string, icon: st
         />
       </div>
 
-      <p class="map-display-label md:mt-3 text-xs font-semibold">
-        地图样式
-      </p>
-      <div class="mt-2 grid grid-cols-2 gap-1 rounded-full bg-[var(--map-glass)] p-1">
-        <button
-          v-for="style in mapBaseStyleOptions"
-          :key="style.value"
-          type="button"
-          class="map-option flex min-h-11 items-center justify-center gap-2 px-2 text-xs font-medium"
-          :aria-pressed="props.baseStyle === style.value"
-          @click="emit('setBaseStyle', style.value)"
-        >
-          <UIcon
-            :name="style.icon"
-            class="size-4"
+      <div class="grid grid-cols-[3fr_2fr] gap-2 md:mt-3">
+        <div>
+          <p class="map-display-label mb-2 text-xs font-semibold">地图样式</p>
+          <ShellSelect
+            label="地图样式"
+            :model-value="baseStyle"
+            :options="mapBaseStyleOptions"
+            @update:model-value="emit('setBaseStyle', $event)"
           />
-          {{ style.label }}
-        </button>
+        </div>
+        <div>
+          <p class="map-display-label mb-2 text-xs font-semibold">文字大小</p>
+          <ShellSelect
+            label="文字大小"
+            :model-value="displayOptions.labelSize"
+            :options="labelSizeOptions"
+            @update:model-value="emit('setLabelSize', $event)"
+          />
+        </div>
       </div>
 
       <p class="map-display-label mt-4 text-xs font-semibold">
@@ -111,23 +110,6 @@ const displayToggleItems: Array<{ key: DisplayToggleKey, label: string, icon: st
         </button>
       </div>
 
-      <div class="mt-4">
-        <p class="map-display-label text-xs font-semibold">
-          文字大小
-        </p>
-        <div class="mt-2 grid grid-cols-4 gap-1 rounded-full bg-[var(--map-glass)] p-1">
-          <button
-            v-for="size in labelSizeOptions"
-            :key="size.value"
-            type="button"
-            class="map-option min-h-11 px-2 text-xs font-medium"
-            :aria-pressed="props.displayOptions.labelSize === size.value"
-            @click="emit('setLabelSize', size.value)"
-          >
-            {{ size.label }}
-          </button>
-        </div>
-      </div>
       <slot />
       <p class="map-display-label mt-4 text-xs">{{ sourceSummary }}</p>
       <PublicPageViewStats variant="inline" />

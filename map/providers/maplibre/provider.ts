@@ -369,6 +369,7 @@ export class MapLibrePreviewProvider implements MapProvider {
       return
     }
 
+    const top = map.getContainer().clientWidth >= 768 ? 168 : 72
     const firstPoint = points[0]
 
     if (!firstPoint) {
@@ -376,7 +377,7 @@ export class MapLibrePreviewProvider implements MapProvider {
         [YEU_CAMPUS_REFERENCE_BOUNDS.west, YEU_CAMPUS_REFERENCE_BOUNDS.south],
         [YEU_CAMPUS_REFERENCE_BOUNDS.east, YEU_CAMPUS_REFERENCE_BOUNDS.north]
       ], {
-        padding: { top: 72, right: 56, bottom: 72, left: 56 },
+        padding: { top, right: 56, bottom: 72, left: 56 },
         maxZoom: 15,
         duration: 650
       })
@@ -401,7 +402,7 @@ export class MapLibrePreviewProvider implements MapProvider {
     }, [[firstPoint[0], firstPoint[1]], [firstPoint[0], firstPoint[1]]])
 
     map.fitBounds(bounds, {
-      padding: { top: 72, right: 56, bottom: 72, left: 56 },
+      padding: { top, right: 56, bottom: 72, left: 56 },
       maxZoom: SINGLE_POI_ZOOM,
       duration: 650
     })

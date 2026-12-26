@@ -299,6 +299,9 @@ const updatedAtText = computed(() => {
 const isSheet = computed(() => props.variant === 'sheet')
 const sheetState = computed<MobileSheetState>(() => props.state ?? 'half')
 const sheetStops = computed(() => selectedRoute.value?.stops ?? [])
+const stopOptions = computed(() => sheetStops.value.map((stop, index) => ({
+  value: String(index), label: stop.siteName
+})))
 
 /* 站列滚动：只有真的溢出才给底部渐隐（guide: scrollability-affordance-hints）。
    半屏 326 时 7 站装不下，不给滚容器等于把最后两站钉死在屏幕外。 */
@@ -537,34 +540,21 @@ function markerBarTop(ratio: number): string {
     </div>
   </div>
 
-  <button
-    v-if="!isSheet && !open"
-    type="button"
-    class="absolute z-30 hidden h-11 items-center gap-1 rounded-full px-2 text-[var(--ink)] shadow-lg md:left-[var(--bus-left)] md:top-[var(--map-top)] md:flex lg:gap-2 lg:px-4"
-    :style="{ '--bus-left': leftOffset ?? '19rem' }"
-    aria-label="展开校车线路总览"
-    @click="emit('update:open', true)"
+  <ShellPopover
+    v-if="!isSheet"
+    class="map-bus-trigger absolute z-30 hidden md:block"
+    :style="{ left: leftOffset ?? '19rem' }"
+    label="展开校车线路总览"
+    align="start"
+    :model-value="open"
+    @update:model-value="emit('update:open', $event)"
   >
-    <LiquidSurface />
-    <UIcon
-      name="i-lucide-bus-front"
-      class="size-4 shrink-0 text-[var(--map-accent)]"
-    />
-    <span class="text-sm font-semibold">校车实时</span>
-    <UIcon
-      name="i-lucide-chevron-down"
-      class="size-4 shrink-0 text-zinc-400"
-    />
-  </button>
-
-  <!-- 展开态：移动端全屏浮层；桌面端 320px 竖面板，从单行条底边向下展开 -->
-  <section
-    v-else-if="!isSheet"
-    class="map-bus-panel-enter absolute inset-x-3 top-2 bottom-2 z-50 flex flex-col overflow-y-auto overscroll-y-contain rounded-lg border border-zinc-200 shadow-xl dark:border-zinc-700 md:top-[calc(var(--map-top)+52px)] md:bottom-auto md:right-auto md:left-[var(--bus-left,19rem)] md:z-20 md:max-h-[calc(100dvh-var(--map-top)-120px)] md:w-80 md:rounded-3xl md:shadow-lg max-md:landscape:inset-x-auto max-md:landscape:right-2 max-md:landscape:w-60"
-    :style="{ '--bus-left': leftOffset ?? '19rem' }"
-    aria-label="校车线路总览"
-  >
-    <LiquidSurface class="overflow-clip" />
+    <template #trigger>
+      <UIcon name="i-lucide-bus-front" class="size-4" />
+      校车实时
+      <UIcon name="i-lucide-chevron-down" class="size-4" />
+    </template>
+    <section class="map-popup" aria-label="校车线路总览">
     <header class="sticky top-0 z-10 flex h-11 items-center gap-2 map-bus-glass-header border-b border-zinc-100 px-3 dark:border-zinc-800">
       <UIcon
         name="i-lucide-bus-front"
@@ -773,34 +763,24 @@ function markerBarTop(ratio: number): string {
             含沿途 {{ campusSpeedBumpCount }} 处减速带（每处踩到近 0 再起步）与停站时间。
           </p>
           <div class="flex items-center gap-1">
-            <select
-              v-model.number="tripFromIndex"
-              class="min-w-0 flex-1 rounded border border-zinc-200 bg-[var(--surface)] px-1 py-1 text-[11px] text-zinc-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200"
-            >
-              <option
-                v-for="(stop, index) in selectedRoute.stops"
-                :key="stop.siteId"
-                :value="index"
-              >
-                {{ stop.siteName }}
-              </option>
-            </select>
+            <ShellSelect
+              class="flex-1"
+              label="起点"
+              :model-value="String(tripFromIndex)"
+              :options="stopOptions"
+              @update:model-value="tripFromIndex = Number($event)"
+            />
             <UIcon
               name="i-lucide-arrow-right"
               class="size-3 shrink-0 text-zinc-400"
             />
-            <select
-              v-model.number="tripToIndex"
-              class="min-w-0 flex-1 rounded border border-zinc-200 bg-[var(--surface)] px-1 py-1 text-[11px] text-zinc-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200"
-            >
-              <option
-                v-for="(stop, index) in selectedRoute.stops"
-                :key="stop.siteId"
-                :value="index"
-              >
-                {{ stop.siteName }}
-              </option>
-            </select>
+            <ShellSelect
+              class="flex-1"
+              label="终点"
+              :model-value="String(tripToIndex)"
+              :options="stopOptions"
+              @update:model-value="tripToIndex = Number($event)"
+            />
           </div>
           <p
             v-if="tripResultText"
@@ -870,33 +850,17 @@ function markerBarTop(ratio: number): string {
         </ul>
       </div>
     </div>
-  </section>
+    </section>
+  </ShellPopover>
 </template>
 
 <style scoped>
-/*
- * 展开/收起过渡：收起条 44px 与展开面板 header 44px 同高、同 x/y，
- * 切换点位不跳；这里只补一个淡入 + 轻微下移，避免瞬间替换显得生硬。
- */
-.map-bus-panel-enter {
-  animation: map-bus-panel-in 160ms ease-out;
+.map-bus-trigger {
+  top: var(--map-top);
 }
 
-@keyframes map-bus-panel-in {
-  from {
-    opacity: 0;
-    transform: translateY(-4px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .map-bus-panel-enter {
-    animation: none;
-  }
+@media (768px <= width < 1140px) {
+  .map-bus-trigger { top: calc(var(--map-top) + 56px); }
 }
 
 /* 吸顶标题条要压住滚上去的车辆卡，白纱再厚一点 */

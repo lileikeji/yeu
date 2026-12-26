@@ -62,18 +62,14 @@ export function resolveMapDataLabel(input: {
 
 export function resolveMapFallbackMessage(input: {
   ownerMapCount: number
-  areaCount?: number
   hasPublicPlaceError: boolean
   activeScope: string | null | undefined
   publishedCount: number
 }): string | null {
-  if (input.ownerMapCount) {
-    const areaText = input.areaCount ? `和 ${input.areaCount} 个区域` : ''
-    return `可查找 ${input.ownerMapCount} 个地点${areaText}`
-  }
   if (input.hasPublicPlaceError) {
     return '部分地点暂未显示'
   }
+  if (input.ownerMapCount) return null
   if (input.activeScope === 'nearby' && !input.publishedCount) {
     return '附近地点较少'
   }
