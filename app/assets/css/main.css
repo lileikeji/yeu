@@ -100,6 +100,11 @@ body *::-webkit-scrollbar-thumb {
   width: min(390px, 96vw);
 }
 
+/* 公告从顶栏向外展开，轮廓与内容同步显隐，避免初始帧遮住相邻图标。 */
+[data-glass-popup]:not([data-glass-off]):has(.notice-list) {
+  opacity: var(--glass-out, 1);
+}
+
 /* 首次绘制前沿用组件实时计算的轮廓和透明度，画布接管后立即退场。 */
 [data-glass-popup]:not([data-glass-off]) > canvas:not([width]) ~ [data-glass-card-shadow] {
   background: color-mix(in srgb, var(--surface) 92%, transparent);
