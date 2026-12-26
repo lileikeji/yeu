@@ -256,7 +256,7 @@ test('map page uses the Nuxt auto-import name for the nested map component', () 
   assert.match(geolocationSource, /planWalkingMapRoute\(\(\) => options\.mapProvider\.value, geolocation, destination\)/)
   assert.match(geolocationSource, /if \(failure\.shouldClearRoute\) clearWalkingRoute\(\)/)
   assert.match(geolocationUtilitySource, /provider\.planWalkingRoute\(origin, destination\)/)
-  assert.match(mapPresentationSource, /input\.areaCount\} 个区域/)
+  assert.match(source, /filteredAreas\.length \}\} 个区域/)
   // 地图页拆分后该实现换了归属：兜底文案与名单/区域过滤在 useMapFilter，其余决策在 useMapPoi。
   assert.match(filterComposableSource, /resolveMapFallbackMessage/)
   assert.match(poiComposableSource, /resolveSelectOfficialPlanNumberDecision/)
@@ -364,7 +364,7 @@ test('geographic map keeps a full-height wrapper around provider-owned container
   const source = readFileSync(resolve('app/pages/map/index.vue'), 'utf8')
   assert.match(
     source,
-    /v-show="mapViewMode === 'geographic'"\s+class="absolute inset-0"[\s\S]*?ref="mapElement"[\s\S]{0,120}?class="h-full w-full[^"]*"/
+    /v-show="mapViewMode === 'geographic'"\s+:inert="campus3dActive"\s+class="absolute inset-0"[\s\S]*?ref="mapElement"[\s\S]{0,120}?class="h-full w-full[^"]*"/
   )
   assert.doesNotMatch(source, /ref="mapElement"\s+class="absolute inset-0"/)
 })

@@ -35,7 +35,7 @@ test('home page keeps home-presentation wiring through the mobile shell and comp
 
 test('home bar, menu and stage links keep comfortable tap targets on mobile', () => {
   const layout = readFileSync(resolve('app/layouts/default.vue'), 'utf8')
-  assert.match(layout, /aria-label="打开菜单"/)
+  assert.match(layout, /mobileShell \? '打开菜单' : '更多操作'/)
   assert.match(layout, /min-height: 2\.5rem/)
   assert.match(layout, /切换到简洁首页/)
   assert.match(pageSource, /padding-top: calc\(var\(--header-height\) \+ 14px\)/)

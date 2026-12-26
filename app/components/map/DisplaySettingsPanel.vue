@@ -39,7 +39,7 @@ const displayToggleItems: Array<{ key: DisplayToggleKey, label: string, icon: st
 <template>
   <section
     id="map-display-settings-panel"
-    class="md:w-80"
+    class="max-md:overflow-x-clip md:w-80"
     aria-label="地图显示设置"
   >
     <div class="px-4 pb-5 md:p-4 md:max-h-[min(65dvh,500px)] md:overflow-y-auto md:overscroll-contain">

@@ -70,15 +70,6 @@
   color: var(--ink);
 }
 
-@media (prefers-reduced-transparency: reduce) {
-  body [data-glass-popup], body button.glass-native {
-    background: var(--surface) !important;
-    backdrop-filter: none !important;
-  }
-
-  [data-glass-popup] canvas, .glass-native canvas { visibility: hidden; }
-}
-
 /* 站点主题切换：亮/暗/跟随系统。暗色挂在 <html class="dark">（Nuxt UI v3 组件
    主题同样以 .dark 类切换），Tailwind dark: 变体跟随类而不是系统偏好。 */
 @custom-variant dark (&:where(.dark, .dark *));
@@ -304,6 +295,13 @@ body :is(.desktop-map-search, .msearch__tabs, .mgal__chip, .mpro__chip, .msearch
     --map-glass: var(--surface);
     --map-highlight: color-mix(in srgb, var(--color-green-500) 12%, var(--surface));
   }
+
+  body [data-glass-popup], body button.glass-native {
+    background: var(--surface) !important;
+    backdrop-filter: none !important;
+  }
+
+  [data-glass-popup] canvas, .glass-native canvas { visibility: hidden; }
 
   .map-option:not([aria-pressed=true], [aria-expanded=true]),
   .glass-sheet-surface[data-glass-host][data-glass-ready] {
