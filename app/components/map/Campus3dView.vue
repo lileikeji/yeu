@@ -186,6 +186,12 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+/* 触发器在挂载当帧采样，底色过渡会把旧色留在画布中。 */
+.campus-3d-layer,
+.campus-actions {
+  transition-property: none;
+}
+
 .campus-3d-layer {
   position: absolute;
   inset: 0;
