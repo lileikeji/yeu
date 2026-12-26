@@ -1700,7 +1700,7 @@ body:has(#return2d:not([hidden])) {
     --right: max(10px, env(safe-area-inset-right));
     --next-row: calc(var(--glass-top) + 52px);
     #head #campusActions { inset:auto auto calc(10px + var(--safeB)) var(--edge) }
-    &:has(#dock:not(:empty)) #head #campusActions {
+    &:not([data-mode=campus]) #head #campusActions {
       top:var(--next-row); bottom:auto; gap:3px;
       :is(a,button):not(#return2d) { padding-inline:6px; font-size:12px }
     }

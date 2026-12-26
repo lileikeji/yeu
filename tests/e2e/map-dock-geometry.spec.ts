@@ -146,6 +146,9 @@ test('三维校园独占全屏，主题同步后返回二维保留地点栏状�
   for (const id of ['return2d', 'transitLink', 'desktopDownload', 'playLaunch', 'searchOpen', 'helpBtn', 'baseInfo']) {
     await frame.locator('#' + id).click({ trial: true })
   }
+  const campusControls = frame.locator('#upper .group button, #upper .beginWalk')
+  await expect(campusControls).toHaveCount(4)
+  for (const control of await campusControls.all()) await control.click({ trial: true })
   await expect(page.locator('.glass-sheet-frame')).toBeHidden()
   for (const dark of [true, false]) {
     await page.evaluate(value => document.documentElement.classList.toggle('dark', value), dark)
