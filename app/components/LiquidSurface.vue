@@ -1,11 +1,16 @@
 <script setup lang="ts">
-const GlassCard = defineAsyncComponent(() => import('@thegw/liquidglass-vue').then(module => module.GlassCard))
+defineProps<{ live?: boolean }>()
+
+const GlassCard = defineAsyncComponent(() => import('@thegw/liquidglass-vue')
+  .then(module => module.GlassCard)
+  .catch(() => defineComponent({ render: () => h('div') })))
 </script>
 
 <template>
   <GlassCard
     aria-hidden="true"
     class="liquid-surface"
+    :live="live"
     :tint="0.68"
     :blur="14"
   />
@@ -25,6 +30,7 @@ const GlassCard = defineAsyncComponent(() => import('@thegw/liquidglass-vue').th
 }
 
 :has(> .liquid-surface) {
+  /* 让负层级的玻璃停留在直属容器内，避免落到底图或相邻卡片背后。 */
   isolation: isolate;
 }
 </style>

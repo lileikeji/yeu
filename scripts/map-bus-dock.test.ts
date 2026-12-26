@@ -14,7 +14,8 @@ const bloomWatcher = pageSource.slice(bloomAt, bloomAt + 900)
 
 test('独立浮卡让开底栏：根节点暴露 data-detached-dock，双相舞台按底栏高度抬 bottom 并四周收圆角', () => {
   assert.match(pageSource, /:data-detached-dock="mapSheetView === 'bus' \|\| mapSheetView === 'activity' \? 'on' : 'off'"/)
-  assert.match(pageSource, /\.map-workspace\[data-detached-dock='on'\] \.map-sheet-stage \{\s*bottom: calc\(var\(--mobile-nav-height, 3\.25rem\) \+ 0\.5rem \+ var\(--mobile-dock-inset, 0\.625rem\) \+ var\(--map-float-gap, 0\.625rem\)/)
+  assert.ok(pageSource.includes("--map-sheet-bottom: calc(var(--mobile-nav-height) + 0.5rem + var(--mobile-dock-inset)"))
+  assert.ok(pageSource.includes('bottom: var(--map-sheet-bottom);'))
   assert.match(pageSource, /\.map-workspace\[data-detached-dock='on'\] \.map-sheet-stage > aside\.map-glass-sheet \{[\s\S]{0,120}?border-radius: 26px;/, '浮卡四周自己收圆角，不跟底栏拼成一块')
   // 过渡只在稳态生效：bloom 首帧与收起相位必须保持瞬时
   assert.match(pageSource, /\.map-workspace\[data-sheet-bloom='off'\]\[data-sheet-collapse='off'\] \.map-sheet-stage:not\(\[data-stage-closing='on'\]\) > aside\.map-glass-sheet \{\s*transition:/)

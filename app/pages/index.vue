@@ -171,7 +171,7 @@ const noticeRows = computed(() => {
               <p class="mhome__meta">
                 <b>{{ checklistSummary.remainingCount }}</b> 项待办 ·
                 <b>{{ homeActivities.length }}</b> 场活动 · {{ currentCohortLabel }}
-                <span class="block">学生整理 · 非官方</span>
+                <span class="block sm:hidden">学生整理 · 非官方</span>
               </p>
             </div>
             <NuxtLink

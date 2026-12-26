@@ -675,7 +675,8 @@ function onToggle(event: Event): void {
   max-width: calc(100vw - 24px);
   border-radius: 14px;
   border: 1px solid var(--color-zinc-200, #e4e4e7);
-  background: var(--surface);
+  background: transparent;
+  isolation: isolate;
   padding: 10px 12px 11px;
   box-shadow: 0 12px 26px rgb(15 23 42 / 0.16), 0 2px 6px rgb(15 23 42 / 0.08);
   color: var(--color-zinc-900, #18181b);
@@ -726,11 +727,6 @@ function onToggle(event: Event): void {
   -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 12px, #000 calc(100% - 14px), transparent 100%);
 }
 
-.pin-popover {
-  background: transparent;
-  isolation: isolate;
-}
-
 .pin-popover[data-tone='cluster'] {
   --pin-accent: var(--color-zinc-900, #18181b);
 }
@@ -756,7 +752,13 @@ function onToggle(event: Event): void {
   rotate: 45deg;
   border-inline-end: 1px solid var(--color-zinc-200, #e4e4e7);
   border-block-end: 1px solid var(--color-zinc-200, #e4e4e7);
-  background: inherit;
+  background: color-mix(in srgb, var(--surface) 87%, transparent);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .pin-popover__arrow {
+    background: var(--surface);
+  }
 }
 
 /* 翻到下方时箭头换到上沿。lightningcss 1.33 解析不了 anchored() 容器查询（会直接打断生产构建），改由 alignArrow 写 data-flipped */
@@ -1090,7 +1092,6 @@ function onToggle(event: Event): void {
 }
 
 :global(.dark .pin-popover) {
-  background: var(--color-zinc-900, #1c1c1f);
   border-color: var(--color-zinc-700, #3f3f46);
   color: var(--color-zinc-50, #fafafa);
 }

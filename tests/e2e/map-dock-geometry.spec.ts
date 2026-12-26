@@ -2,6 +2,115 @@ import { expect, test } from '@playwright/test'
 
 const isNarrow = (width: number | null | undefined): boolean => (width ?? 0) < 768
 
+for (const bottom of [0, 34]) {
+  test(`全展开时版权完整留在顶栏与抽屉之间，底部安全区 ${bottom}px`, async ({ page }) => {
+    test.skip(!isNarrow(page.viewportSize()?.width))
+    await page.setViewportSize({ width: 375, height: 812 })
+    const client = await page.context().newCDPSession(page)
+    const top = bottom ? 44 : 0
+    await client.send('Emulation.setSafeAreaInsetsOverride', { insets: { top, bottom } })
+    await page.goto('/map')
+    const credits = page.locator('.maplibregl-ctrl-bottom-left')
+    await expect(credits).toBeVisible()
+    await page.getByRole('button', { name: '搜索地图' }).click()
+    const raise = page.getByRole('button', { name: '拉起点位面板' })
+    await raise.click()
+    await raise.click()
+    await expect(page.locator('.shell-dock-root')).toHaveAttribute('inert', '')
+    await expect(page.locator('.map-sheet-stage')).toHaveAttribute('data-stage-active', 'off')
+    const header = (await page.locator('.app-header-shell').boundingBox())!
+    const sheet = (await page.locator('.map-glass-sheet').boundingBox())!
+    expect(header.y).toBeCloseTo(top + 8, 0)
+    expect(sheet.y + sheet.height).toBeCloseTo(812 - bottom - 10, 0)
+    const box = (await credits.boundingBox())!
+    expect(box.y).toBeGreaterThan(header.y + header.height)
+    expect(box.y + box.height).toBeLessThan(sheet.y)
+  })
+}
+
+test('减少透明度时玻璃就绪后仍有实色表面和点位箭头', async ({ page }) => {
+  test.skip(!isNarrow(page.viewportSize()?.width))
+  const hydrationErrors: string[] = []
+  page.on('console', message => {
+    if (/hydration.*mismatch/i.test(message.text())) hydrationErrors.push(message.text())
+  })
+  const client = await page.context().newCDPSession(page)
+  await page.goto('/map?place=e2e-verified-service-point')
+  const arrow = page.locator('.pin-popover__arrow')
+  await expect(arrow).toBeVisible()
+  expect(hydrationErrors).toEqual([])
+  await expect(arrow).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  await client.send('Emulation.setEmulatedMedia', {
+    features: [{ name: 'prefers-reduced-transparency', value: 'reduce' }]
+  })
+  expect(await page.evaluate(() => matchMedia('(prefers-reduced-transparency: reduce)').matches)).toBe(true)
+  const surface = await page.evaluate(() => {
+    const sample = document.createElement('span')
+    sample.style.backgroundColor = 'var(--surface)'
+    document.body.append(sample)
+    const color = getComputedStyle(sample).backgroundColor
+    sample.remove()
+    return color
+  })
+  expect(surface).not.toBe('rgba(0, 0, 0, 0)')
+  for (const selector of ['.app-header-shell', '.pin-popover']) {
+    const layer = page.locator(selector + ' .liquid-surface[data-glass-ready]')
+    await expect(layer).toHaveCSS('background-color', surface)
+    await expect(layer.locator('> canvas').first()).toBeHidden()
+  }
+  await expect(arrow).toHaveCSS('background-color', surface)
+})
+
+test('短屏滚动设置时玻璃不移动，合并附近标记保持单行', async ({ page }) => {
+  test.skip(!isNarrow(page.viewportSize()?.width))
+  await page.setViewportSize({ width: 375, height: 550 })
+  await page.goto('/map')
+  await page.getByRole('button', { name: '打开地图显示设置' }).click()
+  const settings = page.locator('#map-display-settings-panel')
+  const background = settings.locator('.liquid-surface[data-glass-ready]')
+  await expect(background).toBeVisible()
+  const button = settings.getByRole('button', { name: '合并附近标记' })
+  const scroll = settings.locator('.map-display-scroll')
+  await expect(scroll).toBeVisible()
+  await expect(page.locator('.shell-locate')).toBeHidden()
+  const credits = page.locator('.maplibregl-ctrl-bottom-left')
+  await expect(credits).toBeVisible()
+  const before = (await background.boundingBox())!
+  expect(before.y + before.height).toBeLessThan((await credits.boundingBox())!.y)
+  expect(await scroll.evaluate(el => (el.scrollTop = el.scrollHeight, el.scrollTop))).toBeGreaterThan(0)
+  expect((await background.boundingBox())!.y).toBeCloseTo(before.y, 0)
+  expect((await button.boundingBox())!.height).toBe(64)
+})
+
+test('桌面清单不请求玻璃库，窄屏加载失败仍可导航', async ({ page }) => {
+  test.skip(isNarrow(page.viewportSize()?.width))
+  const { readdirSync, readFileSync } = await import('node:fs')
+  const bundle = '.output/public/_nuxt'
+  const chunk = readdirSync(bundle).find(file =>
+    file.endsWith('.js') && readFileSync(bundle + '/' + file, 'utf8').includes('as GlassTabBar'))
+  expect(chunk).toBeTruthy()
+  let requested = false
+  let release!: () => void
+  const pending = new Promise<void>((resolve) => { release = resolve })
+  await page.route('**/_nuxt/' + chunk, async (route) => {
+    requested = true
+    await pending
+    await route.abort()
+  })
+  await page.goto('/checklist', { waitUntil: 'domcontentloaded' })
+  await expect(page.getByRole('heading').first()).toBeVisible()
+  expect(requested).toBe(false)
+  await page.setViewportSize({ width: 375, height: 812 })
+  await expect.poll(() => requested).toBe(true)
+  const fallback = page.locator('.shell-dock-fallback')
+  await expect(fallback.getByRole('button')).toHaveCount(4)
+  const failed = page.waitForEvent('requestfailed', request => request.url().endsWith('/' + chunk))
+  release()
+  await failed
+  await fallback.getByRole('button', { name: '办事' }).click()
+  await expect(page).toHaveURL(/\/procedures$/)
+})
+
 test('单行导航切换路由，地图搜索原位展开，抽屉展开后移出焦点', async ({ page }) => {
   test.skip(!isNarrow(page.viewportSize()?.width))
   await page.goto('/checklist')
@@ -82,16 +191,16 @@ test('版权、浮钮和统计不压在地图导航下', async ({ page }) => {
   expect(await settings.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0)
 })
 
-test('真实 WebGL2 上下文只在高德容器内保留绘制缓冲', async ({ page }) => {
+test('真实 WebGL2 上下文只给高德和 MapLibre 地图保留绘制缓冲', async ({ page }) => {
   await page.goto('/map')
   await expect(page.locator('.maplibregl-canvas')).toBeVisible()
   const buffers = await page.evaluate(() => {
     const container = document.createElement('div')
     container.className = 'amap-container'
     document.body.append(container)
-    const attributes = [container, document.body].map((parent) => {
+    const attributes = [container, document.body, null].map((parent) => {
       const canvas = document.createElement('canvas')
-      parent.append(canvas)
+      parent?.append(canvas)
       const gl = canvas.getContext('webgl2', { preserveDrawingBuffer: false })
       const preserve = gl?.getContextAttributes()?.preserveDrawingBuffer
       gl?.getExtension('WEBGL_lose_context')?.loseContext()
@@ -99,9 +208,10 @@ test('真实 WebGL2 上下文只在高德容器内保留绘制缓冲', async ({ 
       return preserve
     })
     container.remove()
-    return attributes
+    const map = document.querySelector<HTMLCanvasElement>('.maplibregl-canvas')!
+    return [...attributes, map.getContext('webgl2')?.getContextAttributes()?.preserveDrawingBuffer]
   })
-  expect(buffers).toEqual([true, false])
+  expect(buffers).toEqual([true, false, false, true])
 })
 
 test('窄屏底栏为 4 槽，/map 顶栏右侧为「外观 + 显示设置 + 我的（最右）」且零重叠', async ({ page }) => {

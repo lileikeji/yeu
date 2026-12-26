@@ -444,7 +444,9 @@ test('液态弹簧 token、reduced-motion 与 reduced-transparency 降级规则�
 
   const reducedTransparency = CSS.match(/@media \(prefers-reduced-transparency: reduce\)\s*\{([\s\S]*?)\n\}/)?.[1] ?? ''
   assert.ok(reducedTransparency, 'main.css 缺少 prefers-reduced-transparency: reduce 回落块')
-  assert.match(reducedTransparency, /\.liquid-surface/)
+  assert.match(reducedTransparency, /\.liquid-surface\[data-glass-host\]\[data-glass-ready\]/)
+  assert.match(reducedTransparency, /border-color:\s*var\(--sheet-hairline\) !important/)
+  assert.match(reducedTransparency, /\.liquid-surface > canvas,[^{]+\{\s*display: none/)
   assert.match(reducedTransparency, /\.glass-tab-bar/)
   assert.match(reducedTransparency, /background:\s*var\(--surface\)/)
   assert.match(reducedTransparency, /backdrop-filter:\s*none/)

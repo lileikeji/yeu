@@ -22,14 +22,16 @@ test('底部浮钮让位：不得写死 bottom-20，评委台选手按钮按 doc
 })
 
 test('地图与其他页面共用单行导航，搜索与导航互斥', () => {
-  assert.match(dock, /<GlassTabBar\s+v-show="!searching"/)
+  assert.match(dock, /<GlassTabBar\s+v-if="GlassTabBar"\s+v-show="!searching"/)
+  assert.match(layout, /<ShellDock\s+v-if="mobileShell"/)
+  assert.match(dock, /class="shell-dock-fallback"/)
   assert.match(dock, /@update:model-value="selectTab"/)
   assert.match(dock, /@search="toggleSearch\(true\)"/)
   assert.match(dock, /v-if="isMapDock && searching"/)
   assert.match(dock, /height: var\(--mobile-nav-height\)/)
   assert.match(dock, /env\(safe-area-inset-bottom\)/)
   assert.match(css, /--mobile-nav-height: 3\.5rem;/)
-  assert.match(layout, /<LiquidSurface class="md:hidden"/)
+  assert.match(layout, /<LiquidSurface v-if="mobileShell"/)
 })
 
 test('搜索行定位钮：只渲染不持逻辑，aria-pressed 跟共享态、点击发 locate 命令', () => {

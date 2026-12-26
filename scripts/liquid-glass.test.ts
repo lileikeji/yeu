@@ -20,9 +20,9 @@ test('液态玻璃可服务端渲染，底栏只标记当前位置，保留键�
   assert.match(html, /aria-label="搜索地图"/)
 })
 
-test('仅高德地图内的 WebGL 画布保留缓冲', () => {
+test('仅高德和 MapLibre 地图的 WebGL 画布保留缓冲', () => {
   const plugin = read('app/plugins/map-glass-canvas.client.ts')
-  assert.match(plugin, /this\.closest\('\.amap-container'\)/)
+  assert.match(plugin, /this\.closest\('\.amap-container, \.maplibregl-canvas'\)/)
   assert.doesNotMatch(plugin, /document\.querySelector/)
 })
 

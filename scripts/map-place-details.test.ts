@@ -133,7 +133,7 @@ test('mobile sheet half height is pinned by the max-md breakpoint', () => {
     /mapSheetView !== 'bus' && mapSheetView !== 'transit' && mapSheetView !== 'activity' && sheetHydrated && !mobileSheetDragging && !sheetStageActive && mobileSheetState === 'half'\s*\?\s*SHEET_HALF_326\s*:\s*''/,
     '半屏高度必须挂在水合完成 + 非拖拽/非双相舞台 + half 的守卫上，无条件挂 max-md 会把 expanded 也压成 326'
   )
-  assert.equal((pageSource.match(/max-md:!h-\[min\(326px,max\(0px,calc\(\(var\(--map-workspace-h,100dvh\)_-_12px\)_\*_0\.65\)\)\)\]/g) || []).length, 1, '半屏高度类只应出现一次')
+  assert.equal((pageSource.match(/max-md:!h-\[min\(326px,max\(0px,calc\(\(var\(--map-sheet-space,100dvh\)_-_12px\)_\*_0\.65\)\)\)\]/g) || []).length, 1, '半屏高度类只应出现一次')
 })
 
 test('mobile sheet collapsed state collapses via the max-md breakpoint', () => {

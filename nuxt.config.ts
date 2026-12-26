@@ -213,6 +213,12 @@ export default defineNuxtConfig({
   },
 
   hooks: {
+    'build:manifest'(manifest) {
+      // 异步玻璃库仅由使用它的组件请求，避免桌面页面提前下载移动导航。
+      for (const [id, chunk] of Object.entries(manifest)) {
+        if (id.includes('/@thegw/liquidglass-vue/') && chunk.isDynamicEntry) chunk.prefetch = false
+      }
+    },
     'nitro:config'(nitroConfig) {
       nitroConfig.replace = { ...nitroConfig.replace, __GEO_CIPHER_KEY__: JSON.stringify(geoCipherKey) }
     }

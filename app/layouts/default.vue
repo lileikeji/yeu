@@ -93,6 +93,31 @@ const useCompactPageDensity = computed(() => !isHomePage.value && !isMapPage.val
 const mapDisplaySettingsOpen = useState<boolean>('map:display-settings-open', () => false)
 const mapDisplaySettingsOrigin = useState<{ x: number, y: number } | null>('map:display-settings-origin', () => null)
 
+const homeMenuItems = computed(() => [
+  [{
+    label: activeHomeMode.value === 'full' ? '切换到简洁首页' : '切换到完整首页',
+    onSelect: () => setHomeMode(activeHomeMode.value === 'full' ? 'compact' : 'full')
+  }],
+  [
+    { label: '新生清单', to: '/checklist' },
+    { label: '校园地图', to: '/map' },
+    { label: '办事指南', to: '/procedures' },
+    { label: '生活指南', to: '/guides' },
+    { label: '校园热点', to: '/hot' },
+    { label: '站内搜索', to: '/search' }
+  ]
+])
+
+// 首帧与服务端共用静态顶栏，宽屏不挂载仅供手机使用的玻璃组件。
+const mobileShell = ref(false)
+onMounted(() => {
+  const viewport = window.matchMedia('(width < 768px)')
+  const syncViewport = () => { mobileShell.value = viewport.matches }
+  syncViewport()
+  viewport.addEventListener('change', syncViewport)
+  onBeforeUnmount(() => viewport.removeEventListener('change', syncViewport))
+})
+
 function toggleMapDisplaySettings(event: MouseEvent): void {
   const nextOpen = !mapDisplaySettingsOpen.value
   if (nextOpen && event.currentTarget instanceof HTMLElement) {
@@ -135,7 +160,7 @@ function shareCurrentPage(): void {
       <div
         class="page-shell app-header-shell relative flex items-center justify-between gap-1 md:h-[4.5rem] md:gap-6"
       >
-        <LiquidSurface class="md:hidden" :live="isMapPage" />
+        <LiquidSurface v-if="mobileShell" :live="isMapPage" />
         <NuxtLink
           to="/"
           class="flex min-h-11 min-w-0 shrink items-center gap-2"
@@ -212,20 +237,7 @@ function shareCurrentPage(): void {
         >
           <UDropdownMenu
             v-if="isHomePage"
-            :items="[
-              [{
-                label: activeHomeMode === 'full' ? '切换到简洁首页' : '切换到完整首页',
-                onSelect: () => setHomeMode(activeHomeMode === 'full' ? 'compact' : 'full')
-              }],
-              [
-                { label: '新生清单', to: '/checklist' },
-                { label: '校园地图', to: '/map' },
-                { label: '办事指南', to: '/procedures' },
-                { label: '生活指南', to: '/guides' },
-                { label: '校园热点', to: '/hot' },
-                { label: '站内搜索', to: '/search' }
-              ]
-            ]"
+            :items="homeMenuItems"
           >
             <button
               class="header-action-btn header-action-btn--mobile-only"
@@ -393,6 +405,7 @@ function shareCurrentPage(): void {
     </footer>
 
     <ShellDock
+      v-if="mobileShell"
       :items="mobileNavigation"
       :active-key="activeMobileKey"
       label="移动端主导航"
@@ -413,6 +426,10 @@ function shareCurrentPage(): void {
     padding-inline: 10px 6px;
     border-radius: 26px;
     color: var(--ink);
+  }
+
+  .app-header-shell:not(:has(> .liquid-surface)) {
+    background: var(--surface);
   }
 
   .app-header-shell :deep(:focus-visible) {

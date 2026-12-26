@@ -48,6 +48,7 @@ import {
   resolveInitialSelectedMapPoiId,
   resolveMapUnsupportedBaseStyleMessage,
   resolveDockSearchMobileSheetState,
+  MAP_CREDIT_SPACE_PX,
   resolveMobileSheetAnchors,
   resolveMobileSheetHeightClass,
   resolveTransitSheetAnchors,
@@ -460,10 +461,10 @@ const mapBaseStyle = ref<MapBaseStyle>('standard')
 const mapDisplayOptions = ref<MapDisplayOptions>({ ...defaultMapDisplayOptions })
 const mobileSheetHeightClass = computed(() => resolveMobileSheetHeightClass(mobileSheetState.value))
 // 半屏上限 326 且跟工作区可用高度同口径收口：矮屏下不压过锚点，抽成常量避免重复写。
-const SHEET_HALF_326 = 'max-md:!h-[min(326px,max(0px,calc((var(--map-workspace-h,100dvh)_-_12px)_*_0.65)))]'
+const SHEET_HALF_326 = 'max-md:!h-[min(326px,max(0px,calc((var(--map-sheet-space,100dvh)_-_12px)_*_0.65)))]'
 // 活动视图的半屏也要跟着展开上限收：横屏这类矮容器里 326 会压过锚点算出的 half/expanded，
 // 拖到半屏反而判成展开。上限与 resolveActivitySheetAnchors 的 80px 让位同源。
-const SHEET_ACTIVITY_HALF = 'max-md:!h-[min(326px,max(0px,min(548px,calc(var(--map-workspace-h,100dvh)_-_5.75rem))))]'
+const SHEET_ACTIVITY_HALF = 'max-md:!h-[min(326px,max(0px,min(548px,calc(var(--map-sheet-space,100dvh)_-_5.75rem))))]'
 /** 动效原点写进 .map-workspace 的自定义属性，面板与底栏共用同一套坐标。 */
 const sheetOriginCss = computed(() => (sheetOriginX.value === null ? '50%' : `${sheetOriginX.value}px`))
 const sheetOriginYCss = computed(() => (sheetOriginY.value === null ? '100%' : `${sheetOriginY.value}px`))
@@ -493,13 +494,8 @@ const mobileSheetStyle = computed(() => {
   return undefined
 })
 
-/*
- * 移动端浮动件（校车胶囊 / 地图版权条）统一贴在面板上沿之上 12px。
- * 实时高度由状态锚点与拖拽高度直接派生，并保留 ResizeObserver 兜底稳态测量。
- */
-const mobileSheetLiveHeightPx = ref(152)
-const MOBILE_FLOAT_GAP = 10
-const mobileDockBottom = computed(() => Math.max(0, Math.round(mobileSheetLiveHeightPx.value + MOBILE_FLOAT_GAP + 12)))
+// 地图版权在抽屉上方留 8px 间隙，拖动时跟随实测高度。
+const mobileSheetLiveHeightPx = ref(0)
 let mobileSheetResizeObserver: ResizeObserver | null = null
 
 function syncMobileSheetLiveHeight(): void {
@@ -737,11 +733,13 @@ const PANEL_DESKTOP_MEDIA_QUERY = '(min-width: 768px)'
 const panelMediaQuery: MediaQueryList | null = import.meta.client
   ? window.matchMedia(PANEL_DESKTOP_MEDIA_QUERY)
   : null
-const panelIsDesktop = ref(panelMediaQuery?.matches ?? true)
+// 服务端和客户端首帧都渲染桌面详情，水合后再按视口切换点位浮窗。
+const panelIsDesktop = ref(true)
 function syncPanelVariant(event?: MediaQueryListEvent): void {
   panelIsDesktop.value = event ? event.matches : Boolean(panelMediaQuery?.matches)
 }
 onMounted(() => {
+  syncPanelVariant()
   panelMediaQuery?.addEventListener('change', syncPanelVariant)
   // 面板动效原点要真实坐标：capture 阶段被动记录，不拦事件。
   window.addEventListener('pointerdown', rememberSheetMotionAnchor, { capture: true, passive: true })
@@ -900,7 +898,8 @@ function mobileSheetAnchors() {
   const workspace = mapWorkspaceElement.value ?? mobileSheetStageElement.value?.parentElement
   const containerHeight = workspace?.getBoundingClientRect().height ?? mapWorkspaceHeightPx.value ?? 0
   const viewportHeight = typeof window === 'undefined' ? containerHeight : window.innerHeight
-  const anchors = resolveMobileSheetAnchors(containerHeight, viewportHeight)
+  const safeBottom = workspace ? Number.parseFloat(getComputedStyle(workspace).getPropertyValue('--map-safe-bottom')) || 0 : 0
+  const anchors = resolveMobileSheetAnchors(containerHeight, viewportHeight, safeBottom)
   if (mapSheetView.value === 'bus') return resolveBusSheetAnchors(anchors)
   if (mapSheetView.value === 'activity') return resolveActivitySheetAnchors(anchors)
   if (mapSheetView.value === 'transit') return resolveTransitSheetAnchors(anchors)
@@ -1921,10 +1920,9 @@ watch(mapProvider, (provider) => {
   })
 }, { immediate: true })
 
-// POI 走原有 selectedPoi 通道：选中即弹窗，清空即关窗
-watch(selectedPoi, (poi) => {
-  // 桌面保留左下详情卡，浮窗只在手机分支出现。
-  if (panelIsDesktop.value) {
+// 深链首屏和窗口跨断点时，已选地点也要跟随面板切换。
+watch([selectedPoi, panelIsDesktop], ([poi, desktop]) => {
+  if (desktop) {
     if (pinSelection.value) closePinPopover()
     return
   }
@@ -1935,12 +1933,6 @@ watch(selectedPoi, (poi) => {
   pinSelection.value = { kind: 'poi', id: poi.id, point: poi.point ?? undefined }
   refreshPinAnchor()
 }, { immediate: true })
-// immediate：深链 /map?place=… 在 setup 时 selectedPoi 就已经有值，不加 immediate 就永远等不到这次变化。
-
-// 窗口拉宽到桌面分支时浮窗退场，桌面侧栏接管详情。
-watch(() => panelIsDesktop.value, (desktop) => {
-  if (desktop) closePinPopover()
-})
 
 // 面板一抬起来就收浮窗（进 sheet / 看全线 / 看实时都走这条路）
 watch(mobileSheetState, (state) => {
@@ -2527,7 +2519,7 @@ onMounted(() => {
           continue
         }
         if (entry.target === mobileSheetElement.value && !sheetStageActive.value) {
-          const height = entry.contentRect.height
+          const height = entry.borderBoxSize[0]?.blockSize ?? entry.contentRect.height
           mobileSheetLiveHeightPx.value = height
         }
       }
@@ -3138,7 +3130,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
     :data-sheet-bloom="sheetBlooming ? 'on' : 'off'"
     :data-sheet-collapse="sheetCollapsePhase"
     :data-detached-dock="mapSheetView === 'bus' || mapSheetView === 'activity' ? 'on' : 'off'"
-    :style="{ '--map-workspace-h': mapWorkspaceHeightPx ? `${mapWorkspaceHeightPx}px` : undefined, '--map-mobile-dock': `${mobileDockBottom}px`, '--sheet-origin-x': sheetOriginCss, '--sheet-origin-y': sheetOriginYCss, '--sheet-tx': sheetTranslateXCss, '--sheet-ty': `${SHEET_MOTION_DRIFT_Y}px`, '--sheet-scale': String(SHEET_MOTION_SCALE), '--sheet-scale-y': String(SHEET_MOTION_SCALE_Y), '--sheet-exit-scale': String(SHEET_EXIT_SCALE), '--sheet-exit-scale-y': String(SHEET_EXIT_SCALE_Y), '--sheet-collapse-h': sheetCollapseHeight ? `${sheetCollapseHeight}px` : '326px' }"
+    :style="{ '--map-workspace-h': mapWorkspaceHeightPx ? `${mapWorkspaceHeightPx}px` : undefined, '--map-credit-space': `${MAP_CREDIT_SPACE_PX}px`, '--map-sheet-height': `${mobileSheetLiveHeightPx}px`, '--sheet-origin-x': sheetOriginCss, '--sheet-origin-y': sheetOriginYCss, '--sheet-tx': sheetTranslateXCss, '--sheet-ty': `${SHEET_MOTION_DRIFT_Y}px`, '--sheet-scale': String(SHEET_MOTION_SCALE), '--sheet-scale-y': String(SHEET_MOTION_SCALE_Y), '--sheet-exit-scale': String(SHEET_EXIT_SCALE), '--sheet-exit-scale-y': String(SHEET_EXIT_SCALE_Y), '--sheet-collapse-h': sheetCollapseHeight ? `${sheetCollapseHeight}px` : '326px' }"
   >
     <div
       ref="mobileSheetStageElement"
@@ -3162,7 +3154,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
                   ? (mobileSheetDragging
                     ? ''
                     : mobileSheetState === 'expanded'
-                      ? 'max-md:!h-[max(0px,min(548px,calc(var(--map-workspace-h,100dvh)_-_5.75rem)))]'
+                      ? 'max-md:!h-[max(0px,min(548px,calc(var(--map-sheet-space,100dvh)_-_5.75rem)))]'
                       : SHEET_ACTIVITY_HALF)
                   : mobileSheetHeightClass)
             : '',
@@ -4595,10 +4587,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
     </section>
 
     <!-- 掌上公交式校车面板：线路总览 + 车辆进度 + 预计距离 -->
-    <div
-      v-show="!campus3dActive"
-      class="campus-3d-wrap"
-    >
+    <div v-show="!campus3dActive">
       <LazyMapBusRoutePanel
         v-model:open="busPanelOpen"
         :routes="busRoutes"
@@ -4612,10 +4601,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
 
     <!-- 校外公交面板：K2/K6 方向可展开看站序 -->
 
-    <div
-      v-show="!campus3dActive"
-      class="campus-3d-wrap"
-    >
+    <div v-show="!campus3dActive">
       <LazyMapTransitPanel
         v-if="transitLinesOpen && panelIsDesktop"
         v-model:open="transitPanelOpen"
@@ -4836,6 +4822,9 @@ html.dark .map-workspace .maplibregl-ctrl-attrib a {
 
 @media (max-width: 767px) {
   .map-workspace {
+    --map-safe-bottom: env(safe-area-inset-bottom, 0px);
+    --map-sheet-space: calc(var(--map-workspace-h) - var(--map-credit-space) - var(--map-safe-bottom));
+    --map-sheet-bottom: calc(var(--map-float-gap, 0.625rem) + var(--map-safe-bottom));
     --map-credit-bottom: calc(var(--mobile-nav-height) + var(--mobile-dock-inset) + env(safe-area-inset-bottom) + 8px);
   }
 
@@ -4858,6 +4847,10 @@ html.dark .map-workspace .maplibregl-ctrl-attrib a {
   .map-categories,
   .map-workspace .maplibregl-ctrl-top-right {
     top: var(--header-height);
+  }
+
+  .map-workspace[data-sheet-state='expanded'] .map-zoom-dock {
+    display: none;
   }
 
   #map-display-settings-panel {
@@ -4912,7 +4905,7 @@ html.dark .map-workspace .maplibregl-ctrl-attrib a {
   .map-workspace .map-sheet-stage {
     position: absolute;
     right: var(--mobile-dock-inline, 0.625rem);
-    bottom: calc(var(--map-float-gap, 0.625rem) + env(safe-area-inset-bottom));
+    bottom: var(--map-sheet-bottom);
     left: var(--mobile-dock-inline, 0.625rem);
     z-index: var(--z-sheet);
     display: flex;
@@ -5137,17 +5130,25 @@ html.dark .map-workspace .maplibregl-ctrl-attrib a {
   .map-workspace .map-sheet-cat-chip {
     display: inline-flex;
     height: 36px;
-    flex: none;
+    flex: 0 0 calc((100% - 1.125rem) / 4);
+    justify-content: center;
+    white-space: nowrap;
     scroll-snap-align: start;
     align-items: center;
-    gap: 0.375rem;
+    gap: 0.25rem;
     border-radius: 999px;
     border: 1px solid var(--sheet-hairline);
     background: color-mix(in srgb, var(--surface) 72%, transparent);
-    padding: 0 0.75rem;
+    padding: 0;
     font-size: 12.5px;
     font-weight: 500;
     color: var(--ink);
+  }
+
+  @media (width < 360px) {
+    .map-workspace .map-sheet-cat-chip {
+      flex-basis: calc((100% - 0.75rem) / 3);
+    }
   }
 
   .map-workspace .map-sheet-cat-chip--hotspot {
@@ -5179,7 +5180,7 @@ html.dark .map-workspace .maplibregl-ctrl-attrib a {
 
   .map-workspace:not([data-sheet-state='collapsed']),
   .map-workspace[data-detached-dock='on'] {
-    --map-credit-bottom: min(calc(100% - 3rem), calc(var(--map-mobile-dock) + var(--mobile-nav-height) + env(safe-area-inset-bottom)));
+    --map-credit-bottom: calc(var(--map-sheet-height) + var(--map-sheet-bottom) + 8px);
   }
 
   .map-workspace[data-sheet-state='half'] .map-glass-sheet,
@@ -5277,8 +5278,8 @@ html.dark .map-workspace .maplibregl-ctrl-attrib a {
 }
 
 /* 独立浮卡（叮叮车 / 附近活动）底边让开底栏 10px，四周圆角独立收圆。 */
-.map-workspace[data-detached-dock='on'] .map-sheet-stage {
-  bottom: calc(var(--mobile-nav-height, 3.25rem) + 0.5rem + var(--mobile-dock-inset, 0.625rem) + var(--map-float-gap, 0.625rem) + env(safe-area-inset-bottom));
+.map-workspace[data-detached-dock='on'] {
+  --map-sheet-bottom: calc(var(--mobile-nav-height) + 0.5rem + var(--mobile-dock-inset) + var(--map-float-gap, 0.625rem) + var(--map-safe-bottom));
 }
 
 .map-workspace[data-detached-dock='on'] .map-sheet-stage > aside.map-glass-sheet {

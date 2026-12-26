@@ -86,14 +86,15 @@ test('escape closes the pin card before the sheet and hands focus back to the ma
 })
 
 test('pin card stays on the mobile branch and keeps the moments block', () => {
-  assert.ok((pageSource.match(/if \(panelIsDesktop\.value\) \{/g) || []).length >= 2)
-  assert.match(pageSource, /watch\(\(\) => panelIsDesktop\.value/)
+  assert.match(pageSource, /watch\(\[selectedPoi, panelIsDesktop\], \(\[poi, desktop\]\) => \{\s*if \(desktop\) \{\s*if \(pinSelection\.value\) closePinPopover\(\)/)
   assert.equal((pageSource.match(/<MapBusMomentsSection/g) || []).length, 1)
   assert.match(pageSource, /mobileSheetState\.value = 'collapsed'\s*void nextTick/)
   // 卡片被 Esc 关掉后，同一条列表行再点一次也要把卡弹回来（selectedPoiId 没变不能直接跳过）。
   assert.match(pageSource, /if \(selectedPoiId\.value === poi\.id\) \{/)
 })
 test('pin arrow follows the anchor column after shift fallback', () => {
+  assert.match(popoverSource, /\.pin-popover__arrow \{[^}]*background: color-mix\(in srgb, var\(--surface\) 87%, transparent\)/)
+  assert.match(popoverSource, /prefers-reduced-transparency: reduce\) \{\s*\.pin-popover__arrow \{\s*background: var\(--surface\)/)
   assert.match(popoverSource, /const ARROW_INSET = 18/)
   assert.match(popoverSource, /const offset = anchor\.x - \(baseLeft \+ appliedShift\)/)
   assert.match(popoverSource, /const limit = Math\.max\(0, width \/ 2 - 8\)/)

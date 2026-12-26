@@ -231,13 +231,15 @@ export function resolveSheetBackAction(input: {
  * layouts and safe-area insets do not let the sheet run past the map.
  */
 export const MOBILE_SHEET_HALF_HEIGHT_PX = 326
+// 版权与比例尺共高 80px，上下各留 8px。拖拽锚点与稳态布局共用此值。
+export const MAP_CREDIT_SPACE_PX = 96
 
 export function resolveMobileSheetAnchors(
   containerHeight: number,
-  viewportHeight: number
+  viewportHeight: number,
+  safeBottom = 0
 ): MobileSheetAnchors {
-  void viewportHeight
-  const maxHeight = Math.max(0, containerHeight - 12)
+  const maxHeight = Math.max(0, Math.min(containerHeight, viewportHeight) - safeBottom - MAP_CREDIT_SPACE_PX - 12)
   const halfHeight = Math.min(MOBILE_SHEET_HALF_HEIGHT_PX, Math.round(maxHeight * 0.65))
   return {
     collapsed: 0,
@@ -266,9 +268,9 @@ export function resolveMobileSheetStateFromHeight(
  */
 export function resolveBusSheetHeightClass(state: MobileSheetState): string {
   return ({
-    collapsed: 'max-md:!h-[min(84px,max(0px,min(548px,calc(var(--map-workspace-h,100dvh)_-_5.75rem))))]',
-    half: 'max-md:!h-[min(326px,max(0px,min(548px,calc(var(--map-workspace-h,100dvh)_-_5.75rem))))]',
-    expanded: 'max-md:!h-[max(0px,min(548px,calc(var(--map-workspace-h,100dvh)_-_5.75rem)))]'
+    collapsed: 'max-md:!h-[min(84px,max(0px,min(548px,calc(var(--map-sheet-space,100dvh)_-_5.75rem))))]',
+    half: 'max-md:!h-[min(326px,max(0px,min(548px,calc(var(--map-sheet-space,100dvh)_-_5.75rem))))]',
+    expanded: 'max-md:!h-[max(0px,min(548px,calc(var(--map-sheet-space,100dvh)_-_5.75rem)))]'
   } as const)[state]
 }
 
@@ -291,8 +293,8 @@ export function resolveBusSheetAnchors(fallback: MobileSheetAnchors): MobileShee
 export function resolveTransitSheetHeightClass(state: MobileSheetState): string {
   return ({
     collapsed: 'max-md:!h-0',
-    half: 'max-md:!h-[min(400px,max(0px,min(548px,calc(var(--map-workspace-h,100dvh)_-_0.75rem))))]',
-    expanded: 'max-md:!h-[max(0px,min(548px,calc(var(--map-workspace-h,100dvh)_-_0.75rem)))]'
+    half: 'max-md:!h-[min(400px,max(0px,min(548px,calc(var(--map-sheet-space,100dvh)_-_0.75rem))))]',
+    expanded: 'max-md:!h-[max(0px,min(548px,calc(var(--map-sheet-space,100dvh)_-_0.75rem)))]'
   } as const)[state]
 }
 
@@ -307,9 +309,7 @@ export function resolveTransitSheetAnchors(fallback: MobileSheetAnchors): Mobile
  * 所以 collapsed 锚点是 0，与 transit 同构。
  */
 export function resolveActivitySheetAnchors(fallback: MobileSheetAnchors): MobileSheetAnchors {
-  // 渲染侧的展开上限是容器高 - 5.75rem（底部浮卡让位 80px + 顶部 12px），拖拽锚点必须同口径：
-  // fallback.expanded 是「容器高 - 12」，减掉两者差的 80px 就是渲染上限；否则小容器下展开比半屏还矮，
-  // 拖到 548 也落不住。半屏同样不许超过这个上限，保证 collapsed ≤ half ≤ expanded。
+  // 独立浮卡还需在版权预留区之外给底部导航让位。
   const limit = Math.max(0, Math.min(548, fallback.expanded - 80))
   const half = Math.min(326, limit)
   return { collapsed: 0, half, expanded: Math.max(half, limit) }
@@ -320,8 +320,8 @@ export function resolveMobileSheetHeightClass(state: MobileSheetState): string {
     // Fully hide the list sheet on mobile so the map and floating place card stay usable.
     collapsed: 'h-0 overflow-hidden border-0 shadow-none pointer-events-none',
     // Keep settled heights aligned with workspace-derived snap anchors instead of content-sized stage percentages.
-    half: 'h-[min(326px,max(0px,calc((var(--map-workspace-h,100dvh)_-_12px)_*_0.65)))]',
-    expanded: 'h-[max(0px,calc(var(--map-workspace-h,100dvh)_-_12px))]'
+    half: 'h-[min(326px,max(0px,calc((var(--map-sheet-space,100dvh)_-_12px)_*_0.65)))]',
+    expanded: 'h-[max(0px,calc(var(--map-sheet-space,100dvh)_-_12px))]'
   } as const)[state]
 }
 

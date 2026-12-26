@@ -96,7 +96,7 @@ test('对数橡皮筋阻尼：范围内原样返回、越界对称且严格单�
 
 test('速度惯性吸附判定：快速上下滑翻档、极速直落、低速最近锚点与 reducedMotion 瞬时标记', () => {
   const anchors = resolveMobileSheetAnchors(844, 844)
-  assert.deepEqual(anchors, { collapsed: 0, half: 326, expanded: 832 })
+  assert.deepEqual(anchors, { collapsed: 0, half: 326, expanded: 736 })
   assert.equal(FLICK_VELOCITY_THRESHOLD, 0.45)
   assert.equal(FAST_COLLAPSE_VELOCITY_THRESHOLD, 1.1)
 
@@ -138,7 +138,7 @@ test('速度惯性吸附判定：快速上下滑翻档、极速直落、低速�
   const upFromHalf = resolveSnapState(360, -0.75, anchors, 'half')
   assert.deepEqual(upFromHalf, {
     state: 'expanded',
-    targetHeight: 832,
+    targetHeight: 736,
     instant: false,
     reason: 'flick-up'
   })

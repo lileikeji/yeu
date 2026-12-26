@@ -1,5 +1,5 @@
 <script setup lang="ts">
-const GlassTabBar = defineAsyncComponent(() => import('@thegw/liquidglass-vue').then(module => module.GlassTabBar))
+const GlassTabBar = shallowRef<typeof import('@thegw/liquidglass-vue')['GlassTabBar']>()
 
 interface ShellDockItem {
   to: string
@@ -17,6 +17,7 @@ const props = defineProps<{
 const route = useRoute()
 
 const isMapDock = computed(() => route.path === '/map' || route.path.startsWith('/map/'))
+const mapDisplaySettingsOpen = useState<boolean>('map:display-settings-open', () => false)
 
 /** 面板三态：collapsed / half / expanded，由 /map 页面写。 */
 const sheetState = useState<'collapsed' | 'half' | 'expanded' | 'detached'>('shell-dock-sheet', () => 'collapsed')
@@ -49,11 +50,14 @@ function selectTab(key: string): void {
   if (target) void navigateTo(target.to)
 }
 
-// 同一栏目内重选标签时组件不发更新事件，释放指针后焦点落在选中的按钮上。
+// 重选当前栏目不触发更新事件。仅接受当前轨道内已聚焦的按钮，忽略拖动到其他标签的点击。
 function reselectTab(event: MouseEvent): void {
-  if (!(event.target instanceof Element) || !props.activeKey) return
+  if (event.defaultPrevented || dockInert.value || searching.value || !props.activeKey) return
+  if (!(event.target instanceof Element) || !(event.currentTarget instanceof HTMLElement)) return
   const track = event.target.closest('.bar-track')
-  if (track?.querySelector('[aria-current="page"]:focus')) selectTab(props.activeKey)
+  if (!track || !event.currentTarget.contains(track)) return
+  const current = track.querySelector('button[aria-current="page"]:focus')
+  if (current && (event.target === track || current.contains(event.target))) selectTab(props.activeKey)
 }
 
 async function toggleSearch(open: boolean): Promise<void> {
@@ -122,6 +126,11 @@ function clearSearch(): void {
 
 onMounted(() => {
   dockHydrated.value = true
+  // 分包等待或加载失败时仍保留可操作的基础导航。
+  void import('@thegw/liquidglass-vue').then(
+    module => { GlassTabBar.value = module.GlassTabBar },
+    () => { GlassTabBar.value = undefined }
+  )
 })
 </script>
 
@@ -133,6 +142,7 @@ onMounted(() => {
     :aria-hidden="dockInert ? 'true' : undefined"
   >
     <GlassTabBar
+      v-if="GlassTabBar"
       v-show="!searching"
       inline
       :items="tabs"
@@ -153,6 +163,30 @@ onMounted(() => {
         />
       </template>
     </GlassTabBar>
+    <nav
+      v-else-if="!searching"
+      class="shell-dock-fallback"
+      :aria-label="label"
+    >
+      <button
+        v-for="item in items"
+        :key="item.key"
+        type="button"
+        :aria-current="item.key === activeKey ? 'page' : undefined"
+        @click="selectTab(item.key)"
+      >
+        {{ item.label }}
+      </button>
+      <button
+        v-if="isMapDock"
+        type="button"
+        class="bar-search"
+        aria-label="搜索地图"
+        @click="toggleSearch(true)"
+      >
+        <UIcon name="i-lucide-search" class="size-5" />
+      </button>
+    </nav>
     <div
       v-if="isMapDock && searching"
       class="shell-dock-search"
@@ -201,7 +235,7 @@ onMounted(() => {
       </button>
     </div>
     <div
-      v-if="isMapDock && !searching && dockSheetState === 'collapsed'"
+      v-if="isMapDock && !searching && !mapDisplaySettingsOpen && dockSheetState === 'collapsed'"
       class="shell-locate"
     >
       <LiquidSurface />
@@ -238,6 +272,7 @@ onMounted(() => {
   visibility: hidden;
 }
 
+.shell-dock-fallback,
 .shell-dock-search,
 .glass-tab-bar {
   position: relative;
@@ -245,6 +280,22 @@ onMounted(() => {
   align-items: center;
   height: 100%;
   border-radius: 999px;
+}
+
+.shell-dock-fallback {
+  padding: 4px;
+  background: var(--surface);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 12%);
+}
+
+.shell-dock-fallback button {
+  flex: 1;
+  font-size: 14px;
+}
+
+.shell-dock-fallback [aria-current] {
+  background: var(--ink);
+  color: var(--surface);
 }
 
 .shell-dock-search {
