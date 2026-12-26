@@ -106,6 +106,8 @@ test('收起和展开地点栏时地图始终铺满视口，顶栏外可直接�
   const canvas = page.locator('.maplibregl-canvas')
   const header = page.locator('.site-header')
   await expect(canvas).toBeVisible()
+  await expect(page.getByText('正在载入地图', { exact: true })).toBeHidden({ timeout: 15000 })
+  await expect(page.getByText('地图画面暂时没有显示出来')).toBeHidden()
   for (const width of [1280, 820, 768, 1440]) {
     await page.setViewportSize({ width, height: 800 })
     for (const collapsed of [true, false]) {
@@ -230,8 +232,13 @@ test('三维全景控制条展开路线，夜间弹窗常态与悬停态保持�
   if (!await frame.locator('body[data-night]').count()) await toggleTime()
   await expect(frame.locator('#glassLens')).toHaveCount(0)
   await expect(controls).toHaveAttribute('data-glass-tone', 'dark')
-  await controls.getByText('新区', { exact: true }).click()
-  await expect(controls.getByText('新区', { exact: true })).toHaveAttribute('aria-pressed', 'true')
+  // iframe 处理切换并回传选区后，宿主才会更新按下状态。
+  async function selectArea(label: string) {
+    const button = controls.getByText(label, { exact: true })
+    await button.click()
+    await expect(button).toHaveAttribute('aria-pressed', 'true', { timeout: 15000 })
+  }
+  await selectArea('新区')
   const tours = controls.locator('[data-glass-drop]')
   await expect(tours).toHaveAttribute('inert', '')
   await expect(tours).toHaveCSS('opacity', '0')
@@ -239,7 +246,7 @@ test('三维全景控制条展开路线，夜间弹窗常态与悬停态保持�
   await expect(canvas).toBeVisible()
   const compactGlass = (await canvas.boundingBox())!
   const compact = (await controls.boundingBox())!
-  await controls.getByText('全校', { exact: true }).click()
+  await selectArea('全校')
   await expect(tours).not.toHaveAttribute('inert', '')
   await expect.poll(async () => (await canvas.boundingBox())!.width, { timeout: 15000 })
     .toBeGreaterThan(compactGlass.width + 40)
