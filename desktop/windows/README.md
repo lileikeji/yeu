@@ -1,6 +1,6 @@
 # 湖畔 · 仰恩 0.14
 
-[Windows 版下载与安装](https://yx.huiliyill.cn/lakeside.html)　·　[发布页](https://github.com/lileikeji/yeu/releases/tag/lakeside-v0.14)
+[Windows 版下载与安装](https://yx.huiliyill.cn/lakeside.html)　·　[发布页](https://github.com/lileikeji/yeu/releases/tag/lakeside-v0.15)
 
 Windows 10/11 x64，使用本机 Vulkan 显卡渲染。安装时在临时目录重建 144 个高清地表分区，再由安装程序写入游戏目录。临时目录和目标目录各预留 4 GB，同盘预留 8 GB。安装后从开始菜单打开游戏，按回车进入，按 F2 调整画质。可从 Windows 已安装的应用中卸载。
 
@@ -16,7 +16,7 @@ $out = (New-Item -Type Directory ..\lakeside-build).FullName
 python desktop/windows/stage.py $src $out
 python -m PyInstaller --onedir --noconsole --noupx --name BakeGround --specpath $out --workpath "$out/obj" --distpath "$out/pack" --exclude-module matplotlib --exclude-module scipy --exclude-module pandas --exclude-module torch --exclude-module PIL --exclude-module tkinter --exclude-module IPython --exclude-module pytest --exclude-module setuptools --exclude-module PyQt5 --exclude-module PySide6 desktop/windows/ground.py
 ISCC "/DStage=$out\pack" desktop/windows/lakeside.iss
-Get-FileHash "$out\pack\output\YEU-Lakeside-0.14-Setup.exe" -Algorithm SHA256
+Get-FileHash "$out\pack\output\YEU-Lakeside-0.15-Setup.exe" -Algorithm SHA256
 ```
 
 发布时将安装器及同名 .sha256 校验文件作为 GitHub Release 附件上传。安装后检查 ground 下所有分区的哈希、桌面和开始菜单快捷方式、游戏启动、骑行追逐及卸载。网页入口源文件是 scripts/campus-3d-src/v8-embed.js 和 v8-embed.css，更新后同步 public/campus-3d/v8/index.html。
