@@ -235,10 +235,13 @@ test('三维全景控制条展开路线，夜间弹窗常态与悬停态保持�
   const tours = controls.locator('[data-glass-drop]')
   await expect(tours).toHaveAttribute('inert', '')
   await expect(tours).toHaveCSS('opacity', '0')
+  await expect(controls).toHaveCSS('padding-right', '3px')
   const compact = (await controls.boundingBox())!
   await controls.getByText('全校', { exact: true }).click()
-  await expect.poll(async () => (await controls.boundingBox())!.width).toBeGreaterThan(compact.width + 40)
+  await expect(tours).not.toHaveAttribute('inert', '')
+  await expect(controls).toHaveCSS('padding-right', '53px', { timeout: 15000 })
   const expanded = (await controls.boundingBox())!
+  expect(expanded.width).toBeGreaterThan(compact.width + 40)
   expect(expanded.x + expanded.width).toBeLessThan((await frame.locator('#nav').boundingBox())!.x)
   const modal = frame.locator('#modal')
   const close = async () => {
@@ -362,6 +365,12 @@ test('三维校园独占全屏，主题同步后返回二维保留地点栏状�
     const menu = page.locator('[data-glass-popup]:has(.campus-action-item)')
     await expect(menu).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
     await expect(menu).toHaveCSS('box-shadow', 'none')
+    await expect.poll(() => menu.evaluate(el => {
+      const canvas = el.querySelector('canvas')
+      const shadow = el.querySelector('[data-glass-card-shadow]')
+      return !!canvas?.clientWidth || (!!shadow && getComputedStyle(shadow).backgroundColor !== 'rgba(0, 0, 0, 0)'
+        && Number(getComputedStyle(shadow).opacity) > 0.9)
+    })).toBe(true)
     await expect.poll(() => menu.evaluate(el => el.getBoundingClientRect().right)).toBeLessThan(compass.x)
     await page.keyboard.press('Escape')
     await expect(more).toBeFocused()

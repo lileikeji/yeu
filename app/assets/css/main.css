@@ -102,8 +102,7 @@ body *::-webkit-scrollbar-thumb {
 
 /* 首次绘制前沿用组件实时计算的轮廓和透明度，画布接管后立即退场。 */
 [data-glass-popup]:not([data-glass-off]) > canvas:not([width]) ~ [data-glass-card-shadow] {
-  background: var(--map-glass);
-  backdrop-filter: blur(14px);
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
 }
 
 body [data-glass-popup][data-glass-off] {

@@ -1763,7 +1763,7 @@ body:has(#return2d:not([hidden])) {
   #modal.widePhoto .dialogHead .plain { background:var(--card); color:var(--ink) }
   #modal #photoLegend span { color:var(--muted) }
   #modal #photoLegend em { color:var(--accent) }
-  #modal #roll { scrollbar-color:var(--muted) transparent }
+  #workspace .roomsList, #modal #roll { scrollbar-color:var(--muted) transparent }
   #modal .miniSlide:is(.on,:hover) { border-color:var(--accent) }
   #modal #wanderMap g[data-act] circle { fill:var(--surface); stroke:var(--ink) }
   #modal #wanderMap g[data-act] text { fill:var(--ink) }
@@ -1771,13 +1771,15 @@ body:has(#return2d:not([hidden])) {
   #modal #wanderMap g[data-act]:hover text { fill:var(--surface) }
   #modal :is(.photoScreen button,#albumN) { background:var(--card); color:var(--ink); border-color:var(--line); backdrop-filter:var(--frost) }
   #modal .photoScreen button:is(:hover,:focus-visible) { background:var(--surface) }
-  :is(#workspace,#modal) .planMap { background:var(--highlight) }
-  :is(#workspace,#modal) .planMap .slab { fill:var(--surface); stroke:var(--muted) }
-  :is(#workspace,#modal) .planMap :is(.planCell,.stair) { fill:var(--highlight); stroke:var(--line) }
-  :is(#workspace,#modal) .planMap .planCell:is(:hover,.active) { fill:var(--accent) }
-  :is(#workspace,#modal) .planMap .planText { fill:var(--ink) }
-  :is(#workspace,#modal) .planMap g:has(.planCell:is(:hover,.active)) .planText { fill:var(--surface) }
-  #workspace :is(.stats span,.crumbCard button,.roomRow,.evidence,.thumb,.currentFloor) { border-color:var(--line) }
+  .planMap {
+    background:var(--highlight);
+    .slab { fill:var(--surface); stroke:var(--muted) }
+    :is(.planCell,.stair) { fill:var(--highlight); stroke:var(--line) }
+    .planCell:is(:hover,.active) { fill:var(--accent) }
+    .planText { fill:var(--ink) }
+    g:has(.planCell:is(:hover,.active)) .planText { fill:var(--surface) }
+  }
+  #workspace :is(.floorsList button,.stats span,.crumbCard button,.roomRow,.evidence,.thumb,.currentFloor) { border-color:var(--line) }
   #workspace :is(.roomRow.selected,.roomRow:hover) :is(strong,small,svg) { color:var(--ink) }
   #workspace .compass::after { background:var(--muted) }
   #workspace .compass i { background:var(--surface) }
@@ -1791,20 +1793,16 @@ body:has(#return2d:not([hidden])) {
   }
   #workspace :is(.roomPin span,.statusDot) { background: currentColor }
   #workspace .line { background: var(--line) }
-  #workspace .floorsList button { border-color: var(--line) }
-  #workspace .floorsList button:hover { background: var(--highlight) }
-  #workspace .small, #modal :is(.walkNote,#badSite:not(.warn)) { color: var(--muted) }
-  #workspace .roomsList { scrollbar-color: var(--muted) transparent }
+  #modal :is(.walkNote,#badSite:not(.warn)) { color: var(--muted) }
   #workspace #stick { background: var(--card); border-color: var(--line); box-shadow: var(--shadow) }
   #workspace #stick b { background: var(--ink); border-color: var(--surface); box-shadow: var(--small) }
   #workspace #stick span::before, #workspace #stick span::after { background: var(--line) }
-  #workspace :is(#instructions,.disclaimer,.lakeTitle) { color: var(--night-ink, CanvasText) }
   #workspace #bottomShade { background: linear-gradient(transparent, rgb(0 0 0 / 30%)) }
-  #workspace :is(.disclaimer,#instructions,.lakeTitle) { text-shadow: 0 1px 4px rgb(0 0 0 / 85%) }
+  #workspace :is(.disclaimer,#instructions,.lakeTitle) { color:var(--night-ink, CanvasText); text-shadow: 0 1px 4px rgb(0 0 0 / 85%) }
   #workspace :is(.tool,.disc)[data-tip]:hover::before { background: var(--ink); color: var(--surface) }
   #head :is(.headBtn:hover,#campusActions #playLaunch), #workspace :is(.tool,.crumbCard button:hover) { color: var(--accent) }
   #head .headBtn:hover, #workspace .crumbCard button:hover { background: var(--highlight) }
-  #modal :is(.indexNav,.tourStart,.placeTile img,.guideTile img,.walkList button,.walkList i) { background: var(--highlight); color: var(--ink) }
+  #modal :is(.indexNav,.tourStart,.placeTile img,.guideTile img) { background: var(--highlight); color: var(--ink) }
   #modal :is(.indexNav:hover,.tourStart .primary,.walkList button:hover,.walkList button.active) { background: var(--accent); color: var(--surface) }
   #head #nav.routeNav :is(.tourHere,.tourHere b,button:hover) { background:var(--highlight); color:var(--ink) }
   #head #nav.routeNav .tourForward { background:var(--accent) !important; color:var(--surface) }
@@ -1876,17 +1874,7 @@ body:has(#return2d:not([hidden])) {
     #head #rightHead { right:48px }
     #head #rightHead #searchOpen { width:auto; gap:4px; padding-inline:9px }
     #head #searchOpen::after { content:'搜建筑'; white-space:nowrap }
-    #workspace #upper:has(.beginWalk) {
-      left:calc(var(--edge) + 92px); align-items:center; height:40px; padding:2px; gap:2px;
-      background:var(--card); border:1px solid var(--line); box-shadow:var(--shadow);
-      border-radius:24px; backdrop-filter:var(--frost);
-    }
-    #workspace #upper :is(.toc,.group,.group button) {
-      height:34px; min-height:0; padding-inline:8px; border-radius:20px; font-size:13px;
-      background:transparent; border:0; box-shadow:none; backdrop-filter:none;
-    }
-    #workspace #upper .group { padding:0; gap:0 }
-    #workspace #upper :is(.group button.active,button:hover) { background:var(--highlight); color:var(--accent) }
+    #workspace #upper:has(.beginWalk) { left:calc(var(--edge) + 92px) }
     #workspace #tools { gap:8px; right:var(--right) }
     #workspace #tools .toolbox { padding:3px; border-radius:24px; gap:1px }
     #workspace #tools .tool { width:40px; height:40px; border-radius:50% }
