@@ -101,7 +101,7 @@ function onSubmit() {
 .mobile-search[data-variant='home'] {
   height: 38px;
   padding: 0 12px;
-  border-radius: 12px;
+  border-radius: 999px;
   background: var(--surface-sunken);
   transition: box-shadow var(--motion-quick, 120ms) linear;
 }
@@ -120,7 +120,7 @@ function onSubmit() {
   height: 48px;
   padding: 0;
   border: 0;
-  border-radius: 14px;
+  border-radius: 999px;
   background: transparent;
 }
 
@@ -128,7 +128,7 @@ function onSubmit() {
   margin: var(--mobile-search-body-inset, 0);
   padding: 0 0 0 14px;
   border: 1px solid color-mix(in oklab, var(--ink) 14%, transparent);
-  border-radius: 14px;
+  border-radius: inherit;
   background: color-mix(in srgb, var(--surface) 48%, transparent);
 }
 
@@ -192,9 +192,9 @@ function onSubmit() {
   height: 48px;
   margin: 0;
   border: 0;
-  border-radius: 14px;
-  background: var(--ink);
-  color: var(--surface);
+  border-radius: 999px;
+  background: var(--map-highlight);
+  color: var(--map-accent);
   font-size: 18px;
   cursor: pointer;
   transition:
@@ -203,7 +203,7 @@ function onSubmit() {
 }
 
 .mobile-search__filter:active {
-  background: color-mix(in oklab, var(--ink) 82%, var(--surface));
+  background: color-mix(in srgb, var(--color-green-500) 20%, var(--surface));
   transform: scale(0.95);
 }
 

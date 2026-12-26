@@ -31,7 +31,7 @@ test('地图与其他页面共用单行导航，搜索与导航互斥', () => {
   assert.match(dock, /height: var\(--mobile-nav-height\)/)
   assert.match(dock, /env\(safe-area-inset-bottom\)/)
   assert.match(css, /--mobile-nav-height: 3\.5rem;/)
-  assert.match(layout, /<LiquidSurface v-if="mobileShell"/)
+  assert.match(layout, /<LiquidSurface :live="isMapPage"/)
 })
 
 test('搜索行定位钮：只渲染不持逻辑，aria-pressed 跟共享态、点击发 locate 命令', () => {
@@ -107,91 +107,19 @@ test('移动端底栏为 4 项（首页/地图/办事/生活），我的入口�
   assert.match(layout, /:aria-current="isMeSection \? 'page' : undefined"/)
 })
 
-test('面板从按钮原点放大：无 clip-path、复用全局弹簧 token、仅过渡 transform 与 opacity', () => {
-  assert.doesNotMatch(mapPage, /clip-path/, '不允许重新引入 clip-path')
-  assert.doesNotMatch(mapPage, /height: 110px !important;/, '面板不靠钉高做 bloom')
-  assert.match(
-    mapPage,
-    /\.map-workspace\[data-sheet-bloom='on'\] \.map-sheet-stage > aside\.map-glass-sheet \{[\s\S]{0,240}?transform-origin: var\(--sheet-origin-x, 50%\) var\(--sheet-origin-y, 100%\);[\s\S]{0,200}?transform: translate3d\(var\(--sheet-tx, 0px\), var\(--sheet-ty, 24px\), 0\) scale\(var\(--sheet-scale, 0\.74\), var\(--sheet-scale-y, 0\.68\)\);[\s\S]{0,120}?opacity: 0;[\s\S]{0,80}?transition: none;/,
-    '首帧没有缩到按钮原点（origin/scale/opacity 不全）'
-  )
-  assert.match(
-    mapPage,
-    /\.map-workspace\[data-sheet-bloom='off'\] \.map-sheet-stage > aside\.map-glass-sheet \{[\s\S]{0,240}?transform: translate3d\(0, 0, 0\) scale\(1, 1\);[\s\S]{0,120}?opacity: 1;[\s\S]{0,220}?transform var\(--dur-spring-sheet, 440ms\) var\(--ease-sheet\),/,
-    '放大相缺兜底档：linear() 不可用时还得有一条 cubic-bezier 过渡'
-  )
-  assert.match(
-    mapPage,
-    /@supports \(transition-timing-function: linear\(0, 1\)\) \{\s*\.map-workspace\[data-sheet-bloom='off'\] \.map-sheet-stage > aside\.map-glass-sheet \{\s*transition:\s*transform var\(--dur-spring-sheet, 440ms\) var\(--ease-spring-sheet\),\s*opacity 200ms var\(--ease-soft-fade\);/,
-    '放大相必须走全局 --dur-spring-sheet / --ease-spring-sheet，且移除 border-radius 与 height 过渡'
-  )
-  assert.match(mapPage, /const sheetBlooming = ref\(false\)/)
-  assert.match(mapPage, /:data-sheet-bloom="sheetBlooming \? 'on' : 'off'"/)
-  const utilitiesBlocks = [...mapPage.matchAll(/@layer utilities \{[\s\S]*?\r?\n\}/g)].map(match => match[0])
-  assert.ok(utilitiesBlocks.length > 0, '页面里找不到 @layer utilities 块')
-  for (const block of utilitiesBlocks) {
-    assert.doesNotMatch(block, /data-sheet-bloom/, 'bloom 规则不能进 utilities 层')
-  }
-  assert.match(mapPage, /if \(previous === 'collapsed' && state !== 'collapsed'\) \{/)
-  assert.match(mapPage, /if \(Date\.now\(\) - sheetDragEndedAt < 240\) return/)
-  assert.match(mapPage, /if \(mapSheetView\.value === 'bus'\) return/)
-  assert.match(mapPage, /window\.matchMedia\?\.\('\(prefers-reduced-motion: reduce\)'\)/)
+test('搜索胶囊避开键盘，聚焦时只显示外层圆角焦点环', () => {
+  assert.ok(dock.includes("window.visualViewport"))
+  assert.ok(dock.includes("viewport.removeEventListener('resize', measure)"))
+  assert.match(dock, /shell-dock-search input \{\s*outline: none/)
+  assert.match(dock, /shell-dock-search:focus-within \{\s*outline: 2px solid var\(--map-accent\)/)
+  assert.ok(dock.includes("--bar-active: var(--map-accent)"))
+  assert.ok(dock.includes("--bar-highlight: var(--map-highlight)"))
 })
 
 test('F-42 之二：/login 也算「我的」，回跳登录页不丢选中（T-033 R7）', () => {
   assert.match(layout, /prefix: '\/login', key: 'me'/)
   assert.match(layout, /prefix: '\/me', key: 'me'/)
   assert.match(layout, /prefix: '\/feedback', key: 'me'/)
-})
-
-test('收起＝一相 CSS 过渡：复用全局 liquid-out 曲线且移除 border-radius 过渡', () => {
-  assert.match(mapPage, /type SheetCollapsePhase = 'off' \| 'on'/)
-  assert.match(mapPage, /:data-sheet-collapse="sheetCollapsePhase"/)
-  const at = mapPage.indexOf('[data-sheet-collapse=\'on\']')
-  assert.ok(at > 0, '收起相位缺失：面板会直接塌掉')
-  const rule = mapPage.slice(at, at + 640)
-  assert.match(rule, /transform-origin: var\(--sheet-origin-x, 50%\) var\(--sheet-origin-y, 100%\);/)
-  assert.match(rule, /scale\(var\(--sheet-exit-scale, 0\.12\), var\(--sheet-exit-scale-y, 0\.12\)\)/)
-  assert.match(rule, /opacity: 0;/)
-  assert.doesNotMatch(rule, /border-radius/, '收起相不再动画 border-radius')
-  assert.match(
-    mapPage,
-    /@supports \(transition-timing-function: linear\(0, 1\)\) \{\s*\.map-workspace\[data-sheet-collapse='on'\] \.map-sheet-stage > aside\.map-glass-sheet \{\s*transition:\s*transform var\(--dur-liquid-out, 340ms\) var\(--ease-liquid-out\),\s*opacity 140ms linear 200ms;/,
-    '收起相必须复用全局 --dur-liquid-out / --ease-liquid-out 且延后淡出'
-  )
-  assert.match(rule, /transform var\(--dur-liquid-out, 340ms\) var\(--ease-sheet\),/, '收起相缺旧内核兜底档')
-  // 全局 main.css 收口弹簧曲线，地图页不再重复定义局部 --ease-spring-sheet
-  assert.equal((mapPage.match(/--ease-spring-sheet:/g) ?? []).length, 0)
-  assert.match(css, /--ease-spring-sheet: linear\(0, 0\.264 6%, /)
-  assert.doesNotMatch(mapPage, /cubic-bezier\(0\.(22|36)/, '面板进出不留裸写贝塞尔曲线')
-  assert.match(mapPage, /\[data-sheet-bloom='off'\]\[data-sheet-collapse='off'\] \.map-sheet-stage:not\(\[data-stage-closing='on'\]\) > aside\.map-glass-sheet \{\s*transition:[\s\S]{0,200}?transform var\(--dur-spring-sheet, 440ms\) var\(--ease-spring-sheet\),/)
-  assert.doesNotMatch(rule, /height \d+ms var\(--ease-sheet\)/)
-  assert.match(mapPage, /height: var\(--sheet-collapse-h, 326px\) !important;/)
-  assert.match(mapPage, /@layer utilities \{[\s\S]{0,260}?\[data-sheet-collapse='on'\][\s\S]{0,120}?height: var\(--sheet-collapse-h, 326px\) !important;/)
-  assert.doesNotMatch(mapPage, /sheetCollapseFrame|sheetCollapseTimer|teardownSheetCollapse/)
-  assert.match(mapPage, /const sheetCollapseHeight = ref<number \| null>\(null\)/)
-  assert.ok((mapPage.match(/prefers-reduced-motion: reduce/g) ?? []).length >= 2, '收起少了 reduce 短路')
-  assert.match(mapPage, /mapSheetView\.value === 'bus'/)
-  assert.match(mapPage, /Date\.now\(\) - sheetDragEndedAt < 240/)
-})
-test('F-47 面板动效原点跟着指针走：--sheet-origin-x / --sheet-scale / pointerdown 记录（T-046 R2）', () => {
-  assert.match(mapPage, /const sheetMotionAnchor = shallowRef<\{ x: number, y: number \} \| null>\(null\)/)
-  assert.match(mapPage, /function rememberSheetMotionAnchor\(event: PointerEvent\): void/)
-  assert.match(mapPage, /window\.addEventListener\('pointerdown', rememberSheetMotionAnchor, \{ capture: true, passive: true \}\)/)
-  assert.match(mapPage, /function syncSheetMotionOrigin\(anchor\?: \{ x: number, y: number \} \| null\): void/)
-  // 收起原点改为纯 CSS 常量（右下角箭头中心），不再读最后一次指针位置（m06190）
-  assert.match(mapPage, /syncSheetMotionOrigin\(sheetBloomAnchor\.value \?\? sheetMotionAnchor\.value\)/)
-  // 原点/缩放从 workspace 变量下发，TS 常量与 CSS 变量同值
-  assert.match(mapPage, /'--sheet-origin-x': sheetOriginCss, '--sheet-origin-y': sheetOriginYCss/)
-  assert.match(mapPage, /'--sheet-scale': String\(SHEET_MOTION_SCALE\)/)
-  // 只剩入场两态用它（收起改成纯 CSS 常量原点）
-  assert.equal((mapPage.match(/transform-origin: var\(--sheet-origin-x, 50%\) var\(--sheet-origin-y, 100%\);/g) ?? []).length, 3)
-  // 入场只在 bloom on 用一次（两轴缩放，0.9 / 0.82）；收起同样一次（0.12 / 0.12）
-  assert.equal((mapPage.match(/scale\(var\(--sheet-scale, 0\.74\), var\(--sheet-scale-y, 0\.68\)\)/g) ?? []).length, 1)
-  assert.equal((mapPage.match(/scale\(var\(--sheet-exit-scale, 0\.12\), var\(--sheet-exit-scale-y, 0\.12\)\)/g) ?? []).length, 1)
-  // 旧写法（固定 84px origin + 0.86 缩放）必须清干净：缩放差只有 14%，用户读成「往底下沉」
-  assert.doesNotMatch(mapPage, /transform-origin: 50% calc\(100% - 84px\);/)
-  assert.doesNotMatch(mapPage, /transform: scale\(0\.86\);/)
 })
 
 test('F-46a 桌面端清掉底部渐隐 mask（T-033 R8 · CR-1）', () => {
@@ -214,7 +142,7 @@ test('F-46b 输入法组词期间不发布中间态（T-033 R8 · CR-2）', () =
 
 test('F-46c 展开态 dock 对键盘不可达（T-033 R8 · CR-3）', () => {
   // 状态源必须是水合门后的 dockSheetState，退回裸 sheetState 会再出 hydration mismatch
-  assert.match(dock, /const dockInert = computed\(\(\) => isMapDock\.value && dockSheetState\.value === 'expanded'\)/)
+  assert.match(dock, /const dockInert = computed\(\(\) => isMapDock\.value && dockSheetState\.value !== 'collapsed'\)/)
   assert.doesNotMatch(dock, /dockInert = computed\(\(\) => isMapDock\.value && sheetState\.value === 'expanded'\)/)
   assert.match(dock, /:inert="dockInert"/)
   assert.match(dock, /:aria-hidden="dockInert \? 'true' : undefined"/)
@@ -234,9 +162,5 @@ test('F-52 进页面默认收起不播动效：抬起钮只认真实手势，初
   assert.ok(raiseAt > 0, '缺少 raiseSheet')
   const raiseBody = dock.slice(raiseAt, raiseAt + 500)
   assert.match(raiseBody, /if \(ev && !ev\.isTrusted\) return/, '抬起钮只能被真实手势触发')
-  assert.match(mapPage, /const skipInitialSheetCollapse = ref\(false\)/, '缺少首帧跳过收起相位的开关')
-  const flagAt = mapPage.indexOf('skipInitialSheetCollapse.value = true')
-  assert.ok(flagAt > 0, '挂载时没有设置首帧开关')
-  assert.ok(flagAt < mapPage.indexOf('sheetHydrated.value = true', flagAt), '开关必须先于水合打开设好')
-  assert.match(mapPage, /if \(skipInitialSheetCollapse\.value\) \{\r?\n\s+skipInitialSheetCollapse\.value = false\r?\n\s+return\r?\n\s+\}/, '收起 watcher 必须消费这个开关')
+  assert.match(mapPage, /shellDockCommand.value.seq === dockCommandSeqOnMount[\s\S]{0,100}mobileSheetState.value = 'collapsed'[\s\S]{0,30}sheetHydrated.value = true/)
 })

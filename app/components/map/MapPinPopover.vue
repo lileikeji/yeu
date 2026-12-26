@@ -981,7 +981,7 @@ function onToggle(event: Event): void {
   justify-content: center;
   gap: 4px;
   height: 32px;
-  border-radius: 8px;
+  border-radius: 999px;
   border: 1px solid var(--color-zinc-200, #e4e4e7);
   padding: 0 11px;
   font-size: 11.5px;
@@ -994,12 +994,6 @@ function onToggle(event: Event): void {
 .pin-popover__action--primary {
   flex: 1 1 auto;
   border-color: transparent;
-  background: var(--pin-accent);
-  color: var(--surface);
-}
-
-.pin-popover[data-tone='bus'] .pin-popover__action--primary {
-  color: var(--bus-accent-ink);
 }
 
 .pin-popover__action--icon {
@@ -1156,12 +1150,6 @@ function onToggle(event: Event): void {
 :global(.dark .pin-popover__action--icon) {
   background: var(--color-zinc-800, #27272a);
   border-color: transparent;
-}
-
-/* 深色：主按钮浅底深字，保证对比度 */
-:global(.dark .pin-popover__action--primary) {
-  background: var(--color-zinc-100, #f4f4f5);
-  color: var(--color-zinc-900, #18181b);
 }
 
 :global(.dark .pin-popover__close:active) {

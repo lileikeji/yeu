@@ -5,7 +5,6 @@ import test from 'node:test'
 import { resolveSheetBackAction, resolveSheetHistorySync } from '../app/utils/map-presentation'
 
 const pageSource = readFileSync(resolve('app/pages/map/index.vue'), 'utf8')
-const presentationSource = readFileSync(resolve('app/utils/map-presentation.ts'), 'utf8')
 const componentSource = readFileSync(resolve('app/components/MapTransitPanel.vue'), 'utf8')
 const sheetSource = componentSource.slice(0, componentSource.indexOf('v-else-if="!open"'))
 
@@ -94,10 +93,7 @@ test('桌面浮层行为不变：overlay 分支与既有限高原样', () => {
 })
 
 test('修正 01 F1+05：抽屉在 400 半屏内铺满，不再把面板顶到 548', () => {
-  // 修正 02：transit 视图改走自己的高度助手（半屏 400 / 展开 548），不再和列表视图共用 326。
-  assert.match(pageSource, /mapSheetView === 'transit'\s*\?\s*resolveTransitSheetHeightClass\(mobileSheetState\)/)
-  assert.match(presentationSource, /half: 'max-md:!h-\[min\(400px,max\(0px,min\(548px,calc\(var\(--map-sheet-space,100dvh\)_-_0\.75rem\)\)\)\)\]'/)
-  assert.match(presentationSource, /expanded: 'max-md:!h-\[max\(0px,min\(548px,calc\(var\(--map-sheet-space,100dvh\)_-_0\.75rem\)\)\)\]'/)
+  assert.ok(pageSource.includes(":view=\"mapSheetView\""))
   assert.match(pageSource, /function handleTransitDrawerChange\(open: boolean\): void \{/)
   assert.doesNotMatch(pageSource, /transitDrawerRaised\.value = true/)
   assert.match(pageSource, /@update:drawer-open="handleTransitDrawerChange\(\$event\)"/)
@@ -147,9 +143,6 @@ test('修正 04：时刻表抽屉带过渡、表头吸附，下一班不再被�
 })
 
 test('修正 07：校外公交一折叠就退回地点视图，面板消失后不会卡在 transit 上', () => {
-  assert.match(
-    pageSource,
-    /watch\(mobileSheetState, \(state\) => \{\r?\n {2}if \(state !== 'collapsed'\) return\r?\n {2}if \(sheetSettling\.value\) return\r?\n {2}if \(mapSheetView\.value !== 'transit'\) return\r?\n {2}mapSheetView\.value = 'sections'\r?\n\}\)/
-  )
-  assert.match(pageSource, /pending === 'reset-transit' && mapSheetView\.value === 'transit' && mobileSheetState\.value === 'collapsed'/)
+  assert.ok(pageSource.includes("if (state === 'collapsed') mapSheetView.value = 'sections'"))
+  assert.match(pageSource, /function closeMapSheet[\s\S]{0,200}transitDrawerOpen.value = false/)
 })

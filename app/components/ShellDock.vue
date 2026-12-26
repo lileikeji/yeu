@@ -20,13 +20,13 @@ const isMapDock = computed(() => route.path === '/map' || route.path.startsWith(
 const mapDisplaySettingsOpen = useState<boolean>('map:display-settings-open', () => false)
 
 /** 面板三态：collapsed / half / expanded，由 /map 页面写。 */
-const sheetState = useState<'collapsed' | 'half' | 'expanded' | 'detached'>('shell-dock-sheet', () => 'collapsed')
+const sheetState = useState<'collapsed' | 'half' | 'expanded'>('shell-dock-sheet', () => 'collapsed')
 /**
  * T-033 R3：水合门。SSR 与客户端首帧必须同态 —— 页面在 setup 里写入的 sheetState（half/expanded）
  * 只在水合完成后才反映到 class 上，否则 Vue 报 Hydration class mismatch。
  */
 const dockHydrated = ref(false)
-const dockSheetState = computed<'collapsed' | 'half' | 'expanded' | 'detached'>(() =>
+const dockSheetState = computed<'collapsed' | 'half' | 'expanded'>(() =>
   dockHydrated.value ? sheetState.value : 'collapsed'
 )
 
@@ -41,7 +41,28 @@ const dockCommand = useState<{ kind: 'idle' | 'raise-sheet' | 'search-submit' | 
 )
 
 const tabs = computed(() => props.items.map(item => ({ value: item.key, label: item.label })))
-const searching = ref(false)
+const searching = useState('map:searching', () => false)
+
+watch(searching, (open, _, cleanup) => {
+  const viewport = window.visualViewport
+  if (!open || !viewport) return
+  const style = document.documentElement.style
+  const measure = () => {
+    style.setProperty('--map-visible-height', viewport.height + 'px')
+    style.setProperty('--map-visible-top', viewport.offsetTop + 'px')
+  }
+  measure()
+  viewport.addEventListener('resize', measure)
+  viewport.addEventListener('scroll', measure)
+  cleanup(() => {
+    viewport.removeEventListener('resize', measure)
+    viewport.removeEventListener('scroll', measure)
+    style.removeProperty('--map-visible-height')
+    style.removeProperty('--map-visible-top')
+  })
+})
+
+onBeforeUnmount(() => { searching.value = false })
 const input = ref<HTMLInputElement>()
 const root = ref<HTMLElement>()
 
@@ -63,7 +84,7 @@ function reselectTab(event: MouseEvent): void {
 async function toggleSearch(open: boolean): Promise<void> {
   searching.value = open
   await nextTick()
-  if (open) input.value?.focus()
+  if (open) input.value?.focus({ preventScroll: true })
   else root.value?.querySelector<HTMLButtonElement>('.bar-search')?.focus()
 }
 
@@ -72,7 +93,7 @@ watch(isMapDock, () => {
 })
 
 /** T-033 R8（CR-3）：面板展开时 dock 视觉上消失，键盘焦点也必须离开 —— 否则 Tab 会走进看不见的按钮。 */
-const dockInert = computed(() => isMapDock.value && dockSheetState.value === 'expanded')
+const dockInert = computed(() => isMapDock.value && dockSheetState.value !== 'collapsed')
 
 watch(dockInert, (inert) => {
   if (!inert || typeof document === 'undefined') return
@@ -138,6 +159,7 @@ onMounted(() => {
   <div
     ref="root"
     class="shell-dock-root md:hidden"
+    :class="{ 'shell-dock-root--searching': isMapDock && searching }"
     :inert="dockInert"
     :aria-hidden="dockInert ? 'true' : undefined"
   >
@@ -238,7 +260,11 @@ onMounted(() => {
       v-if="isMapDock && !searching && !mapDisplaySettingsOpen && dockSheetState === 'collapsed'"
       class="shell-locate"
     >
-      <LiquidSurface />
+      <button type="button" class="shell-explore" aria-label="展开我的地图" @click="raiseSheet">
+        <LiquidSurface />
+        <UIcon name="i-lucide-list" class="size-4" />
+        我的地图
+      </button>
       <button
         type="button"
         class="shell-search-locate"
@@ -248,6 +274,7 @@ onMounted(() => {
         :disabled="dockLocating"
         @click="requestLocate"
       >
+        <LiquidSurface />
         <UIcon
           :name="dockTracking ? 'i-lucide-locate-fixed' : 'i-lucide-locate'"
           class="size-5"
@@ -294,19 +321,46 @@ onMounted(() => {
 }
 
 .shell-dock-fallback [aria-current] {
-  background: var(--ink);
-  color: var(--surface);
+  background: var(--map-highlight);
+  color: var(--map-accent);
+}
+
+.shell-dock-root--searching {
+  top: calc(var(--map-visible-top, 0px) + var(--header-height) + 8px);
+  bottom: auto;
 }
 
 .shell-dock-search {
   padding-inline: 6px;
+  background: var(--map-glass);
+}
+
+.shell-dock-search:focus-within {
+  outline: 2px solid var(--map-accent);
+  outline-offset: 1px;
+  box-shadow: 0 0 0 4px var(--surface);
+}
+
+.shell-dock-search input {
+  outline: none;
+  box-shadow: none;
 }
 
 .shell-locate {
-  position: absolute;
-  bottom: calc(100% + 7.5rem);
-  right: 2px;
-  border-radius: 50%;
+  position: fixed;
+  bottom: calc(var(--mobile-nav-height) + var(--mobile-dock-inset) + env(safe-area-inset-bottom) + 60px);
+  right: 12px;
+  display: grid;
+  justify-items: end;
+  gap: 8px;
+  border-radius: 999px;
+}
+
+.shell-explore {
+  gap: 4px;
+  padding-inline: 12px;
+  font-size: 13px;
+  font-weight: 600;
 }
 
 .shell-dock-root button {
@@ -320,25 +374,18 @@ onMounted(() => {
   cursor: pointer;
 }
 
-.shell-dock-root :focus-visible {
+.shell-dock-root button:focus-visible {
   outline: 2px solid currentColor;
   outline-offset: -3px;
 }
 
 /* GlassTabBar 的测量以轨道和各选项的真实边界为准。 */
 .glass-tab-bar {
-  --bar-active: #005741;
-  --bar-highlight: rgb(0 105 72 / 12%);
+  --bar-active: var(--map-accent);
+  --bar-highlight: var(--map-highlight);
   isolation: isolate;
-  color: #161d29;
+  color: var(--ink);
   user-select: none;
-}
-
-.dark .glass-tab-bar:not([data-glass-tone=light]),
-.glass-tab-bar[data-glass-tone=dark] {
-  --bar-active: #a3ffdf;
-  --bar-highlight: rgb(108 254 194 / 12%);
-  color: #f3f6fc;
 }
 
 .glass-tab-bar .bar-track {

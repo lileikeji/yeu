@@ -60,12 +60,12 @@ const navigationTooltip = computed(() => {
 
 <template>
   <section
-    class="hidden md:absolute md:bottom-12 md:left-4 md:z-20 md:block md:max-h-[min(52vh,26rem)] md:w-[min(24rem,calc(100%-2rem))] md:overflow-y-auto md:rounded-lg md:border md:border-zinc-200 dark:md:border-zinc-800 md:p-4 md:shadow-xl"
+    :class="props.variant === 'mobile' ? 'mb-3 p-2' : 'hidden md:absolute md:bottom-12 md:left-4 md:z-20 md:block md:max-h-[min(52vh,26rem)] md:w-[min(24rem,calc(100%-2rem))] md:overflow-y-auto md:rounded-3xl md:border md:border-zinc-200 dark:md:border-zinc-800 md:p-4 md:shadow-xl'"
     aria-live="polite"
     @pointerdown.stop
     @mousedown.stop
   >
-    <LiquidSurface class="overflow-clip" />
+    <LiquidSurface v-if="variant === 'desktop'" class="overflow-clip" />
     <div
       class="flex items-start"
       :class="props.variant === 'mobile' ? 'justify-between gap-3' : 'justify-between gap-4'"
@@ -236,9 +236,9 @@ const navigationTooltip = computed(() => {
             icon="i-lucide-route"
             label="规划步行路线"
             color="primary"
-            variant="solid"
+            variant="ghost"
             size="sm"
-            class="min-h-11 w-full justify-center"
+            class="map-primary rounded-full min-h-11 w-full justify-center"
             :loading="props.routePlanning"
             :disabled="props.routePlanning || !props.canPlanRoute"
             @click="emit('planRoute')"
@@ -249,9 +249,9 @@ const navigationTooltip = computed(() => {
           icon="i-lucide-route"
           label="规划步行路线"
           color="primary"
-          variant="solid"
+          variant="ghost"
           size="sm"
-          class="min-h-11 w-full justify-center"
+          class="map-primary rounded-full min-h-11 w-full justify-center"
           :loading="props.routePlanning"
           :disabled="props.routePlanning || !props.canPlanRoute"
           @click="emit('planRoute')"

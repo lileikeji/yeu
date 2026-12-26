@@ -230,7 +230,7 @@ test('地图显示设置可切换名称图层并关闭面板', async ({ page }) 
   await labels.click()
   await expect(labels).toHaveAttribute('aria-pressed', 'false')
 
-  await settings.getByRole('button', { name: '关闭地图显示设置' }).click()
+  await page.getByRole('button', { name: '关闭地图显示设置' }).click()
   await expect(settings).toBeHidden()
   await expect(settingsTrigger).toHaveAttribute('aria-expanded', 'false')
 })

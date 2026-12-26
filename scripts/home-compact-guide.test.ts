@@ -28,10 +28,10 @@ test('homepage switches between full and compact modes without a separate route 
 })
 
 test('mobile header keeps the centered mode switch clear of action buttons', () => {
-  assert.match(layoutSource, /min-w-10[^"]*sm:min-w-12/)
+  assert.match(layoutSource, /min-w-10[^"]*lg:min-w-12/)
   // 手机顶栏品牌常显（13px 截断），sm 起放大到 text-base；副标在手机上收起，把宽度让给右侧动作区。
   assert.match(layoutSource, /truncate text-\[13px\] font-bold[^"]*sm:text-base/)
-  assert.match(layoutSource, /hidden shrink-0 whitespace-nowrap text-\[11px\][^"]*sm:inline/)
+  assert.match(layoutSource, /hidden shrink-0 whitespace-nowrap text-\[11px\][^"]*xl:inline/)
   // 联系我们在非地图页小屏下仍走 hidden sm:inline-flex，图标容器保持 justify-center min-h-10 min-w-10。
   assert.match(layoutSource, /to="\/contact"[\s\S]{0,260}?class="[^"]*justify-center[^"]*min-h-10[^"]*min-w-10/)
   assert.match(layoutSource, /to="\/contact"[\s\S]{0,260}?:class="isMapPage \? 'hidden md:inline-flex' : 'hidden sm:inline-flex'"/)
@@ -134,7 +134,8 @@ test('outer navigation avoids a duplicate back action while detail modules retai
 })
 
 test('desktop home mode switch stays outside the main navigation space', () => {
-  assert.match(layoutSource, /md:static md:z-auto md:ml-auto md:shrink-0 md:translate-x-0 md:translate-y-0/)
+  assert.match(layoutSource, /md:mr-auto md:flex/)
+  assert.match(layoutSource, /hidden shrink-0 grid-cols-2 rounded-full[^"]*md:grid/)
 })
 
 test('wechat guide reads live catalogs and keeps direct web media', () => {

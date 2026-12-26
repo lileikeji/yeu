@@ -30,8 +30,8 @@ test('P1: MobileSearchBar props 契约与三种变体尺寸', () => {
   assert.match(searchBar, /height: 38px/)
   assert.match(searchBar, /height: 48px/)
   assert.match(searchBar, /height: 42px/)
-  assert.match(searchBar, /border-radius: 12px/)
-  assert.match(searchBar, /border-radius: 14px/)
+  assert.match(searchBar, /border-radius: 999px;/)
+  assert.match(searchBar, /border-radius: inherit;/)
   assert.match(searchBar, /border-radius: 99px/)
   assert.match(searchBar, /class="mobile-search__body"/)
   for (const variant of ['procedures', 'guides'] as const) {

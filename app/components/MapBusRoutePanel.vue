@@ -22,12 +22,9 @@ const props = defineProps<{
 const emit = defineEmits<{
   'update:open': [value: boolean]
   'select-route': [routeId: string]
-  'sheet-raise': []
   'sheet-expand': []
   'sheet-collapse': []
-  'sheet-hide': []
   'sheet-back': []
-  'sheet-drag-start': [event: PointerEvent]
 }>()
 
 const STOP_ROW_HEIGHT = 32
@@ -336,23 +333,12 @@ watch([sheetStops, sheetState], () => {
 onBeforeUnmount(() => stopsResizeObserver?.disconnect())
 /** 面板只展示排在第一位的车（与线路条首个车标一致），其余车辆数量折进文案。 */
 const leadBus = computed(() => busMarkers.value[0] ?? null)
-/** 折叠条右侧胶囊：`约 4 分钟` → `4′`。 */
+/** 车辆预计到达时间的紧凑表示。 */
 const collapsedEta = computed(() => {
   const bus = leadBus.value
   if (!bus) return ''
   if (bus.isAtSite) return '到站'
   return bus.etaText.replace(/^约\s*/, '').replace(/\s*分钟$/, '′')
-})
-const collapsedTitle = computed(() => {
-  const bus = leadBus.value
-  if (!bus) return '叮叮车 · ' + emptyBusesText.value
-  // 叮叮车只有车名（叮叮车10 / 叮叮车2），没有车牌；ETA 只由右侧胶囊表达，标题不再重复分钟数。
-  return bus.busName || '叮叮车'
-})
-const collapsedDetail = computed(() => {
-  const bus = leadBus.value
-  if (!bus) return SERVICE_HOURS_LABEL
-  return bus.isAtSite ? bus.atSiteLabel + ' · ' + bus.atSiteDetail : '下一站 ' + bus.nextStopName
 })
 /** 车辆卡副行：到站说「已到 X」，在途说「正驶向「X」」。 */
 const vehicleWhereText = computed(() => {
@@ -388,7 +374,7 @@ function markerBarTop(ratio: number): string {
 </script>
 
 <template>
-  <!-- 地图面板第三视图（手机）：折叠 84 / 半屏 326 / 展开 ≤548，与地点列表、详情共用同一块可拖拽面板 -->
+  <!-- 地图面板第三视图（手机）：由地图抽屉统一处理拖动和关闭 -->
   <div
     v-if="isSheet"
     data-bus-sheet
@@ -396,227 +382,167 @@ function markerBarTop(ratio: number): string {
     :data-bus-stops="sheetStops.length"
     class="flex h-full min-h-0 w-full flex-col md:hidden"
   >
-    <button
-      v-if="sheetState === 'collapsed'"
-      type="button"
-      data-bus-collapsed-bar
-      data-sheet-drag-handle
-      aria-label="展开叮叮车"
-      class="relative flex h-full w-full touch-none items-center gap-2.5 px-4 text-left"
-      @pointerdown="emit('sheet-drag-start', $event)"
-      @click="emit('sheet-raise')"
+    <!-- 线路 tab 34 -->
+    <div v-if="routes.length" class="flex h-[34px] shrink-0 items-center gap-1.5 px-3">
+      <button
+        v-for="route in routes"
+        :key="route.routeId"
+        type="button"
+        class="map-option min-h-8 min-w-0 shrink-0 truncate rounded-full px-4 text-[12px] font-medium"
+        :aria-pressed="route.routeId === selectedRouteId"
+        @click="pickRoute(route.routeId)"
+      >
+        {{ routeTabLabel(route) }}
+      </button>
+    </div>
+
+    <!-- 线路条 56：站点刻度 + 车辆锚点 -->
+    <div
+      v-if="sheetStops.length"
+      aria-hidden="true"
+      class="relative h-14 shrink-0 px-3"
     >
+      <span class="absolute inset-x-4 top-1/2 h-px -translate-y-1/2 bg-[var(--bus-accent-line)]" />
       <span
-        aria-hidden="true"
-        class="pointer-events-none absolute left-1/2 top-[7px] h-1 w-9 -translate-x-1/2 rounded-full bg-[var(--bus-accent-line)]"
+        v-for="(stop, index) in sheetStops"
+        :key="'tick-' + stop.siteId + index"
+        class="absolute top-1/2 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[var(--bus-accent)]"
+        :style="{ left: stripLeft(stopRatio(index)) }"
       />
       <span
-        aria-hidden="true"
-        class="grid size-[30px] shrink-0 place-items-center rounded-full bg-[var(--bus-accent-soft)] text-[15px] text-[var(--bus-accent)]"
-      >🚌</span>
-      <span class="min-w-0 flex-1">
-        <span class="block truncate text-[13px] font-semibold leading-5 text-[var(--ink)]">{{ collapsedTitle }}</span>
-        <span class="block truncate text-[11px] leading-4 text-[var(--muted-ink)]">{{ collapsedDetail }}</span>
-      </span>
-      <span
-        v-if="collapsedEta"
-        class="shrink-0 rounded-full bg-[var(--bus-accent)] px-2 py-0.5 text-[11px] font-semibold text-[var(--bus-accent-ink)]"
-      >{{ collapsedEta }}</span>
-    </button>
+        v-for="marker in busMarkers"
+        :key="'strip-' + marker.busId"
+        class="absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[var(--bus-accent)] ring-2 ring-[var(--surface)]"
+        :style="{ left: stripLeft(Math.min(0.96, Math.max(0.04, marker.anchorRatio))) }"
+      />
+    </div>
 
-    <template v-else>
-      <!-- 标题行 44 -->
-      <div class="relative flex h-11 shrink-0 items-end px-3 pb-1">
-        <button
-          type="button"
-          data-sheet-drag-handle
-          aria-label="上下拖动叮叮车面板"
-          class="absolute left-1/2 top-1 h-5 w-16 -translate-x-1/2 touch-none rounded-md"
-          @pointerdown="emit('sheet-drag-start', $event)"
+    <!-- 车辆卡 56：有车是暖橙描边卡（车名 / 正驶向 / 右侧 ETA），无车退回落款条 -->
+    <div class="flex h-14 shrink-0 items-center px-3">
+      <div
+        v-if="leadBus"
+        class="flex h-full w-full items-center gap-2.5 rounded-[16px] border border-[var(--bus-accent-line)] bg-[var(--bus-accent-soft)] px-2.5"
+      >
+        <span
+          aria-hidden="true"
+          class="grid size-[34px] shrink-0 place-items-center rounded-[12px] bg-[var(--surface)] text-[var(--bus-accent)]"
+        >
+          <UIcon
+            name="i-lucide-bus-front"
+            class="size-[18px]"
+          />
+        </span>
+        <div class="min-w-0 flex-1">
+          <p class="truncate text-[13px] font-bold leading-4 text-[var(--ink)]">
+            {{ leadBus.busName }}
+          </p>
+          <p class="truncate text-[11px] leading-4 text-[var(--muted-ink)]">
+            {{ vehicleWhereText }}
+          </p>
+        </div>
+        <div class="shrink-0 text-right leading-none">
+          <p class="text-[19px] font-extrabold leading-5 text-[var(--bus-accent)]">
+            {{ collapsedEta }}
+          </p>
+          <p
+            v-if="!leadBus.isAtSite"
+            class="mt-0.5 text-[9.5px] text-[var(--muted-ink)]"
+          >
+            到下一站
+          </p>
+        </div>
+      </div>
+      <div
+        v-else
+        class="flex h-full w-full items-center gap-2 rounded-[16px] border border-[var(--line)] px-3"
+      >
+        <span
+          aria-hidden="true"
+          class="grid size-7 shrink-0 place-items-center rounded-full bg-[var(--bus-accent-soft)] text-[13px] text-[var(--bus-accent)]"
+        >🚌</span>
+        <p class="min-w-0 flex-1 text-balance text-[12px] text-[var(--ink)]">
+          {{ vehicleLine }}
+        </p>
+      </div>
+    </div>
+
+    <!-- 站行：最小 32，容器富余时等分拉伸；车标按行中心百分比定位。
+         半屏装不下全部站点时，保留站列自身滚动。 -->
+    <div
+      ref="stopsScrollRef"
+      data-bus-stops-fade
+      class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 scrollbar-none"
+      :data-bus-stops-overflow="stopsOverflowing ? 'on' : 'off'"
+      :style="stopsFadeStyle"
+    >
+      <!-- 12px 渐隐只在真溢出时出现：放得下时别遮最后一行（scrollability-affordance-hints） -->
+      <div
+        v-if="sheetStops.length"
+        class="relative -ml-2 grid min-h-full auto-rows-[minmax(32px,1fr)] pl-2 [contain:layout]"
+      >
+        <span
+          aria-hidden="true"
+          class="absolute bottom-3 left-[12px] top-3 w-px bg-[var(--bus-accent-line)]"
+        />
+        <div
+          v-for="(stop, index) in sheetStops"
+          :key="stop.siteId + index"
+          class="relative flex min-h-0 items-center gap-2"
         >
           <span
             aria-hidden="true"
-            class="mx-auto block h-1 w-10 rounded-full bg-[var(--line)]"
+            class="relative z-10 size-2.5 shrink-0 rounded-full border-2 bg-[var(--surface)]"
+            :style="{ borderColor: 'var(--bus-accent)' }"
           />
-        </button>
-        <div
-          data-sheet-drag-handle
-          class="min-w-0 flex-1 touch-none"
-          @pointerdown="emit('sheet-drag-start', $event)"
-        >
-          <p class="truncate text-[15px] font-semibold leading-6 text-[var(--ink)]">
-            叮叮车
+          <p
+            class="min-w-0 truncate text-[12px]"
+            :class="index === 0 ? 'font-semibold text-[var(--ink)]' : 'text-[var(--muted-ink)]'"
+          >
+            {{ stop.siteName }}
           </p>
         </div>
-        <button
-          type="button"
-          aria-label="收起叮叮车面板"
-          class="mb-0.5 h-7 shrink-0 rounded-full px-2.5 text-[12px] font-medium text-[var(--muted-ink)] active:bg-[var(--bus-accent-soft)]"
-          @click="emit('sheet-hide')"
-        >
-          收起
-        </button>
-      </div>
-
-      <!-- 线路 tab 34 -->
-      <div class="flex h-[34px] shrink-0 items-center gap-1.5 px-3">
-        <button
-          v-for="route in routes"
-          :key="route.routeId"
-          type="button"
-          class="h-[26px] min-w-0 shrink-0 truncate rounded-full px-4 text-[12px] font-medium"
-          :class="route.routeId === selectedRouteId
-            ? 'bg-[var(--bus-accent)] text-[var(--bus-accent-ink)]'
-            : 'bg-[var(--bus-accent-soft)] text-[var(--bus-accent)]'"
-          :aria-pressed="route.routeId === selectedRouteId"
-          @click="pickRoute(route.routeId)"
-        >
-          {{ routeTabLabel(route) }}
-        </button>
-      </div>
-
-      <!-- 线路条 56：站点刻度 + 车辆锚点 -->
-      <div
-        aria-hidden="true"
-        class="relative h-14 shrink-0 px-3"
-      >
-        <span class="absolute inset-x-4 top-1/2 h-px -translate-y-1/2 bg-[var(--bus-accent-line)]" />
-        <span
-          v-for="(stop, index) in sheetStops"
-          :key="'tick-' + stop.siteId + index"
-          class="absolute top-1/2 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[var(--bus-accent)]"
-          :style="{ left: stripLeft(stopRatio(index)) }"
-        />
         <span
           v-for="marker in busMarkers"
-          :key="'strip-' + marker.busId"
-          class="absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[var(--bus-accent)] ring-2 ring-[var(--surface)]"
-          :style="{ left: stripLeft(Math.min(0.96, Math.max(0.04, marker.anchorRatio))) }"
-        />
-      </div>
-
-      <!-- 车辆卡 56：有车是暖橙描边卡（车名 / 正驶向 / 右侧 ETA），无车退回落款条 -->
-      <div class="flex h-14 shrink-0 items-center px-3">
-        <div
-          v-if="leadBus"
-          class="flex h-full w-full items-center gap-2.5 rounded-[16px] border border-[var(--bus-accent-line)] bg-[var(--bus-accent-soft)] px-2.5"
+          :key="'dot-' + marker.busId"
+          aria-hidden="true"
+          class="pointer-events-none absolute left-[12px] z-20 -translate-x-1/2 -translate-y-1/2"
+          :style="{ top: markerBarTop(marker.anchorRatio) }"
         >
-          <span
-            aria-hidden="true"
-            class="grid size-[34px] shrink-0 place-items-center rounded-[12px] bg-[var(--surface)] text-[var(--bus-accent)]"
-          >
-            <UIcon
-              name="i-lucide-bus-front"
-              class="size-[18px]"
-            />
-          </span>
-          <div class="min-w-0 flex-1">
-            <p class="truncate text-[13px] font-bold leading-4 text-[var(--ink)]">
-              {{ leadBus.busName }}
-            </p>
-            <p class="truncate text-[11px] leading-4 text-[var(--muted-ink)]">
-              {{ vehicleWhereText }}
-            </p>
-          </div>
-          <div class="shrink-0 text-right leading-none">
-            <p class="text-[19px] font-extrabold leading-5 text-[var(--bus-accent)]">
-              {{ collapsedEta }}
-            </p>
-            <p
-              v-if="!leadBus.isAtSite"
-              class="mt-0.5 text-[9.5px] text-[var(--muted-ink)]"
-            >
-              到下一站
-            </p>
-          </div>
-        </div>
-        <div
-          v-else
-          class="flex h-full w-full items-center gap-2 rounded-[16px] border border-[var(--line)] px-3"
-        >
-          <span
-            aria-hidden="true"
-            class="grid size-7 shrink-0 place-items-center rounded-full bg-[var(--bus-accent-soft)] text-[13px] text-[var(--bus-accent)]"
-          >🚌</span>
-          <p class="min-w-0 flex-1 truncate text-[12px] text-[var(--ink)]">
-            {{ vehicleLine }}
-          </p>
-        </div>
+          <span class="block size-3.5 rounded-full bg-[var(--bus-accent)] ring-2 ring-[var(--surface)]" />
+        </span>
       </div>
+      <p v-else class="grid h-full place-items-center text-sm text-[var(--muted-ink)]">
+        暂无站点信息
+      </p>
+    </div>
 
-      <!-- 站行：最小 32，容器富余时等分拉伸；车标按行中心百分比定位。
-           半屏 326 装不下 7 站时必须能滚 —— 这是「点开叮叮车卡住」的根因。 -->
-      <div
-        ref="stopsScrollRef"
-        data-bus-stops-fade
-        class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 scrollbar-none"
-        :data-bus-stops-overflow="stopsOverflowing ? 'on' : 'off'"
-        :style="stopsFadeStyle"
+    <!-- 底栏 44 -->
+    <div class="flex h-11 shrink-0 items-center gap-1 px-3 pb-1">
+      <button
+        v-if="sheetStops.length"
+        type="button"
+        class="h-9 min-w-0 flex-1 truncate rounded-full map-primary px-3 text-[12px] font-medium"
+        @click="sheetState === 'expanded' ? emit('sheet-collapse') : emit('sheet-expand')"
       >
-        <!-- 12px 渐隐只在真溢出时出现：放得下时别遮最后一行（scrollability-affordance-hints） -->
-        <div
-          class="relative -ml-2 grid min-h-full auto-rows-[minmax(32px,1fr)] pl-2 [contain:layout]"
-        >
-          <span
-            aria-hidden="true"
-            class="absolute bottom-3 left-[12px] top-3 w-px bg-[var(--bus-accent-line)]"
-          />
-          <div
-            v-for="(stop, index) in sheetStops"
-            :key="stop.siteId + index"
-            class="relative flex min-h-0 items-center gap-2"
-          >
-            <span
-              aria-hidden="true"
-              class="relative z-10 size-2.5 shrink-0 rounded-full border-2 bg-[var(--surface)]"
-              :style="{ borderColor: 'var(--bus-accent)' }"
-            />
-            <p
-              class="min-w-0 truncate text-[12px]"
-              :class="index === 0 ? 'font-semibold text-[var(--ink)]' : 'text-[var(--muted-ink)]'"
-            >
-              {{ stop.siteName }}
-            </p>
-          </div>
-          <span
-            v-for="marker in busMarkers"
-            :key="'dot-' + marker.busId"
-            aria-hidden="true"
-            class="pointer-events-none absolute left-[12px] z-20 -translate-x-1/2 -translate-y-1/2"
-            :style="{ top: markerBarTop(marker.anchorRatio) }"
-          >
-            <span class="block size-3.5 rounded-full bg-[var(--bus-accent)] ring-2 ring-[var(--surface)]" />
-          </span>
-        </div>
-      </div>
-
-      <!-- 底栏 44 -->
-      <div class="flex h-11 shrink-0 items-center gap-1 px-3 pb-1">
-        <button
-          type="button"
-          class="h-9 min-w-0 flex-1 truncate rounded-full bg-[var(--bus-accent-soft)] px-3 text-[12px] font-medium text-[var(--bus-accent)]"
-          @click="sheetState === 'expanded' ? emit('sheet-collapse') : emit('sheet-expand')"
-        >
-          {{ sheetState === 'expanded' ? '收起全部站点' : '全部站点 ' + sheetStops.length }}
-        </button>
-        <button
-          type="button"
-          aria-label="切回地点列表"
-          class="h-9 shrink-0 rounded-full px-3 text-[12px] font-medium text-[var(--muted-ink)]"
-          @click="emit('sheet-back')"
-        >
-          地点
-        </button>
-      </div>
-    </template>
+        {{ sheetState === 'expanded' ? '收起全部站点' : '全部站点 ' + sheetStops.length }}
+      </button>
+      <button
+        type="button"
+        aria-label="切回地点列表"
+        class="ml-auto h-9 shrink-0 rounded-full px-3 text-[12px] font-medium text-[var(--muted-ink)]"
+        @click="emit('sheet-back')"
+      >
+        地点
+      </button>
+    </div>
   </div>
 
-  <!-- 收起态（桌面端）：320px 白底单行条，跟随侧边栏宽度（见 leftOffset）。
+  <!-- 收起态（桌面端）：320px 玻璃单行条，跟随侧边栏宽度（见 leftOffset）。
        整条只在桌面渲染（hidden md:flex），所以不用给手机补 bottom / dock 让位值。 -->
   <button
     v-if="!isSheet && !open"
     type="button"
-    class="absolute z-30 hidden md:flex md:items-center md:gap-2 md:h-11 md:w-80 md:rounded-lg md:border md:border-zinc-200 md:px-3 md:shadow-lg md:bottom-auto md:right-auto md:top-16 md:left-[var(--bus-left,19rem)] dark:md:border-zinc-700"
+    class="absolute z-30 hidden md:flex md:items-center md:gap-2 md:h-11 md:w-80 md:rounded-full md:border md:border-zinc-200 md:px-3 md:shadow-lg md:bottom-auto md:right-auto md:top-16 md:left-[var(--bus-left,19rem)] dark:md:border-zinc-700"
     :style="{ '--bus-left': leftOffset ?? '19rem' }"
     aria-label="展开校车线路总览"
     @click="emit('update:open', true)"
@@ -637,7 +563,7 @@ function markerBarTop(ratio: number): string {
   <!-- 展开态：移动端全屏浮层；桌面端 320px 竖面板，从单行条底边向下展开 -->
   <section
     v-else-if="!isSheet"
-    class="map-bus-panel-enter absolute inset-x-3 top-2 bottom-2 z-50 flex flex-col overflow-y-auto overscroll-y-contain rounded-lg border border-zinc-200 shadow-xl dark:border-zinc-700 md:top-16 md:bottom-auto md:right-auto md:left-[var(--bus-left,19rem)] md:z-20 md:max-h-[70vh] md:w-80 md:rounded-lg md:shadow-lg max-md:landscape:inset-x-auto max-md:landscape:right-2 max-md:landscape:w-60"
+    class="map-bus-panel-enter absolute inset-x-3 top-2 bottom-2 z-50 flex flex-col overflow-y-auto overscroll-y-contain rounded-lg border border-zinc-200 shadow-xl dark:border-zinc-700 md:top-16 md:bottom-auto md:right-auto md:left-[var(--bus-left,19rem)] md:z-20 md:max-h-[70vh] md:w-80 md:rounded-3xl md:shadow-lg max-md:landscape:inset-x-auto max-md:landscape:right-2 max-md:landscape:w-60"
     :style="{ '--bus-left': leftOffset ?? '19rem' }"
     aria-label="校车线路总览"
   >
@@ -670,10 +596,8 @@ function markerBarTop(ratio: number): string {
         v-for="route in routes"
         :key="route.routeId"
         type="button"
-        class="min-h-9 flex-1 rounded-md px-2 py-1 text-xs font-semibold transition"
-        :class="route.routeId === selectedRouteId
-          ? 'bg-[var(--bus-accent)] text-[var(--bus-accent-ink)] shadow-sm'
-          : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700'"
+        class="map-option min-h-9 flex-1 rounded-full px-2 py-1 text-xs font-semibold transition"
+        :aria-pressed="route.routeId === selectedRouteId"
         @click="pickRoute(route.routeId)"
       >
         {{ route.isBack ? '回程' : '去程' }} · {{ route.stops.length }} 站

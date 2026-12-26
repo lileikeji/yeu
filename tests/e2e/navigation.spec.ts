@@ -170,6 +170,6 @@ test('窄屏底栏 4 列，底栏与顶栏账号入口都用 aria-current', () =
 
 test('窄屏首页使用单行顶栏并保留模式切换', () => {
   expect(layoutSource).toContain('切换到简洁首页')
-  expect(layoutSource).toContain('hidden md:grid grid-cols-2')
+  expect(layoutSource).toMatch(/hidden shrink-0 grid-cols-2 rounded-full[^"]*md:grid/)
   expect(layoutSource).not.toMatch(/app-header-shell[^"]*flex-wrap/)
 })

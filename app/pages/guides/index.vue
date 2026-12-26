@@ -340,14 +340,8 @@ function selectCategory(id: string): void {
   opacity: 0.72;
 }
 
-.mgal__chip.is-active {
-  border-color: transparent;
-  background: var(--ink);
-  color: var(--surface);
-}
-
 .mgal__chip.is-active em {
-  color: color-mix(in srgb, var(--surface) 78%, transparent);
+  color: var(--map-accent);
 }
 
 .mgal__chip:active {

@@ -350,7 +350,7 @@ onBeforeUnmount(() => {
 .mpro__search {
   display: block;
   margin: 12px 0;
-  border-radius: 14px;
+  border-radius: 999px;
   animation: mpro-rise var(--motion-medium, 240ms) var(--ease-standard, ease) both;
   animation-delay: calc(var(--stagger-1, 40ms) * 2);
 }
@@ -367,15 +367,9 @@ onBeforeUnmount(() => {
   padding: 0 12px;
   border: 1px solid var(--line);
   border-radius: 99px;
-  background: var(--surface);
+  background: var(--map-glass);
   color: var(--muted-ink);
   font-size: 12px;
-}
-
-.mpro__chip.is-active {
-  border-color: transparent;
-  background: var(--ink);
-  color: var(--surface);
 }
 
 .mpro__chip.is-ghost {

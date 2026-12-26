@@ -45,7 +45,7 @@ test('pin popover uses native popover with css anchor positioning', () => {
 test('map page mounts one pin popover and drops the fixed vehicle card', () => {
   assert.equal((pageSource.match(/<MapPinPopover\b/g) || []).length, 1)
   assert.doesNotMatch(pageSource, /车辆详情：点车后镜头跟住它/)
-  assert.equal((pageSource.match(/<MapPlaceDetailsPanel\b/g) || []).length, 1)
+  assert.equal((pageSource.match(/<MapPlaceDetailsPanel\b/g) || []).length, 2)
   assert.match(pageSource, /onFeatureSelect\?\.\(/)
   assert.match(pageSource, /onViewportChange\?\.\(/)
   assert.match(pageSource, /projectToScreen\?\.\(/)

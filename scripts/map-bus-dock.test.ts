@@ -3,24 +3,13 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import test from 'node:test'
 
-// T-034：叮叮车面板让开合成块、站列真能滚、从搜索条长出、跟车有出口。
-// 四条契约各一段：D1 dock 让位 / D2 站列滚动 / D3 bloom 不再早退 / D4 停跟链路。
 const pageSource = readFileSync(resolve('app/pages/map/index.vue'), 'utf8')
 const componentSource = readFileSync(resolve('app/components/MapBusRoutePanel.vue'), 'utf8')
 const transitSource = readFileSync(resolve('app/composables/useMapTransit.ts'), 'utf8')
 
-const bloomAt = pageSource.indexOf('// 只有「折叠 → 非折叠」的离散切换才 bloom')
-const bloomWatcher = pageSource.slice(bloomAt, bloomAt + 900)
-
-test('独立浮卡让开底栏：根节点暴露 data-detached-dock，双相舞台按底栏高度抬 bottom 并四周收圆角', () => {
-  assert.match(pageSource, /:data-detached-dock="mapSheetView === 'bus' \|\| mapSheetView === 'activity' \? 'on' : 'off'"/)
-  assert.ok(pageSource.includes("--map-sheet-bottom: calc(var(--mobile-nav-height) + 0.5rem + var(--mobile-dock-inset)"))
-  assert.ok(pageSource.includes('bottom: var(--map-sheet-bottom);'))
-  assert.match(pageSource, /\.map-workspace\[data-detached-dock='on'\] \.map-sheet-stage > aside\.map-glass-sheet \{[\s\S]{0,120}?border-radius: 26px;/, '浮卡四周自己收圆角，不跟底栏拼成一块')
-  // 过渡只在稳态生效：bloom 首帧与收起相位必须保持瞬时
-  assert.match(pageSource, /\.map-workspace\[data-sheet-bloom='off'\]\[data-sheet-collapse='off'\] \.map-sheet-stage:not\(\[data-stage-closing='on'\]\) > aside\.map-glass-sheet \{\s*transition:/)
-  assert.match(pageSource, /bottom 220ms var\(--ease-sheet\)/)
-  assert.equal((pageSource.match(/:data-detached-dock=/g) ?? []).length, 1, '只暴露一处，别在别的分支重复绑定')
+test('校车和活动视图跟随抽屉收起导航', () => {
+  assert.ok(pageSource.includes("shellDockSheet.value = settings ? 'expanded' : state"))
+  assert.ok(!pageSource.includes("data-detached-dock"))
 })
 
 test('D2 站列真能滚：overflow-y-auto + 隐藏滚动条 + 只在真溢出时给 12px 渐隐', () => {
@@ -32,16 +21,6 @@ test('D2 站列真能滚：overflow-y-auto + 隐藏滚动条 + 只在真溢出�
   assert.match(componentSource, /calc\(100% - 12px\), transparent/)
   assert.doesNotMatch(componentSource, /calc\(100% - 24px\)/, '写死的 24px 渐隐已换成按需 12px')
   assert.doesNotMatch(componentSource, /min-h-0 flex-1 overflow-hidden px-3/, '站列不能再是 overflow-hidden')
-})
-
-test('叮叮车也 bloom：离散切换统一从搜索条长出，bloom 段内不再早退', () => {
-  assert.notEqual(bloomAt, -1, 'bloom watcher 必须存在')
-  assert.match(bloomWatcher, /if \(previous === 'collapsed' && state !== 'collapsed'\) \{/)
-  assert.match(bloomWatcher, /if \(Date\.now\(\) - sheetDragEndedAt < 240\) return/)
-  assert.match(bloomWatcher, /bloomSheetFromDock\(\)/)
-  assert.doesNotMatch(bloomWatcher, /mapSheetView\.value === 'bus'/, 'bus 视图不得再跳过 bloom')
-  // 收起方向那条早退保留（收起动画不走 bloom）
-  assert.equal((pageSource.match(/if \(mapSheetView\.value === 'bus'\) return\r?\n/g) ?? []).length, 1)
 })
 
 test('D4 跟车必须能停：关卡片 / 停止跟随 / 面板抬起 / canFollowVehicle 四道口子', () => {

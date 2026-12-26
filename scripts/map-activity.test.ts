@@ -64,7 +64,7 @@ test('T-040 阶段3：折叠态浮钮带用 dock 变量定位且排除叮叮车�
   assert.match(band, /查看附近活动/)
   assert.match(band, /mapSheetView !== 'bus'/)
   assert.match(band, /activityHotspots\.length/)
-  assert.match(index, /\.map-float-band \{\s*bottom: calc\(var\(--map-credit-bottom\)/)
+  assert.ok(index.includes('bottom: var(--map-credit-bottom);'))
 })
 
 test('T-041 阶段4：活动视图进入 MapSheetView，收起直达 sections 折叠', () => {
@@ -77,16 +77,9 @@ test('T-041 阶段4：活动视图进入 MapSheetView，收起直达 sections �
   assert.match(hide, /mobileSheetState\.value = 'collapsed'/)
 })
 
-test('T-041 阶段4：活动面板锚点 326/548，不存在 84 残条', () => {
-  const anchors = sliceBetween(presentation, 'export function resolveActivitySheetAnchors(', 'export function resolveMobileSheetHeightClass(')
-  assert.match(anchors, /collapsed: 0/)
-  assert.match(anchors, /const half = Math\.min\(326, limit\)/)
-  assert.match(anchors, /const limit = Math\.max\(0, Math\.min\(548, fallback\.expanded - 80\)\)/)
-  // 半屏常量与活动半屏/展开类都由可用高度 --map-sheet-space 派生，矮容器里不能压过锚点。
-  assert.match(index, /const SHEET_HALF_326 = 'max-md:!h-\[min\(326px,max\(0px,calc\(\(var\(--map-sheet-space,100dvh\)_-_12px\)_\*_0\.65\)\)\)\]'/, '半屏 326 抽成工作区派生常量')
-  assert.match(index, /const SHEET_ACTIVITY_HALF = 'max-md:!h-\[min\(326px,max\(0px,min\(548px,calc\(var\(--map-sheet-space,100dvh\)_-_5\.75rem\)\)\)\)\]'/, '活动半屏必须与展开同口径收工作区上限')
-  assert.match(index, /mapSheetView === 'activity'[\s\S]{0,420}SHEET_ACTIVITY_HALF/)
-  assert.match(index, /mapSheetView === 'activity'[\s\S]{0,420}max-md:!h-\[max\(0px,min\(548px,calc\(var\(--map-sheet-space,100dvh\)_-_5\.75rem\)\)\)\]/)
+test('活动面板与公交共用视口上限和关闭态', () => {
+  assert.ok(presentation.includes("Math.min(548, available)"))
+  assert.ok(presentation.includes("return { collapsed: 0, half, expanded }"))
 })
 
 test('T-041 阶段4：浮钮打开活动视图，行点击先收起再定位地点', () => {
@@ -125,8 +118,7 @@ test('T-041 阶段4：时间筛选按 hotspotDayDiff 分档，四组顺序固定
 
 test('T-041 阶段4：面板具备拖动区、筛选 chips 与空态文案', () => {
   const panel = sliceBetween(index, 'data-sheet-view="activity"', 'v-if="mapSheetView === \'transit\'"')
-  assert.match(panel, /data-sheet-drag-zone/)
-  assert.match(panel, /data-sheet-drag-handle/)
+  assert.doesNotMatch(panel, /data-sheet-drag-zone|data-sheet-drag-handle/)
   assert.match(panel, /aria-label="收起活动面板"/)
   assert.match(panel, /v-for="chip in activityFilterOptions"/)
   assert.match(panel, /这个时间段没有活动/)

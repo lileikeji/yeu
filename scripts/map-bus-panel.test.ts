@@ -7,7 +7,7 @@ import test from 'node:test'
 // 这里只看源码契约：三态高度、84/326/548、暖橙 token、站行 32、入口与回退链。
 const pageSource = readFileSync(resolve('app/pages/map/index.vue'), 'utf8')
 const componentSource = readFileSync(resolve('app/components/MapBusRoutePanel.vue'), 'utf8')
-const presentationSource = readFileSync(resolve('app/utils/map-presentation.ts'), 'utf8')
+const sheet = readFileSync(resolve('app/components/map/Sheet.vue'), 'utf8')
 const cssSource = readFileSync(resolve('app/assets/css/main.css'), 'utf8')
 
 // sheet 变体在组件里排在最前，桌面浮层用 !isSheet 守卫；这两段分开断言，避免浮层里的
@@ -25,35 +25,11 @@ test('叮叮车是面板第三视图：枚举含 bus、初值 sections、地图�
   assert.match(pageSource, /aria-label="打开叮叮车"/)
 })
 
-test('折叠态 84px 是叮叮车专属，和地点列表的 h-0 互斥', () => {
-  assert.match(presentationSource, /collapsed: 'max-md:!h-\[min\(84px,max\(0px,min\(548px,calc\(var\(--map-sheet-space,100dvh\)_-_5\.75rem\)\)\)\)\]'/)
-  assert.match(pageSource, /mapSheetView === 'bus'\s*\? resolveBusSheetHeightClass\(mobileSheetState\)\s*: mapSheetView === 'transit'/)
-  assert.match(pageSource, /mapSheetView !== 'bus' && !sheetStageActive && \(!sheetHydrated \|\| mobileSheetState === 'collapsed'\) \? 'max-md:!h-0/)
-  assert.match(pageSource, /mapSheetView !== 'bus' && mapSheetView !== 'transit' && mapSheetView !== 'activity' && sheetHydrated && !mobileSheetDragging && !sheetStageActive/)
-  assert.match(componentSource, /data-bus-collapsed-bar/)
-  assert.match(componentSource, /aria-label="展开叮叮车"/)
-  assert.match(componentSource, /emit\('sheet-raise'\)/)
-})
-
-test('折叠条结构：4px 把手 + 30px 图标 + 两行文案 + 4 分钟胶囊', () => {
-  assert.match(componentSource, /top-\[7px\]/)
-  assert.match(componentSource, /size-\[30px\]/)
+test('校车的打开与关闭交给原生抽屉，折叠后只留下地图浮钮', () => {
+  assert.ok(sheet.includes("收起叮叮车面板"))
+  assert.doesNotMatch(componentSource, /data-bus-collapsed-bar|sheet-drag-start/)
   assert.match(componentSource, /collapsedEta/)
-  assert.match(componentSource, /collapsedDetail/)
-  // 叮叮车只有车名（叮叮车10 / 叮叮车2）没有车牌；分钟数只留右侧胶囊一处，标题不重复。
-  assert.match(componentSource, /return bus\.busName \|\| '叮叮车'/)
-  assert.doesNotMatch(componentSource, /'叮叮车 ' \+ eta/)
-  assert.doesNotMatch(componentSource, /bus\.busName \+ ' · ' \+ where/)
   assert.match(componentSource, /:data-bus-stops="sheetStops\.length"/)
-})
-
-test('半屏沿用 326、展开上限 548，拖拽锚点同步收口', () => {
-  assert.match(presentationSource, /half: 'max-md:!h-\[min\(326px,max\(0px,min\(548px,calc\(var\(--map-sheet-space,100dvh\)_-_5\.75rem\)\)\)\)\]'/)
-  assert.match(presentationSource, /expanded: 'max-md:!h-\[max\(0px,min\(548px,calc\(var\(--map-sheet-space,100dvh\)_-_5\.75rem\)\)\)\]'/)
-  assert.match(presentationSource, /const limit = Math\.max\(0, Math\.min\(548, fallback\.expanded - 80\)\)/)
-  assert.match(pageSource, /if \(mapSheetView\.value === 'bus'\) return resolveBusSheetAnchors\(anchors\)/)
-  // 地点列表的半屏兜底仍在，没有被叮叮车的高度改写
-  assert.match(pageSource, /const SHEET_HALF_326 = 'max-md:!h-\[min\(326px,max\(0px,calc\(\(var\(--map-sheet-space,100dvh\)_-_12px\)_\*_0\.65\)\)\)\]'/)
 })
 
 test('暖橙收成 --bus-accent 三 token，组件里没有裸色值', () => {
@@ -61,7 +37,7 @@ test('暖橙收成 --bus-accent 三 token，组件里没有裸色值', () => {
   assert.doesNotMatch(componentSource, /#[0-9a-f]{3,8}\b/i)
   assert.doesNotMatch(componentSource, /bg-white|rgba?\(/)
   assert.match(componentSource, /var\(--bus-accent\)/)
-  assert.match(componentSource, /var\(--bus-accent-ink\)/)
+  assert.equal(componentSource.match(/:aria-pressed="route.routeId === selectedRouteId"/g)?.length, 2)
   assert.match(componentSource, /var\(--bus-accent-soft\)/)
   assert.match(componentSource, /var\(--bus-accent-line\)/)
   assert.match(cssSource, /--bus-accent: #c2410c;/)
@@ -86,11 +62,9 @@ test('面板内挂 sheet 变体，三态手势与「回到地点列表」闭环�
   assert.equal(pageSource.match(/<LazyMapBusRoutePanel\b/g)?.length, 2)
   assert.match(pageSource, /variant="sheet"/)
   assert.match(pageSource, /:state="mobileSheetState"/)
-  assert.match(pageSource, /@sheet-raise="mobileSheetState = 'half'"/)
   assert.match(pageSource, /@sheet-expand="mobileSheetState = 'expanded'"/)
   assert.match(pageSource, /@sheet-collapse="mobileSheetState = 'half'"/)
   assert.match(pageSource, /@sheet-back="mapSheetView = 'sections'"/)
-  assert.match(pageSource, /@sheet-drag-start="handleMobileSheetPointerDown\(\$event\)"/)
   assert.match(componentSource, /'sheet-back': \[\]/)
   assert.match(componentSource, /aria-label="切回地点列表"/)
 })
@@ -126,11 +100,8 @@ test('顶部分类原生滚动吸附，叮叮车入口独立', () => {
   assert.doesNotMatch(pageSource, /dock-visible/)
   assert.doesNotMatch(pageSource, /data-mobile-dock/)
 })
-test('叮叮车标题与「我的地图」同级：15px 半粗，不再是小号标签', () => {
-  const at = componentSource.indexOf('text-[15px] font-semibold leading-6')
-  assert.ok(at > 0, '标题用 15px 半粗')
-  assert.equal(componentSource.slice(at, at + 200).includes('叮叮车'), true)
-  assert.match(pageSource, /text-\[15px\] font-semibold[^>]*>\s*我的地图/)
+test('校车标题沿用抽屉标题', () => {
+  assert.ok(sheet.includes("if (props.view === 'bus') return '叮叮车'"))
 })
 
 test('车辆卡：有车是暖橙描边卡，车名 + 正驶向 + 右侧 ETA', () => {
@@ -158,27 +129,11 @@ test('站列底部渐隐按需：只有真溢出才给 12px（T-034 D2）', () =
 // 用户反馈：点「收起」就应当彻底收掉，不能留一条 84px 残条（2026-11-22）。
 // 这里锁两条：标题行「收起」走 sheet-hide → hideBusSheet（回地点列表折叠态）；
 // 拖到最底同样直接退视图，不再停在 84。
-test('收起＝彻底收掉：sheet-hide 回地点列表，标题区可拖，不留残条', () => {
-  assert.match(componentSource, /'sheet-hide': \[\]/)
-  assert.match(componentSource, /aria-label="收起叮叮车面板"/)
-  assert.match(componentSource, /@click="emit\('sheet-hide'\)"/)
-  // 标题区包一层 drag handle，避免只认 64×20 的把手；按钮自身不带 handle，点击不被拖拽吞掉。
-  const handleAt = componentSource.indexOf('data-sheet-drag-handle\n          class="min-w-0 flex-1 touch-none"')
-  assert.notEqual(handleAt, -1)
-  assert.equal(componentSource.slice(handleAt, handleAt + 260).includes('@pointerdown="emit(\'sheet-drag-start\', $event)"'), true)
-  assert.match(pageSource, /function hideBusSheet\(\): void \{/)
-  assert.match(pageSource, /mapSheetView\.value = 'sections'/)
-  assert.match(pageSource, /@sheet-hide="hideBusSheet\(\)"/)
-  // 拖到底＝退出，不停在折叠条
-  assert.match(pageSource, /if \(mapSheetView\.value === 'bus' && nextState === 'collapsed'\) \{/)
-  // 不再给折叠条加叉号：折叠条块里没有「切回地点列表」（底栏的「地点」按钮不算）
-  const barAt = componentSource.indexOf('data-bus-collapsed-bar')
-  const barBlock = componentSource.slice(barAt, componentSource.indexOf('<template v-else>', barAt))
-  assert.equal(barBlock.includes('切回地点列表'), false)
+test('拖动关闭或点击关闭按钮都回到地点视图', () => {
+  assert.ok(pageSource.includes("@close=\"closeMapSheet\""))
+  assert.ok(pageSource.includes("if (state === 'collapsed') mapSheetView.value = 'sections'"))
 })
 
-// 冬令时时段只能手改常量，2026-11 的移动端重构曾把这段整段顶回旧值（07:00–22:30），
-// 直到合回 master 才发现。这里把三个常量与比较符一起钉住：改时段必须连测试一起改。
 test('运营时段锁冬令时：07:20–21:20、末班车 21:10，21:20 起算收车', () => {
   assert.match(componentSource, /const SERVICE_OPEN_MINUTES = 7 \* 60 \+ 20/)
   assert.match(componentSource, /const SERVICE_CLOSE_MINUTES = 21 \* 60 \+ 20/)

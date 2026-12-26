@@ -102,5 +102,5 @@ test('收起组标题退成灰字，展开组保持正文色', () => {
 
 test('办事搜索使用液态玻璃与通用搜索框', () => {
   assert.match(page, /class="mpro__search relative">\s*<LiquidSurface \/>/)
-  assert.match(page, /\.mpro__search \{[\s\S]*?border-radius: 14px;/)
+  assert.match(page, /\.mpro__search \{[\s\S]*?border-radius: 999px;/)
 })

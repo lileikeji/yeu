@@ -155,12 +155,14 @@ function shareCurrentPage(): void {
       class="pointer-events-none fixed -left-[9999px] -top-[9999px] size-px overflow-hidden opacity-0"
     >site index</a>
     <header
-      class="site-header sticky top-0 z-40 md:border-b md:border-[var(--line)] md:bg-[var(--surface)]/95 md:dark:bg-zinc-900/95 md:backdrop-blur"
+      class="site-header sticky top-0 z-40"
     >
       <div
-        class="page-shell app-header-shell relative flex items-center justify-between gap-1 md:h-[4.5rem] md:gap-6"
+        class="page-shell app-header-shell relative flex items-center justify-between gap-1 md:h-[4.5rem] xl:gap-5"
       >
-        <LiquidSurface v-if="mobileShell" :live="isMapPage" />
+        <ClientOnly>
+          <LiquidSurface :live="isMapPage" />
+        </ClientOnly>
         <NuxtLink
           to="/"
           class="flex min-h-11 min-w-0 shrink items-center gap-2"
@@ -185,12 +187,12 @@ function shareCurrentPage(): void {
               >
             </span>
             <span class="truncate text-[13px] font-bold text-zinc-950 dark:text-zinc-100 sm:text-base">迎新指南</span>
-            <span class="hidden shrink-0 whitespace-nowrap text-[11px] font-medium text-zinc-500 dark:text-zinc-400 sm:inline">学生整理 · 非官方</span>
+            <span class="hidden shrink-0 whitespace-nowrap text-[11px] font-medium text-zinc-500 dark:text-zinc-400 xl:inline">学生整理 · 非官方</span>
           </span>
         </NuxtLink>
 
         <nav
-          class="hidden items-center gap-2 md:mr-auto md:ml-4 md:flex lg:gap-4"
+          class="hidden items-center md:mr-auto md:flex lg:gap-1"
           aria-label="主导航"
         >
           <UButton
@@ -200,7 +202,7 @@ function shareCurrentPage(): void {
             color="neutral"
             variant="ghost"
             :aria-current="activeDesktopKey === item.key ? 'page' : undefined"
-            :class="activeDesktopKey === item.key ? 'rounded-none border-b-2 border-green-700 text-sm font-bold text-green-700 dark:text-green-400' : 'rounded-none border-b-2 border-transparent text-sm text-zinc-700 dark:text-zinc-200'"
+            class="map-option justify-center whitespace-nowrap rounded-full text-sm lg:px-3"
           >
             {{ item.label }}
           </UButton>
@@ -208,13 +210,12 @@ function shareCurrentPage(): void {
 
         <div
           v-if="isHomePage"
-          class="hidden md:grid grid-cols-2 rounded-md bg-zinc-100 dark:bg-zinc-800 p-0.5 md:order-none md:static md:z-auto md:ml-auto md:shrink-0 md:translate-x-0 md:translate-y-0 md:w-auto"
+          class="hidden shrink-0 grid-cols-2 rounded-full bg-[var(--map-glass)] p-0.5 shadow-sm md:grid"
           aria-label="首页显示模式"
         >
           <button
             type="button"
-            class="inline-flex min-h-8 min-w-10 items-center justify-center rounded px-2 text-[11px] font-semibold transition sm:min-w-12 sm:px-2.5"
-            :class="activeHomeMode === 'full' ? 'bg-[var(--surface)] dark:bg-zinc-900 text-zinc-950 dark:text-zinc-100 dark:text-zinc-100 shadow-sm' : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-100'"
+            class="map-option min-h-9 min-w-10 rounded-full text-xs lg:min-w-12"
             :aria-pressed="activeHomeMode === 'full'"
             @click="setHomeMode('full')"
           >
@@ -222,8 +223,7 @@ function shareCurrentPage(): void {
           </button>
           <button
             type="button"
-            class="inline-flex min-h-8 min-w-10 items-center justify-center rounded px-2 text-[11px] font-semibold transition sm:min-w-12 sm:px-2.5"
-            :class="activeHomeMode === 'compact' ? 'bg-[var(--surface)] dark:bg-zinc-900 text-green-700 dark:text-green-400 dark:text-green-400 shadow-sm' : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-100'"
+            class="map-option min-h-9 min-w-10 rounded-full text-xs lg:min-w-12"
             :aria-pressed="activeHomeMode === 'compact'"
             @click="setHomeMode('compact')"
           >
@@ -232,7 +232,7 @@ function shareCurrentPage(): void {
         </div>
 
         <div
-          class="relative z-20 flex shrink-0 items-center md:gap-1.5 [&_.iconify]:size-5"
+          class="header-tools relative z-20 flex shrink-0 items-center lg:gap-1.5 [&_.iconify]:size-5"
           :data-map-header-actions="isMapPage ? 'compact' : undefined"
         >
           <UDropdownMenu
@@ -427,7 +427,7 @@ function shareCurrentPage(): void {
     border-radius: 26px;
     color: var(--ink);
   }
-
+}
   .app-header-shell:not(:has(> .liquid-surface)) {
     background: var(--surface);
   }
@@ -436,7 +436,6 @@ function shareCurrentPage(): void {
     outline: 2px solid var(--ink);
     outline-offset: -2px;
   }
-}
 
 .header-action-btn,
 .header-account-btn {
@@ -458,6 +457,30 @@ function shareCurrentPage(): void {
 }
 
 @media (min-width: 768px) {
+  .site-header {
+    padding: 6px 0;
+  }
+
+  .app-header-shell {
+    height: calc(var(--header-height) - 12px);
+    width: min(94%, 90rem);
+    padding-inline: 12px 8px;
+    border-radius: 30px;
+    color: var(--ink);
+    box-shadow: var(--map-shine);
+  }
+
+  .header-tools :deep(:is(button, a)) {
+    border-radius: 999px;
+    color: var(--ink);
+    background: var(--map-glass);
+    box-shadow: inset 0 0 0 1px var(--sheet-hairline);
+  }
+
+  .header-tools :deep(:is(button, a):hover) {
+    background: var(--map-highlight);
+  }
+
   .header-action-btn--mobile-only {
     display: none;
   }
@@ -471,6 +494,21 @@ function shareCurrentPage(): void {
   .header-account-btn:not(.header-account-btn--authed) {
     gap: 0.375rem;
     padding-inline: 0.625rem;
+  }
+}
+
+@media (768px <= width < 1024px) {
+  .app-header-shell {
+    width: calc(100% - 12px);
+  }
+
+  .app-header-shell nav :deep(a) {
+    padding-inline: 6px;
+  }
+
+  .header-tools :deep(:is(button, a)) {
+    min-width: 36px;
+    padding-inline: 5px;
   }
 }
 
@@ -499,8 +537,10 @@ function shareCurrentPage(): void {
 
 .header-action-btn--active,
 .header-account-btn[aria-current='page'] {
-  background: var(--ink);
-  color: var(--surface);
+  color: var(--map-accent);
+  background: var(--map-highlight);
+  box-shadow: var(--map-shine);
+  border-radius: 999px;
 }
 
 .header-account-avatar {

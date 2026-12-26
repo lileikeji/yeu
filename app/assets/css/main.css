@@ -73,6 +73,10 @@
   /* T-033 R5（F-39）：面板上沿与地图的分界描边。深色下 --line 是 #262626，压在浅色底图上就是一条黑边，
      所以单开一条只给面板上沿用的 hairline：浅色 8% 黑、暗色 14% 白，圆角处也不再出现深色弧。 */
   --sheet-hairline: rgb(0 0 0 / 8%);
+  --map-accent: var(--color-green-700);
+  --map-highlight: color-mix(in srgb, var(--color-green-500) 12%, transparent);
+  --map-glass: color-mix(in srgb, var(--surface) 84%, transparent);
+  --map-shine: inset 0 0 0 1px var(--sheet-hairline), inset 0 1px 1px rgb(255 255 255 / 30%), 0 3px 12px rgb(0 0 0 / 8%);
   --accent-warm: #c2410c;
   --accent-blue: #1d4ed8;
   /* 叮叮车（校车实时）唯一暖橙来源：四套 palette 共用，暗色见 html.dark。
@@ -176,7 +180,63 @@
   }
 }
 
+.map-option {
+  color: var(--ink);
+}
+
+button.map-primary,
+body .pin-popover .pin-popover__action--primary,
+.app-header-shell nav a[aria-current='page'],
+button.map-option[aria-pressed='true'],
+button.map-option[aria-expanded='true'],
+body button:is(.mpro__chip, .mgal__chip, .msearch__tab, .msearch__pill).is-active,
+.msearch__form button[type='submit'] {
+  color: var(--map-accent);
+  background: color-mix(in srgb, var(--color-green-500) 12%, var(--map-glass));
+  box-shadow: var(--map-shine), inset 0 0 0 1px color-mix(in srgb, var(--map-accent) 20%, transparent);
+  font-weight: 600;
+}
+
+body :is(.mobile-search, .msearch__shell, .desktop-map-search):focus-within {
+  outline: 2px solid var(--map-accent);
+  outline-offset: 2px;
+}
+
+body :is(.mobile-search, .msearch__shell, .desktop-map-search) input:focus {
+  outline: none;
+  box-shadow: none;
+}
+
+body :is(.msearch__shell, .desktop-map-search) input {
+  background: transparent;
+  box-shadow: none;
+}
+
+body :is(.desktop-map-search, .msearch__form button[type='submit']) {
+  border-radius: 999px;
+}
+
+body :is(.desktop-map-search, .msearch__tabs, .mgal__chip, .mpro__chip, .msearch__pill) {
+  background: var(--map-glass);
+  box-shadow: var(--map-shine);
+}
+
 @media (prefers-reduced-transparency: reduce) {
+  :root {
+    --map-glass: var(--surface);
+    --map-highlight: color-mix(in srgb, var(--color-green-500) 12%, var(--surface));
+  }
+
+  .map-option:not([aria-pressed=true], [aria-expanded=true]),
+  .glass-sheet-surface[data-glass-host][data-glass-ready] {
+    background: var(--surface) !important;
+    backdrop-filter: none !important;
+  }
+
+  .glass-sheet-surface canvas {
+    display: none;
+  }
+
   .liquid-surface[data-glass-host][data-glass-ready],
   .liquid-surface,
   .glass-tab-bar .bar-track,

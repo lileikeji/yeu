@@ -694,15 +694,14 @@ const snapshotText = computed(() => {
       class="mx-3 mb-2 flex shrink-0 items-center gap-2"
     >
       <div
-        class="grid h-9 w-[148px] shrink-0 grid-cols-2 rounded-[10px] bg-zinc-100 p-0.5 dark:bg-zinc-800"
+        class="grid h-9 w-[148px] shrink-0 grid-cols-2 rounded-full bg-[var(--map-glass)] p-0.5"
         aria-label="选择方向"
       >
         <button
           v-for="segment in sheetDirectionSegments"
           :key="segment.id"
           type="button"
-          class="rounded-[8px] text-[11px] font-medium"
-          :class="segment.active ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900' : 'text-zinc-500 dark:text-zinc-400'"
+          class="map-option rounded-full text-[11px] font-medium"
           :aria-pressed="segment.active"
           @click="toggleDirection(segment.direction)"
         >
@@ -904,15 +903,15 @@ const snapshotText = computed(() => {
     icon="i-lucide-bus"
     label="公交线路"
     color="neutral"
-    variant="solid"
-    class="absolute z-30 shadow-lg md:bottom-6 md:left-[var(--transit-left,1rem)]"
+    variant="ghost"
+    class="map-primary absolute z-30 rounded-full shadow-lg md:bottom-24 md:left-[var(--transit-left,1rem)]"
     :style="{ '--transit-left': leftOffset ?? '1rem' }"
     @click="emit('update:open', true)"
   />
 
   <section
     v-else
-    class="absolute inset-x-3 bottom-2 top-2 z-50 flex flex-col overflow-hidden rounded-lg border border-zinc-200 shadow-xl dark:border-zinc-700 md:inset-x-auto md:bottom-6 md:left-[var(--transit-left,1rem)] md:top-auto md:z-50 md:max-h-[62vh] md:w-80 max-md:landscape:inset-x-auto max-md:landscape:left-2 max-md:landscape:w-60"
+    class="absolute inset-x-3 bottom-2 top-2 z-50 flex flex-col overflow-hidden rounded-3xl border border-zinc-200 shadow-xl dark:border-zinc-700 md:inset-x-auto md:bottom-24 md:left-[var(--transit-left,1rem)] md:top-auto md:z-50 md:max-h-[62vh] md:w-80 max-md:landscape:inset-x-auto max-md:landscape:left-2 max-md:landscape:w-60"
     :style="{ '--transit-left': leftOffset ?? '1rem' }"
     aria-label="校外公交线路"
   >

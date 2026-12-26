@@ -1513,8 +1513,8 @@ onBeforeUnmount(() => {
   margin-bottom: 8px;
   padding: 3px;
   border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--surface-sunken);
+  border-radius: 999px;
+  background: var(--map-glass);
 }
 
 .msearch__tab {
@@ -1525,7 +1525,7 @@ onBeforeUnmount(() => {
   min-height: 36px;
   padding: 0 14px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 999px;
   background: transparent;
   color: var(--muted-ink);
   font-size: 13px;
@@ -1536,12 +1536,6 @@ onBeforeUnmount(() => {
     color var(--motion-quick, 120ms) linear;
 }
 
-.msearch__tab.is-active {
-  background: var(--surface);
-  color: var(--ink);
-  box-shadow: 0 1px 3px color-mix(in srgb, var(--ink) 10%, transparent);
-}
-
 .msearch__tab:focus-visible,
 .msearch__pill:focus-visible {
   outline: 2px solid var(--ink);
@@ -1550,7 +1544,7 @@ onBeforeUnmount(() => {
 
 .msearch__shell {
   display: block;
-  border-radius: 14px;
+  border-radius: 999px;
   box-shadow: 0 6px 20px color-mix(in srgb, var(--ink) 8%, transparent);
 }
 
@@ -1605,12 +1599,6 @@ onBeforeUnmount(() => {
   transition:
     background-color var(--motion-quick, 120ms) linear,
     transform var(--dur-spring-snappy, 320ms) var(--ease-spring-snappy, cubic-bezier(0.22, 1, 0.36, 1));
-}
-
-.msearch__pill.is-active {
-  border-color: transparent;
-  background: var(--ink);
-  color: var(--surface);
 }
 
 .msearch__pill:active {

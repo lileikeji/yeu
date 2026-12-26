@@ -27,25 +27,20 @@ test('操场旁的 18 号共和教学楼和 32 号共和楼保留各自的地图
 })
 
 test('map place details use compact mobile and desktop-only floating panels', () => {
-  // 拆分后整棵面板只挂一份，variant 由 matchMedia 断点切换：两份并挂会把同一地点在 DOM 里渲染两遍。
-  assert.equal(pageSource.match(/<MapPlaceDetailsPanel\b/g)?.length, 1)
-  // T-028：手机不再有底部详情卡，整棵面板只挂桌面分支。
+  // 移动端详情进抽屉，桌面端保留浮卡；两个分支不能同时挂载。
+  assert.ok(pageSource.includes("v-if=\"selectedPoi && !panelIsDesktop\""))
   assert.match(pageSource, /v-if="selectedPoi && panelIsDesktop && !campus3dActive"/)
   assert.match(pageSource, /const PANEL_DESKTOP_MEDIA_QUERY = '\(min-width: 768px\)'/)
-  assert.doesNotMatch(pageSource, /variant="mobile"/)
+  assert.ok(pageSource.includes("variant=\"mobile\""))
   assert.match(pageSource, /^\s+variant="desktop"$/m)
   assert.match(pageSource, /@copy="copyPoiLocation\(selectedPoi\)"/)
   assert.match(pageSource, /@plan-route="startWalkingRoute\(selectedPoi\.name, selectedPoi\.point\)"/)
   assert.match(poiComposableSource, /On mobile, free the bottom list sheet so the floating place card can show over the map/)
   assert.match(pageSource, /const initialSelectedPoiId = resolveInitialSelectedMapPoiId\(places\.value, initialPlace\)/)
   assert.match(pageSource, /ref<MobileSheetState>\(initialSelectedPoiId \? 'collapsed' : 'half'\)/)
-  assert.match(pageSource, /ref="mobileSheetElement"/)
-  assert.match(pageSource, /@pointerdown="handleMobileSheetPointerDown"/)
-  assert.match(pageSource, /@pointermove="handleMobileSheetPointerMove"/)
-  assert.match(pageSource, /@pointerup="finishMobileSheetDrag\(\$event\.pointerId, \$event\.timeStamp\)"/)
-  assert.match(pageSource, /data-sheet-drag-handle/)
-  assert.match(pageSource, /上下拖动地点面板/)
-  assert.match(pageSource, /explicitDragHandle/)
+  assert.ok(pageSource.includes(":desktop=\"panelIsDesktop\""))
+  assert.ok(pageSource.includes("@snap=\"mobileSheetState = $event\""))
+  assert.doesNotMatch(pageSource, /handleMobileSheetPointerDown|finishMobileSheetDrag/)
   assert.doesNotMatch(pageSource, /label="复制位置"/)
   assert.doesNotMatch(pageSource, /到这里前先确认/)
 
@@ -63,24 +58,13 @@ test('map place details use compact mobile and desktop-only floating panels', ()
     detailsSource.indexOf('label="规划步行路线"')
     < detailsSource.indexOf('到这里前先确认')
   )
-  assert.match(detailsSource, /label="规划步行路线"[\s\S]*?variant="solid"/)
+  assert.equal(detailsSource.match(/map-primary rounded-full/g)?.length, 2)
   // 结构性断言：桌面/移动各有「规划步行路线」，另有共用的「选起点规划」降级入口。
   assert.equal((detailsSource.match(/label="规划步行路线"/g) || []).length, 2)
   assert.equal((detailsSource.match(/label="选起点规划"/g) || []).length, 1)
-  // T-022：面板头部三态图标按钮（全隐藏 / 半屏 / 展开）换成「展开 / 收起」文字按钮，
-  // 结构以 mockup 18-地图页-真折射手机.png 为准。
-  assert.match(
-    pageSource,
-    /:aria-label="mobileSheetState === 'collapsed' \? '展开地点面板' : '收起地点面板'"/
-  )
-  assert.equal(
-    (pageSource.match(/class="justify-center size-9"/g) || []).length,
-    0,
-    '三态图标按钮应已被文字按钮取代'
-  )
-  assert.match(pageSource, /class="min-h-10(?:\s+dark:[^"\s]+)*\s+w-full(?:\s+dark:[^"\s]+)*\s+md:mt-3(?:\s+dark:[^"\s]+)*\s+md:min-h-11(?:\s+dark:[^"\s]+)*"/)
-  assert.equal((pageSource.match(/\['min-h-11 rounded-none px-3'/g) || []).length, 2)
-  // T-028：手机分支已删除，只剩桌面定位类。
+  assert.ok(shellDockSource.includes("aria-label=\"展开我的地图\""))
+  assert.match(pageSource, /class="desktop-map-search min-h-10(?:\s+dark:[^"\s]+)*\s+w-full(?:\s+dark:[^"\s]+)*\s+md:mt-3(?:\s+dark:[^"\s]+)*\s+md:min-h-11(?:\s+dark:[^"\s]+)*"/)
+  assert.equal(pageSource.match(/map-option min-h-10 rounded-full px-3/g)?.length, 3)
   assert.doesNotMatch(detailsSource, /max-h-\[min\(56dvh,30rem\)\]/)
   assert.doesNotMatch(detailsSource, /md:hidden/)
   assert.match(detailsSource, /hidden md:absolute/)
@@ -102,18 +86,18 @@ test('map header keeps the same branding as other pages', () => {
 })
 
 test('mobile map search and controls use the compact interaction layout', () => {
-  assert.match(pageSource, /class="relative flex h-14 shrink-0 touch-none cursor-ns-resize/)
+  assert.ok(pageSource.includes('<MapSheet'))
   assert.match(pageSource, /class="mt-2 grid grid-cols-4 gap-1/)
   assert.match(pageSource, /class="min-h-9 min-w-0 justify-center/)
-  assert.match(pageSource, /map-control-btn size-10 rounded-none md:size-11/)
+  assert.match(pageSource, /map-control-btn map-option size-10 rounded-full md:size-11/)
   // 右侧连体工具栏 7 个按钮必须带 justify-center：UButton 的 base 只有 items-center，
   // 方形按钮不加 justify-center 时图标会贴左侧。
-  assert.equal((pageSource.match(/class="justify-center map-control-btn size-10 rounded-none md:size-11"/g) || []).length, 7)
-  assert.match(pageSource, /divide-y(?:\s+dark:[^"\s]+)*\s+divide-zinc-200(?:\s+dark:[^"\s]+)*\s+overflow-hidden(?:\s+dark:[^"\s]+)*\s+rounded-xl(?:\s+dark:[^"\s]+)*/)
+  assert.equal((pageSource.match(/class="justify-center map-control-btn map-option size-10 rounded-full md:size-11"/g) || []).length, 7)
+  assert.ok(pageSource.includes('map-rail'))
 })
 
 test('desktop place list keeps mouse and wheel control after mobile sheet collapse', () => {
-  assert.match(pageSource, /md:pointer-events-auto/)
+  assert.ok(pageSource.includes("max-md:hidden md:bg-"))
   assert.match(
     pageSource,
     /mobileSheetState === 'collapsed'[\s\S]*?'hidden md:block' : 'block'/
@@ -121,28 +105,8 @@ test('desktop place list keeps mouse and wheel control after mobile sheet collap
   assert.match(pageSource, /class="map-place-list(?:\s+dark:[^"\s]+)*\s+min-h-0(?:\s+dark:[^"\s]+)*\s+flex-1(?:\s+dark:[^"\s]+)*\s+overflow-y-auto(?:\s+dark:[^"\s]+)*\s+overscroll-y-contain(?:\s+dark:[^"\s]+)*\s+md:block(?:\s+dark:[^"\s]+)*"/)
   assert.match(pageSource, /@wheel\.stop/)
   assert.match(pageSource, /@touchmove\.stop/)
-  assert.match(pageSource, /'overflow-hidden'/)
+  assert.ok(pageSource.includes("flex-col overflow-hidden max-md:hidden"))
   assert.match(pageSource, /mobileSheetState === 'collapsed'[\s\S]*?'hidden md:block' : 'block'/)
-})
-
-// T-022 修正 01（R-010 F14）：半屏 326 / 折叠 0 必须由 CSS 断点决定（max-md:），
-// 不能挂在 panelIsDesktop 上——JS 断点与 CSS 断点不同源时面板会卡在 58vh。
-test('mobile sheet half height is pinned by the max-md breakpoint', () => {
-  assert.match(
-    pageSource,
-    /mapSheetView !== 'bus' && mapSheetView !== 'transit' && mapSheetView !== 'activity' && sheetHydrated && !mobileSheetDragging && !sheetStageActive && mobileSheetState === 'half'\s*\?\s*SHEET_HALF_326\s*:\s*''/,
-    '半屏高度必须挂在水合完成 + 非拖拽/非双相舞台 + half 的守卫上，无条件挂 max-md 会把 expanded 也压成 326'
-  )
-  assert.equal((pageSource.match(/max-md:!h-\[min\(326px,max\(0px,calc\(\(var\(--map-sheet-space,100dvh\)_-_12px\)_\*_0\.65\)\)\)\]/g) || []).length, 1, '半屏高度类只应出现一次')
-})
-
-test('mobile sheet collapsed state collapses via the max-md breakpoint', () => {
-  assert.match(
-    pageSource,
-    /mapSheetView !== 'bus' && !sheetStageActive && \(!sheetHydrated \|\| mobileSheetState === 'collapsed'\)\s*\?\s*'max-md:!h-0 max-md:border-t-0 max-md:shadow-none'\s*:\s*''/,
-    '折叠态收起与边框阴影应挂在「非舞台且未水合或 collapsed」守卫上'
-  )
-  assert.equal((pageSource.match(/max-md:!h-0/g) || []).length, 1, '折叠高度类只应出现一次')
 })
 
 test('mobile sheet no longer renders an in-panel search input', () => {
@@ -180,27 +144,18 @@ test('favorite star keeps 3:1 against surface in both states', () => {
   assert.doesNotMatch(detailsSource, /text-amber-500/)
 })
 
-test('sheet stage animates transform and opacity on compositor without height or border-radius reflow', () => {
-  assert.match(pageSource, /class="map-sheet-stage md:contents"/)
+test('原生抽屉不叠加页面高度动画', () => {
   assert.doesNotMatch(pageSource, /transition-\[height\]/, '抽屉不再用 height 过渡触发布局重排')
   assert.equal(pageSource.match(/transition-all/g), null, '页面里不应出现 transition-all')
-  assert.match(pageSource, /\[contain:layout\]/)
   assert.doesNotMatch(pageSource, /\[contain:layout_paint\]/, '面板用了 paint containment，圆角会被裁成直角')
-})
-
-test('sheet motion tracks transitions across drag, bloom, collapse and settle', () => {
-  assert.match(pageSource, /@transitionstart="handleSheetTransitionStart"/)
-  assert.match(pageSource, /@transitionend="handleSheetTransitionEnd"/)
-  assert.match(pageSource, /const sheetMotionState = computed\(\(\) =>/)
-  assert.match(pageSource, /event\.propertyName !== 'transform'/)
 })
 
 test('sheet stays collapsed before hydration so mobile first paint never flashes open', () => {
   // 用户手机反馈：地图还在转圈时面板已经展开，hydration 完才收起。
   assert.match(pageSource, /const sheetHydrated = ref\(false\)/)
   assert.match(pageSource, /sheetHydrated\.value = true/)
-  assert.ok(pageSource.includes('mapSheetView !== \'bus\' && mapSheetView !== \'transit\' && mapSheetView !== \'activity\' && sheetHydrated && !mobileSheetDragging && !sheetStageActive && mobileSheetState === \'half\' ? SHEET_HALF_326 : \'\''))
-  assert.ok(pageSource.includes('mapSheetView !== \'bus\' && !sheetStageActive && (!sheetHydrated || mobileSheetState === \'collapsed\') ? \'max-md:!h-0 max-md:border-t-0 max-md:shadow-none\' : \'\''))
+  assert.ok(pageSource.includes("const panelIsDesktop = ref(true)"))
+  assert.ok(pageSource.includes(":desktop=\"panelIsDesktop\""))
 })
 
 test('map chrome backdrop follows the palette instead of a fixed green grey', () => {
@@ -216,10 +171,10 @@ test('sheet category tap lands on the filtered place list', () => {
   assert.match(pageSource, /\{ id: 'all', label: '全部地点'/)
 })
 
-test('sheet live height records the collapsed zero baseline', () => {
-  // CR-8：折叠态高度 0 也要记进基线，dock 才会贴底。
-  assert.match(pageSource, /mobileSheetLiveHeightPx\.value = height/)
-  assert.doesNotMatch(pageSource, /if \(height > 0\) mobileSheetLiveHeightPx/)
+test('版权跟随原生弹簧实际高度，抽屉关闭时释放高度变量', () => {
+  const source = readFileSync(resolve('app/components/map/Sheet.vue'), 'utf8')
+  assert.ok(source.includes("observer.observe(frame)"))
+  assert.ok(source.includes("removeProperty('--map-sheet-height')"))
 })
 
 test('mobile dock search expands the sheet from the committed query and renders results', () => {
@@ -255,14 +210,8 @@ test('page source keeps no multiple consecutive blank lines', () => {
   assert.doesNotMatch(pageSource, /\n[ \t]*\n[ \t]*\n/)
 })
 
-test('search results block sits next to the toggle button instead of inside it', () => {
-  // F23：<button> 里不能再套 <button>，结果块必须是「展开/收起」按钮的兄弟节点。
-  const labelAt = pageSource.indexOf('{{ mobileSheetState === \'collapsed\' ? \'展开\' : \'收起\' }}')
-  const resultsAt = pageSource.indexOf('aria-label="地图搜索结果"')
-  const closeAt = pageSource.indexOf('</button>', labelAt)
-  assert.ok(labelAt > 0, '面板头部应有「展开/收起」文字按钮')
-  assert.ok(closeAt > 0, '「展开/收起」按钮应正常闭合')
-  assert.ok(resultsAt > closeAt, '搜索结果块必须在按钮闭合之后，不能嵌在按钮里')
+test('搜索结果位于抽屉滚动层，列表点击选点', () => {
+  assert.match(pageSource, /<MapSheet[\s\S]*?aria-label="地图搜索结果"[\s\S]*?<\/MapSheet>/)
   // 结果条目仍然是 selectPoi 的入口，移出按钮后不许丢。
   assert.match(pageSource, /v-for="place in nativeSearchResults"[\s\S]{0,400}?@click="selectPoiFromSheet\(place\)"/)
 })
@@ -317,19 +266,9 @@ test('mobile bus pill is gone: no dock offset rules left to collide with the sea
 test('F-39 深色面板上沿用浅色 hairline：那 1px 不再用 --line 画（T-033 R5）', () => {
   const hairlineSites = pageSource.match(/border-t border-\[var\(--sheet-hairline\)\]/g) ?? []
   // 2026-11-23：活动视图页脚也加了一条同类 hairline（原来是 --line，深色下是黑边）
-  assert.equal(hairlineSites.length, 2, '面板上沿与活动页脚都使用 --sheet-hairline')
+  assert.equal(hairlineSites.length, 1, '活动页脚继续使用主题边线')
   assert.doesNotMatch(pageSource, /border-t border-\[var\(--line\)\]/, '还有地方用 --line 画面板上沿，深色下就是黑边')
   const mainCss = readFileSync(resolve('app/assets/css/main.css'), 'utf8')
   assert.match(mainCss, /--sheet-hairline: rgb\(0 0 0 \/ 8%\);/)
   assert.match(mainCss, /html\.dark \{[\s\S]{0,600}?--sheet-hairline: rgb\(255 255 255 \/ 14%\);/)
-})
-
-test('手机面板手柄轻点在半屏与展开之间切换（搜索行隐藏后唯一入口）', () => {
-  // 半屏起底栏搜索行整条隐藏，原来搜索框旁的上下箭头消失，改由拖拽手柄承担轻点切换。
-  assert.match(pageSource, /const mobileSheetDragFromHandle = ref\(false\)/)
-  assert.match(pageSource, /mobileSheetDragFromHandle\.value = fromHandle/)
-  assert.match(pageSource, /const tappedHandle = !mobileSheetDragMoved\.value[\s\S]{0,120}?mobileSheetDragFromHandle\.value/)
-  assert.match(pageSource, /function toggleMobileSheetHeight\(\)[\s\S]{0,220}?mobileSheetState\.value === 'half' \? 'expanded' : 'half'/)
-  // 拖拽过就不该当成点击：判据是这一个指针周期有没有移动，而不是「松手后 N ms」。
-  assert.doesNotMatch(pageSource, /function toggleMobileSheetHeight\(\)[\s\S]{0,200}?sheetDragEndedAt \+ 240/)
 })

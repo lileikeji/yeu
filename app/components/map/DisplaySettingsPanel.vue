@@ -39,12 +39,12 @@ const displayToggleItems: Array<{ key: DisplayToggleKey, label: string, icon: st
 <template>
   <section
     id="map-display-settings-panel"
-    class="absolute right-3 top-14 z-20 w-[min(19rem,calc(100%-1.5rem))] rounded-lg border border-zinc-200/80 shadow-xl dark:border-zinc-800 md:right-20 md:top-4"
+    class="md:absolute md:right-20 md:top-4 md:z-20 md:w-[19rem] md:rounded-3xl md:border md:border-[var(--line)] md:shadow-xl"
     aria-label="地图显示设置"
   >
-    <LiquidSurface class="overflow-clip" />
-    <div class="map-display-scroll max-h-[max(7rem,calc(100dvh-var(--header-height)-15rem-env(safe-area-inset-bottom)))] overflow-y-auto overscroll-y-contain rounded-[inherit] p-3 md:max-h-none md:overflow-visible">
-      <div class="flex items-center justify-between gap-3">
+    <LiquidSurface class="hidden overflow-clip md:block" />
+    <div class="px-4 pb-5 md:p-3 md:max-h-[calc(100dvh-var(--header-height)-2rem)] md:overflow-y-auto md:overscroll-contain">
+      <div class="hidden items-center justify-between gap-3 md:flex">
         <h2 class="text-sm font-bold text-[var(--ink)]">
           地图显示设置
         </h2>
@@ -58,16 +58,15 @@ const displayToggleItems: Array<{ key: DisplayToggleKey, label: string, icon: st
         />
       </div>
 
-      <p class="map-display-label mt-3 text-xs font-semibold">
+      <p class="map-display-label md:mt-3 text-xs font-semibold">
         地图样式
       </p>
-      <div class="mt-2 grid grid-cols-2 overflow-hidden rounded-md border border-zinc-200 dark:border-zinc-800">
+      <div class="mt-2 grid grid-cols-2 gap-1 rounded-full bg-[var(--map-glass)] p-1">
         <button
           v-for="style in mapBaseStyleOptions"
           :key="style.value"
           type="button"
-          class="flex min-h-11 items-center justify-center gap-2 px-2 text-xs font-medium"
-          :class="props.baseStyle === style.value ? 'bg-[var(--ink)] text-[var(--surface)]' : 'map-display-option text-[var(--ink)]'"
+          class="map-option flex min-h-11 items-center justify-center gap-2 px-2 text-xs font-medium"
           :aria-pressed="props.baseStyle === style.value"
           @click="emit('setBaseStyle', style.value)"
         >
@@ -87,8 +86,7 @@ const displayToggleItems: Array<{ key: DisplayToggleKey, label: string, icon: st
           v-for="item in displayToggleItems"
           :key="item.key"
           type="button"
-          class="flex min-h-16 flex-col items-center justify-center gap-1 rounded-md border px-1 text-balance text-xs font-medium transition"
-          :class="props.displayOptions[item.key] ? 'map-display-option--active border-[color-mix(in_srgb,var(--ink)_38%,transparent)] text-[var(--ink)] font-semibold' : 'map-display-option border-[var(--line)] text-[var(--glass-muted-ink,var(--muted-ink))]'"
+          class="map-option flex min-h-16 flex-col items-center justify-center gap-1 px-1 text-balance text-xs font-medium transition"
           :aria-pressed="props.displayOptions[item.key]"
           @click="emit('toggleOption', item.key)"
         >
@@ -100,7 +98,7 @@ const displayToggleItems: Array<{ key: DisplayToggleKey, label: string, icon: st
         </button>
         <button
           type="button"
-          class="map-display-option--disabled flex min-h-16 cursor-not-allowed flex-col items-center justify-center gap-1 rounded-md border border-dashed border-[var(--line)] px-2 text-xs font-medium text-[var(--glass-muted-ink,var(--muted-ink))]"
+          class="map-option flex min-h-16 cursor-not-allowed flex-col items-center justify-center gap-1 px-1 text-xs font-medium"
           disabled
           title="校园分区暂时没有可确认的范围"
         >
@@ -116,13 +114,12 @@ const displayToggleItems: Array<{ key: DisplayToggleKey, label: string, icon: st
         <p class="map-display-label text-xs font-semibold">
           文字大小
         </p>
-        <div class="mt-2 grid grid-cols-4 overflow-hidden rounded-md border border-zinc-200 dark:border-zinc-800">
+        <div class="mt-2 grid grid-cols-4 gap-1 rounded-full bg-[var(--map-glass)] p-1">
           <button
             v-for="size in labelSizeOptions"
             :key="size.value"
             type="button"
-            class="min-h-10 px-2 text-xs font-medium"
-            :class="props.displayOptions.labelSize === size.value ? 'bg-[var(--ink)] text-[var(--surface)]' : 'map-display-option text-[var(--ink)]'"
+            class="map-option min-h-11 px-2 text-xs font-medium"
             :aria-pressed="props.displayOptions.labelSize === size.value"
             @click="emit('setLabelSize', size.value)"
           >
@@ -141,19 +138,19 @@ const displayToggleItems: Array<{ key: DisplayToggleKey, label: string, icon: st
   color: var(--glass-muted-ink, var(--muted-ink));
 }
 
-.map-display-option {
-  background: color-mix(in srgb, var(--surface) 68%, transparent);
+.map-option {
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface) 48%, transparent);
+  box-shadow: var(--map-shine);
 }
 
-.map-display-option:hover {
-  background: color-mix(in srgb, var(--surface) 82%, transparent);
+.grid-cols-3 .map-option {
+  border-radius: 16px;
 }
 
-.map-display-option--active {
-  background: color-mix(in srgb, var(--ink) 10%, color-mix(in srgb, var(--surface) 72%, transparent));
-}
-
-.map-display-option--disabled {
-  background: color-mix(in srgb, var(--surface) 58%, transparent);
+.map-option:disabled {
+  color: var(--muted-ink);
+  border: 1px dashed var(--line);
+  box-shadow: none;
 }
 </style>

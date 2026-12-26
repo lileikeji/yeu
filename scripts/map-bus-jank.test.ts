@@ -6,28 +6,9 @@ const pageSource = await readFile(new URL('../app/pages/map/index.vue', import.m
 const componentSource = await readFile(new URL('../app/components/MapBusRoutePanel.vue', import.meta.url), 'utf8')
 const etaSource = await readFile(new URL('../app/composables/useMapBusEta.ts', import.meta.url), 'utf8')
 const pillSource = await readFile(new URL('../app/components/MapBusEtaPill.vue', import.meta.url), 'utf8')
-const countOf = (source: string, fragment: string): number => source.split(fragment).length - 1
-
-test('T-031 B1：叮叮车折叠条允许起拖，其余视图折叠仍拒绝', () => {
-  // 折叠态不再一刀切 return，否则 84px 常驻条拖不动（F-11 卡死）
-  assert.doesNotMatch(pageSource, /if \(!event\.isPrimary \|\| mobileSheetState\.value === 'collapsed' \|\| mobileSheetDragging\.value\) return/, '折叠态一律拒拖的旧守卫必须去掉')
-  assert.match(pageSource, /if \(!event\.isPrimary \|\| mobileSheetDragging\.value\) return/, '主指针与拖拽中守卫保留')
-  assert.match(pageSource, /if \(mobileSheetState\.value === 'collapsed' && mapSheetView\.value !== 'bus'\) return/, '只有叮叮车视图在折叠态允许起拖')
-  // 起拖后必须能落回半屏：锚点仍走 bus 分支
-  assert.match(pageSource, /if \(mapSheetView\.value === 'bus'\) return resolveBusSheetAnchors\(anchors\)/, '叮叮车锚点分支保留')
-  // 折叠条单击抬手势保留
-  assert.match(componentSource, /emit\('sheet-raise'\)/, '折叠条点击仍走 sheet-raise')
-  // 84px 常驻条本身必须能起拖：data-sheet-drag-handle + sheet-drag-start，否则折叠态没有任何手势入口
-  const barAt = componentSource.indexOf('data-bus-collapsed-bar')
-  assert.ok(barAt >= 0, '折叠条标记丢失')
-  const barWindow = componentSource.slice(barAt - 120, barAt + 420)
-  assert.match(barWindow, /data-sheet-drag-handle/, '折叠条要挂 data-sheet-drag-handle 才能绕过 button 拒拖')
-  assert.match(barWindow, /@pointerdown="emit\('sheet-drag-start', \$event\)"/, '折叠条按下即交给面板拖拽')
-  // 轻点折叠条 = 抬到半屏：pointer capture 会吃掉后续 click，必须自己判「没移动」；拖动由弹簧手势按速度惯性吸附
-  assert.match(pageSource, /const mobileSheetDragMoved = ref\(false\)/, '记录本次按下是否真的移动过')
-  assert.match(pageSource, /useSheetSpringGesture\(\)/, '拖拽接入弹簧速度惯性与橡皮筋阻尼')
-  assert.match(pageSource, /const tappedCollapsedBar = !mobileSheetDragMoved\.value && mobileSheetDragStartHeight\.value <= 120/, '折叠条轻点判定')
-  assert.match(pageSource, /const nextState = tappedCollapsedBar \? 'half' : decision\.state/, '轻点落半屏，拖动按速度惯性与锚点吸附')
+test('叮叮车使用统一原生抽屉，不再注册第二套拖动', () => {
+  assert.match(pageSource, /<MapSheet[\s\S]*?<LazyMapBusRoutePanel[\s\S]*?<\/MapSheet>/)
+  assert.ok(!componentSource.includes("sheet-drag-start"))
 })
 
 test('T-031 B2：当前站圆点与导轨同心，左缘不再被裁', () => {
@@ -40,18 +21,13 @@ test('T-031 B2：当前站圆点与导轨同心，左缘不再被裁', () => {
 })
 
 test('T-031 B3：过渡期摘掉站列 mask，站列容器自带 containment', () => {
-  // 高度过渡 320ms 里面板面积每帧都在变，底部渐隐 mask 会逼着整块面板重建合成层。
-  assert.match(pageSource, /:data-sheet-transition="sheetTransitioning \? 'on' : 'off'"/, '面板根节点要暴露过渡态')
-  assert.match(pageSource, /map-workspace\[data-sheet-transition='on'\] \[data-bus-stops-fade\][\s\S]{0,200}mask-image: none !important/, '过渡期必须摘掉站列 mask，且要 !important 才压得过组件内联 style')
-  assert.match(componentSource, /data-bus-collapsed-bar[\s\S]{0,240}touch-none/, '折叠条要声明 touch-action: none，否则竖向拖动会被原生滚动抢走')
+  assert.match(pageSource, /map-native-sheet\[data-dragging\] \[data-bus-stops-fade\][\s\S]{0,150}mask-image: none !important/)
   assert.match(componentSource, /auto-rows-\[minmax\(32px,1fr\)\] pl-2 \[contain:layout\]/, '站列容器要带 layout containment')
   // 回归（2026-11-16 用户截图）：paint containment 把内容裁到 padding box，车辆圆点
   // 中心在 left-[4px]（相对内层 12px 起 → 绝对 16px），14px 宽就会左溢 3px 被平切。
   assert.doesNotMatch(componentSource, /\[contain:layout_paint\]/, '站列容器不能用 paint containment，会裁掉出血的车辆圆点')
   assert.match(componentSource, /calc\(100% - 12px\), transparent/, '非过渡期渐隐仍在（T-034 起只在真溢出时生效）')
-  assert.equal(countOf(pageSource, 'sheetTransitioning.value = true'), 1, '起过渡要置位')
-  assert.equal(countOf(pageSource, 'sheetTransitioning.value = false'), 1, '结束过渡要复位')
-  assert.match(pageSource, /const sheetInteractionActive = computed\(\(\) => sheetMotionState\.value \|\| sheetTransitioning\.value\)/, '拖动与全部抽屉运动态共用同一个冻结开关')
+  assert.match(pageSource, /sheetInteractionActive = computed.*mobileSheetState.value !== 'collapsed'/)
   assert.match(pageSource, /frozen: sheetInteractionActive/, 'ETA 在拖动 / 过渡期冻结')
   assert.match(etaSource, /const geometryCache = new WeakMap/, '线路几何按线路缓存，不再每 150ms 重分配')
 })

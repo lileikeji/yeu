@@ -22,12 +22,8 @@ import {
   resolveMapDataLabel,
   resolveMapFallbackMessage,
   resolveMapPoiStatusText,
-  resolveBusSheetAnchors,
   resolveDockSearchMobileSheetState,
   resolveMobileSheetAnchors,
-  resolveMobileSheetHeightClass,
-  resolveMobileSheetStateFromHeight,
-  resolveTransitSheetAnchors,
   resolveOfficialPlanNumber,
   filterMapAreasForProviderScope,
   findPublicMapPlaceByOfficialPlanNumber,
@@ -108,7 +104,7 @@ test('map page is a thin shell over map-presentation util for labels and checkli
   assert.match(filterComposableSource, /filterMapAreasForMapSearch/)
   // 原来的断言只看「页面出现过函数名」；拆分后改成「页面禁止内联实现体 + composable 必须实现」。
   assert.doesNotMatch(pageSource, /function (?:buildMapPoiUseChecklist|resolveMapPoiStatusText|buildMapPlaceDetailsTarget|buildMapPlaceFeedbackTarget|resolveOfficialPlanNumber|resolveMapFallbackMessage)\(/)
-  assert.match(pageSource, /resolveMobileSheetHeightClass/)
+  assert.ok(pageSource.includes("<MapSheet"))
   assert.match(pageSource, /resolveInitialMapViewMode/)
   assert.match(pageSource, /resolveMapViewModeSwitchDecision/)
   assert.match(pageSource, /setMapViewMode/)
@@ -120,7 +116,7 @@ test('map page is a thin shell over map-presentation util for labels and checkli
   assert.match(utilSource, /export function buildMapPoiUseChecklist/)
   assert.match(utilSource, /export function resolveMapPoiStatusText/)
   assert.match(utilSource, /export function filterPublicMapPlacesForMapList/)
-  assert.match(utilSource, /export function resolveMobileSheetHeightClass/)
+  assert.ok(utilSource.includes("export function resolveMobileSheetAnchors"))
   assert.match(utilSource, /export const mapCategories/)
   assert.match(pageSource, /搜索地点或附近商家/)
   assert.match(pageSource, /地图搜索找到/)
@@ -130,9 +126,10 @@ test('map page is a thin shell over map-presentation util for labels and checkli
   assert.doesNotMatch(utilSource, /文字目录|官网文字索引|47 个编号/)
 })
 
-test('all map categories remain visible in a two-row mobile grid', () => {
-  assert.match(pageSource, /class="mt-2(?:\s+dark:[^"\s]+)*\s+grid(?:\s+dark:[^"\s]+)*\s+grid-cols-4(?:\s+dark:[^"\s]+)*\s+gap-1(?:\s+dark:[^"\s]+)*\s+md:mt-3(?:\s+dark:[^"\s]+)*\s+md:flex(?:\s+dark:[^"\s]+)*\s+md:overflow-x-auto(?:\s+dark:[^"\s]+)*\s+md:pb-1(?:\s+dark:[^"\s]+)*"/)
-  assert.match(pageSource, /class="min-h-9 min-w-0 justify-center px-1 text-\[11px\] md:min-h-11/)
+test('两端分类保留全部入口，桌面采用横向滚动胶囊', () => {
+  assert.ok(pageSource.includes('md:overflow-x-auto scrollbar-none md:py-1'))
+  assert.ok(pageSource.includes('justify-center map-option rounded-full px-1'))
+  assert.ok(pageSource.includes('scroll-snap-type: x mandatory'))
   assert.equal(mapCategories.length, 8)
 })
 
@@ -163,7 +160,8 @@ test('map data labels and fallback messages follow scope and data readiness', ()
     /@media \(max-width: 359px\)[\s\S]*?\.map-workspace \.map-provider-badges[\s\S]*?padding-top: 3\.25rem/
   )
   assert.match(pageSource, /z-10 grid place-items-start[^"]*pt-32[^"]*md:place-items-center/)
-  assert.match(pageSource, /!bg-green-800 !text-white/)
+  assert.doesNotMatch(pageSource, /!bg-green-800 !text-white/)
+  assert.match(pageSource, /class="map-mode [^"]*rounded-full/)
   assert.doesNotMatch(pageSource, /地图暂时无法载入|label="重新载入"/)
   assert.match(placeDetailsPanelSource, /v-if="props\.canPlanRoute \|\| safeNavigationUrl"/)
   assert.match(placeDetailsPanelSource, /label="返回上一页"/)
@@ -420,42 +418,19 @@ test('map list filtering and mobile sheet helpers stay pure', () => {
     1
   )
 
-  assert.equal(
-    resolveMobileSheetHeightClass('collapsed'),
-    'h-0 overflow-hidden border-0 shadow-none pointer-events-none'
-  )
-  assert.equal(
-    resolveMobileSheetHeightClass('half'),
-    'h-[min(326px,max(0px,calc((var(--map-sheet-space,100dvh)_-_12px)_*_0.65)))]'
-  )
-  assert.equal(
-    resolveMobileSheetHeightClass('expanded'),
-    'h-[max(0px,calc(var(--map-sheet-space,100dvh)_-_12px))]'
-  )
-
-  assert.deepEqual(resolveMobileSheetAnchors(708, 812, 34), { collapsed: 0, half: 326, expanded: 566 })
-  const anchors = resolveMobileSheetAnchors(800, 800)
-  assert.deepEqual(anchors, { collapsed: 0, half: 326, expanded: 692 })
-  assert.equal(resolveMobileSheetStateFromHeight(40, anchors), 'collapsed')
-  assert.equal(resolveMobileSheetStateFromHeight(300, anchors), 'half')
-  assert.equal(resolveMobileSheetStateFromHeight(700, anchors), 'expanded')
-  assert.deepEqual(resolveBusSheetAnchors(anchors), { collapsed: 84, half: 326, expanded: 548 })
-  assert.deepEqual(resolveTransitSheetAnchors(anchors), { collapsed: 0, half: 400, expanded: 548 })
-
-  const standardPhoneAnchors = resolveMobileSheetAnchors(844, 844)
-  assert.deepEqual(standardPhoneAnchors, { collapsed: 0, half: 326, expanded: 736 })
-  assert.ok(standardPhoneAnchors.collapsed < standardPhoneAnchors.half && standardPhoneAnchors.half < standardPhoneAnchors.expanded)
-
-  const shortViewportAnchors = resolveMobileSheetAnchors(420, 420)
-  assert.deepEqual(shortViewportAnchors, { collapsed: 0, half: 203, expanded: 312 })
-  assert.ok(shortViewportAnchors.collapsed < shortViewportAnchors.half && shortViewportAnchors.half < shortViewportAnchors.expanded)
-
-  const ultraShortViewportAnchors = resolveMobileSheetAnchors(240, 240)
-  assert.deepEqual(ultraShortViewportAnchors, { collapsed: 0, half: 86, expanded: 132 })
-  assert.ok(ultraShortViewportAnchors.collapsed < ultraShortViewportAnchors.half && ultraShortViewportAnchors.half < ultraShortViewportAnchors.expanded)
-  assert.deepEqual(resolveBusSheetAnchors(resolveMobileSheetAnchors(300, 300)), { collapsed: 84, half: 112, expanded: 112 })
-  assert.deepEqual(resolveTransitSheetAnchors(resolveMobileSheetAnchors(300, 300)), { collapsed: 0, half: 192, expanded: 192 })
-
+  assert.deepEqual(resolveMobileSheetAnchors(708, 812), { collapsed: 0, half: 352, expanded: 648 })
+  assert.deepEqual(resolveMobileSheetAnchors(752, 812, 'bus'), { collapsed: 0, half: 352, expanded: 548 })
+  assert.deepEqual(resolveMobileSheetAnchors(752, 812, 'transit'), { collapsed: 0, half: 400, expanded: 548 })
+  assert.deepEqual(resolveMobileSheetAnchors(490, 550, 'activity'), { collapsed: 0, half: 318, expanded: 430 })
+  for (const view of ['bus', 'activity', 'transit', 'all', 'sections'] as const) {
+    for (const height of [0, 45, 125, 240, 420, 550, 812, 1024]) {
+      const { collapsed, half, expanded } = resolveMobileSheetAnchors(height, 812, view)
+      assert.equal(collapsed, 0)
+      assert.ok(half >= 0 && half <= expanded)
+      if (expanded > 1) assert.ok(half < expanded)
+      assert.ok(expanded <= Math.max(0, Math.min(height, 812) - 60))
+    }
+  }
   assert.deepEqual(resolveMobileSheetAnchors(0, 0), { collapsed: 0, half: 0, expanded: 0 })
   // dock 搜索抬起面板是显式意图（折叠态才会抬），不是 POI 选中那条「强制折叠」的反面。
   assert.equal(resolveDockSearchMobileSheetState('collapsed'), 'half')
