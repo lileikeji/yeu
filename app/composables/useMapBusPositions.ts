@@ -97,7 +97,9 @@ export function useMapBusPositions(options: {
   let timer: ReturnType<typeof globalThis.setInterval> | null = null
   let motionTimer: ReturnType<typeof globalThis.setInterval> | null = null
   let stopped = true
-  let generation = 0
+  let epoch = 0
+  let requestSeq = 0
+  let appliedSeq = 0
 
   // 面板数据（MapBusRoutePanel）：与地图图层同源，按轮询刷新。
   const routes = ref<BusRouteSnapshot[]>([])
@@ -345,10 +347,12 @@ export function useMapBusPositions(options: {
 
   async function refresh(): Promise<void> {
     if (stopped) return
-    const current = ++generation
+    const current = epoch
+    const seq = ++requestSeq
     try {
       const data = await plainFetch<BusPositionsResponse>(BUS_POSITIONS_API_PATH)
-      if (stopped || current !== generation) return
+      if (stopped || current !== epoch || seq <= appliedSeq) return
+      appliedSeq = seq
       lastData = data
       routes.value = data.routes
       fetchedAt.value = data.fetchedAt
@@ -369,7 +373,8 @@ export function useMapBusPositions(options: {
     motionTimer = globalThis.setInterval(() => tickMotion(), MOTION_TICK_MS)
     onCleanup(() => {
       stopped = true
-      generation++
+      epoch++
+      appliedSeq = 0
       if (timer !== null) globalThis.clearInterval(timer)
       if (motionTimer !== null) globalThis.clearInterval(motionTimer)
     })

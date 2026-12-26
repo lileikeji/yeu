@@ -36,6 +36,7 @@ function mountTransit(t: TestContext) {
   const paused = ref(false)
   const route = Promise.withResolvers<typeof lines>()
   const requests: ReturnType<typeof Promise.withResolvers<ReturnType<typeof snapshot>>>[] = []
+  const departures = t.mock.fn(() => new Promise(() => {}))
   const buses: ReturnType<typeof Promise.withResolvers<unknown>>[] = []
   const flyToPoint = t.mock.fn()
   const setTransitVehicles = t.mock.fn()
@@ -52,7 +53,7 @@ function mountTransit(t: TestContext) {
     },
     fetchTransit(path: string) {
       if (path.endsWith('/lines')) return route.promise
-      if (path.endsWith('/departures')) return Promise.resolve({})
+      if (path.endsWith('/departures')) return departures()
       assert.equal(path, '/api/public/transit/live')
       const response = Promise.withResolvers<ReturnType<typeof snapshot>>()
       requests.push(response)
@@ -66,7 +67,6 @@ function mountTransit(t: TestContext) {
         paused, userLocation: ref(null), notify: t.mock.fn(),
         mapProvider: shallowRef({ flyToPoint, setTransitVehicles, fitToPois() {}, setBusRoutes() {}, setBuses() {} } as unknown as MapProvider)
       })
-      onBeforeUnmount(transit.disposeTransit)
       return () => null
     }
   })
@@ -80,7 +80,7 @@ function mountTransit(t: TestContext) {
     unmount()
     for (const timer of pending()) clearInterval(timer.result)
   })
-  return { transit, unmount, paused, route, requests, buses, flyToPoint, setTransitVehicles, pending, scheduled }
+  return { transit, unmount, paused, route, requests, buses, departures, flyToPoint, setTransitVehicles, pending, scheduled }
 }
 
 test('线路首包在页面卸载后到达，不能打开图层或重启定时器', async t => {
@@ -144,10 +144,11 @@ for (const result of ['成功', '失败']) {
 }
 
 test('同轮刷新、关闭重开、卸载后迟到的车辆请求均失效', async t => {
-  const { transit, route, requests, unmount, pending } = mountTransit(t)
+  const { transit, route, requests, unmount, pending, departures } = mountTransit(t)
   route.resolve(lines)
   await transit.toggleTransitLines()
   transit.startTransitLive()
+  assert.equal(departures.mock.callCount(), 1)
   requests[1]!.reject(new Error('当前请求失败'))
   await nextTick()
   requests[0]!.resolve(snapshot(1))
@@ -186,3 +187,34 @@ test('校车位置在同一轮内乱序返回和卸载后均不能倒灌', async
   await nextTick()
   assert.equal(transit.busFetchedAt.value, null)
 })
+
+for (const interval of [5000, 20000]) {
+  test(`请求持续耗时 ${interval + 200}ms 时，连续五轮仍能更新且暂停会丢弃在途结果`, async t => {
+    t.mock.timers.enable({ apis: ['setInterval'] })
+    const { transit, buses, requests, route, paused } = mountTransit(t)
+    const campus = interval === 5000
+    if (!campus) {
+      route.resolve(lines)
+      await transit.toggleTransitLines()
+    }
+    const fetchedAt = () => campus ? transit.busFetchedAt.value : transit.transitLive.value?.fetchedAt
+    const deliver = (i: number) => {
+      const data = snapshot(i + 1)
+      if (campus) buses[i]!.resolve({ buses: [], routes: [], coordinateSystem: 'GCJ02', fetchedAt: data.fetchedAt })
+      else requests[i]!.resolve(data)
+      return data.fetchedAt
+    }
+    let last
+    for (let i = 0; i < 5; i++) {
+      t.mock.timers.tick(i ? interval : interval + 200)
+      assert.equal((campus ? buses : requests).length, i + 2)
+      last = deliver(i)
+      await nextTick()
+      assert.equal(fetchedAt(), last)
+    }
+    paused.value = true
+    deliver(5)
+    await nextTick()
+    assert.equal(fetchedAt(), last)
+  })
+}

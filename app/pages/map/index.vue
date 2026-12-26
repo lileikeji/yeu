@@ -433,7 +433,8 @@ function setCampus3dActive(next: boolean): void {
   if (!campus3dActive.value) return
   campus3dActive.value = false
   void nextTick(() => {
-    mapProvider.value?.resize()
+    if (mapStatus.value === 'error') void mountMap()
+    else mapProvider.value?.resize()
   })
 }
 

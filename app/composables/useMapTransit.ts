@@ -7,7 +7,7 @@ import type {
   ApiBusLiveResponse
 } from '~~/shared/types/server'
 import type { Ref } from 'vue'
-import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import { computed, onBeforeUnmount, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { CAMPUS_SPEED_BUMPS } from '~~/shared/utils/campus-speed-bumps'
 import { haversineMeters, snapToPolyline } from '~~/shared/utils/bus-route-progress'
 import { wgs84ToGcj02 } from '~~/shared/utils/coordinate-convert'
@@ -117,7 +117,9 @@ export function useMapTransit(options: UseMapTransitOptions) {
   const transitSelectedDirection = ref<string>('')
   let disposed = false
   let epoch = 0
-  let liveRequest = 0
+  let requestSeq = 0
+  let appliedSeq = 0
+  let loadingDepartures = false
   const transitActive = () => !disposed && transitLinesOpen.value && !options.paused.value
   let transitLiveTimer: ReturnType<typeof setInterval> | null = null
   const TRANSIT_LINE_COLORS: Record<string, string> = { K2: '#1a6cf5', K6: '#e8590c' }
@@ -371,14 +373,17 @@ export function useMapTransit(options: UseMapTransitOptions) {
   /** 车辆走掌上公交的实时接口，20 秒一轮；只有图层打开时才轮询。 */
   async function refreshTransitLive(): Promise<void> {
     if (!transitActive()) return
-    const request = ++liveRequest
+    const current = epoch
+    const seq = ++requestSeq
     try {
       const data = await fetchTransit<ApiBusLiveResponse>('/api/public/transit/live')
-      if (!transitActive() || request !== liveRequest) return
+      if (!transitActive() || current !== epoch || seq <= appliedSeq) return
+      appliedSeq = seq
       transitLive.value = data
       transitLiveError.value = ''
     } catch (error) {
-      if (transitActive() && request === liveRequest) {
+      if (transitActive() && current === epoch && seq > appliedSeq) {
+        appliedSeq = seq
         transitLiveError.value = (error as Error)?.message || '实时车辆暂时取不到'
       }
       return
@@ -412,13 +417,16 @@ export function useMapTransit(options: UseMapTransitOptions) {
   }
 
   async function loadTransitDepartures(): Promise<void> {
-    if (transitDepartures.value) return
+    if (transitDepartures.value || loadingDepartures) return
+    loadingDepartures = true
     const current = epoch
     try {
       const data = await fetchTransit<ApiBusDeparturesResponse>('/api/public/transit/departures')
       if (transitActive() && current === epoch) transitDepartures.value = data
     } catch {
       // 时刻表拿不到只影响文字展示
+    } finally {
+      if (current === epoch) loadingDepartures = false
     }
   }
 
@@ -471,7 +479,8 @@ export function useMapTransit(options: UseMapTransitOptions) {
 
   function pauseTransitTimers(): void {
     epoch++
-    liveRequest++
+    appliedSeq = 0
+    loadingDepartures = false
     transitLoading.value = false
     if (transitLiveTimer) clearInterval(transitLiveTimer)
     transitLiveTimer = null
@@ -491,7 +500,10 @@ export function useMapTransit(options: UseMapTransitOptions) {
     mapProvider.value?.setTransitVehicles?.([])
   }
 
+  onScopeDispose(disposeTransit)
+
   function disposeTransit(): void {
+    if (disposed) return
     disposed = true
     transitLinesOpen.value = false
     stopTransitLive()
