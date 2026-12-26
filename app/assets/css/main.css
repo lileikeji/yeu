@@ -43,8 +43,8 @@ body :is(.header-tools, .map-rail, .campus-actions) button[aria-expanded=true],
   color: var(--map-accent);
 }
 
-.header-tools button[data-glass-anchor] > canvas,
-.map-rail .shell-popover > button[data-glass-anchor] > canvas {
+/* 展开与收回时，触发器画布补齐浮层留出的连接区域。 */
+body:not(:has([data-glass-popup])) :is(.header-tools, .map-rail) button[data-glass-anchor] > canvas {
   visibility: hidden;
 }
 
@@ -98,10 +98,8 @@ body *::-webkit-scrollbar-thumb {
 [data-glass-popup]:has(.notice-list) {
   width: min(390px, 96vw);
 }
-
-/* 直达三维页时，浮层无法从内嵌画布采集背景。 */
-body:has(.map-workspace[data-campus-3d='on']) [data-glass-popup]:not(:has(.campus-night-item)) {
-  background: var(--map-glass) !important;
+body [data-glass-popup][data-glass-off] {
+  background: var(--map-glass);
   color: var(--ink);
   box-shadow: var(--map-shine);
 }

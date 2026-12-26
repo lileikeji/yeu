@@ -9,13 +9,13 @@ const GlassCard = useGlassControl('GlassCard')
     :is="GlassCard ?? 'div'"
     aria-hidden="true"
     class="liquid-surface"
-    v-bind="GlassCard ? { live, tint: 0.68, blur: 14 } : {}"
+    v-bind="GlassCard ? { live, surface: 'liquid', tint: 0.85, blur: 3, optics: { dark: { tint: 0.82 } } } : {}"
   />
 </template>
 
 <style>
 .liquid-surface {
-  --glass-card-shadow: 0 5px 20px rgb(var(--shadow-rgb) / 10%);
+  --glass-card-shadow: 0 3px 14px rgb(var(--shadow-rgb) / 7%);
   position: absolute;
   inset: 0;
   z-index: -1;

@@ -96,7 +96,9 @@ const mapDisplaySettingsOpen = useState<boolean>('map:display-settings-open', ()
 const GlassMenu = useGlassControl('GlassMenu')
 const mobileShell = ref(false)
 const menuItems = computed(() => [
-  { value: 'mode', label: activeHomeMode.value === 'full' ? '切换到简洁首页' : '切换到完整首页' },
+  ...(mobileShell.value || !isHomePage.value ? [
+    { value: 'mode', label: activeHomeMode.value === 'full' ? '切换到简洁首页' : '切换到完整首页' }
+  ] : []),
   ...(mobileShell.value ? [
     { value: '/checklist', label: '新生清单' },
     { value: '/map', label: '校园地图' },
@@ -123,8 +125,32 @@ function selectAction(value: string) {
   }
 }
 
+const header = ref<HTMLElement | null>(null)
+
+// 等页面提交、底图显隐和主题样式生效后，只重采静态顶栏。
+function observeHeaderBackdrop() {
+  let frame = 0
+  function refresh() {
+    cancelAnimationFrame(frame)
+    frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
+        header.value?.querySelectorAll('[data-glass-host]').forEach(host => host.dispatchEvent(new Event('glass-refresh')))
+      })
+    })
+  }
+  const observer = new MutationObserver(refresh)
+  observer.observe(document.documentElement, { attributeFilter: ['class', 'data-palette'] })
+  observer.observe(document.body, { subtree: true, attributeFilter: ['data-campus-3d'] })
+  watch(() => route.fullPath, refresh, { flush: 'post' })
+  onBeforeUnmount(() => {
+    observer.disconnect()
+    cancelAnimationFrame(frame)
+  })
+}
+
 // 首帧与服务端共用静态顶栏，宽屏不挂载仅供手机使用的玻璃组件。
 onMounted(() => {
+  observeHeaderBackdrop()
   const viewport = window.matchMedia('(width < 768px)')
   const syncViewport = () => { mobileShell.value = viewport.matches }
   syncViewport()
@@ -151,6 +177,7 @@ watch(isMapPage, (onMap) => {
       class="pointer-events-none fixed -left-[9999px] -top-[9999px] size-px overflow-hidden opacity-0"
     >site index</a>
     <header
+      ref="header"
       class="site-header pointer-events-none fixed inset-x-0 top-0 z-40 bg-transparent"
     >
       <div

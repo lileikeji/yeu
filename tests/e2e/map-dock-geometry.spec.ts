@@ -202,7 +202,8 @@ test('三维校园独占全屏，主题同步后返回二维保留地点栏状�
   await page.getByRole('button', { name: /3D 校园/ }).click()
   const pausedCount = busRequests
   const frame = page.frameLocator('.campus-3d-frame')
-  await expect(frame.locator('#return2d')).toBeVisible({ timeout: 20000 })
+  const back = mobile ? frame.locator('#return2d') : page.locator('.campus-back')
+  await expect(back).toBeVisible({ timeout: 20000 })
   await expect(page.locator('.map-sidebar')).toBeHidden()
   await expect(frame.locator('#workspace')).toHaveCSS('height', mobile ? '812px' : '800px')
   await expect(frame.locator('#head')).toHaveCSS('position', 'fixed')
@@ -219,8 +220,12 @@ test('三维校园独占全屏，主题同步后返回二维保留地点栏状�
   } else {
     const more = page.getByRole('button', { name: '校园更多操作' })
     await expect(more).toHaveAttribute('data-glass-host', '')
-    const tops = await frame.locator('#return2d, #upper, #nav, #rightHead').evaluateAll(els => els.map(el => el.getBoundingClientRect().top))
-    tops.push((await more.boundingBox())!.y)
+    await expect(frame.locator('#return2d, #upper').first()).toBeHidden()
+    const controls = page.locator('.campus-controls')
+    await expect(controls).toHaveAttribute('data-glass-ready', '')
+    await expect(back).toHaveAttribute('data-glass-ready', '')
+    const tops = await frame.locator('#nav, #rightHead').evaluateAll(els => els.map(el => el.getBoundingClientRect().top))
+    tops.push((await more.boundingBox())!.y, (await back.boundingBox())!.y, (await controls.boundingBox())!.y)
     expect(Math.max(...tops) - Math.min(...tops)).toBeLessThanOrEqual(1)
     const right = (await frame.locator('#rightHead').boundingBox())!
     expect(right.x + right.width).toBeLessThan((await more.boundingBox())!.x)
@@ -231,7 +236,8 @@ test('三维校园独占全屏，主题同步后返回二维保留地点栏状�
     await expect(items.locator('.iconify')).toHaveCount(5)
     const compass = (await frame.locator('#tools .disc').boundingBox())!
     const menu = page.locator('[data-glass-popup]:has(.campus-action-item)')
-    await expect(menu).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+    await expect(menu).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+    await expect(menu).toHaveCSS('box-shadow', 'none')
     await expect.poll(() => menu.evaluate(el => el.getBoundingClientRect().right)).toBeLessThan(compass.x)
     await page.keyboard.press('Escape')
     await expect(more).toBeFocused()
@@ -242,7 +248,7 @@ test('三维校园独占全屏，主题同步后返回二维保留地点栏状�
     expect(box.x + box.width).toBeLessThan(compass.x)
     await page.keyboard.press('Escape')
     await expect(weather).toBeHidden()
-    for (const trigger of [more, page.locator('.header-menu button'), page.locator('.theme-toggle-root button'), page.locator('.header-tools .shell-popover button')]) {
+    for (const trigger of [more, page.locator('.header-menu button'), page.locator('.theme-toggle-root button'), page.locator('.header-tools .shell-popover > button')]) {
       await trigger.click()
       await expect(trigger).toHaveAttribute('aria-expanded', 'true')
       await frame.locator('#scene').click({ position: { x: 600, y: 400 } })
@@ -259,11 +265,11 @@ test('三维校园独占全屏，主题同步后返回二维保留地点栏状�
   await expect(frame.locator('body')).toHaveAttribute('data-night', '')
   const nightInk = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--night-ink').trim())
   expect(nightInk).toBe('#fafafa')
-  await expect(frame.locator('#return2d')).toHaveCSS('color', 'rgb(250, 250, 250)')
+  await expect(back).toHaveCSS('color', 'rgb(250, 250, 250)')
   await expect(frame.locator('#playLaunch')).toHaveCSS('color', 'rgb(250, 250, 250)')
   await expect.poll(() => frame.locator('.pin .stem').first().evaluate(el => getComputedStyle(el, '::after').backgroundColor)).toBe('rgb(250, 250, 250)')
   await expect(page.locator('.campus-actions')).toHaveClass(/night/)
-  await frame.locator('#upper [data-act=index]').click()
+  await (mobile ? frame.locator('#upper [data-act=index]') : page.getByRole('button', { name: '校园目录' })).click()
   const tours = frame.locator('#modal .indexNav').first()
   await expect(tours).toHaveCSS('color', 'rgb(250, 250, 250)')
   await tours.click()
@@ -272,7 +278,9 @@ test('三维校园独占全屏，主题同步后返回二维保留地点栏状�
   await expect(frame.locator('#modal')).toBeHidden()
   await toggleTime()
   await expect(page.locator('.campus-actions')).not.toHaveClass(/night/)
-  const campusControls = frame.locator('#upper .group button, #upper .beginWalk')
+  const campusControls = mobile
+    ? frame.locator('#upper .group button, #upper .beginWalk')
+    : page.locator('.campus-controls :is([aria-pressed],[aria-label="地面漫游"])')
   await expect(campusControls).toHaveCount(4)
   for (const control of await campusControls.all()) await control.click({ trial: true })
   await expect(page.locator('.glass-sheet-frame')).toBeHidden()
@@ -301,11 +309,12 @@ test('三维校园独占全屏，主题同步后返回二维保留地点栏状�
     await page.setViewportSize({ width: 1280, height: 800 })
   }
   expect(busRequests).toBe(pausedCount)
-  await frame.locator('#return2d').click()
+  await back.click()
   await expect.poll(() => busRequests).toBeGreaterThan(pausedCount)
   await expect(page.locator('.campus-3d-frame')).toBeHidden()
   await expect(page.locator('.map-sidebar')).toBeVisible({ visible: !mobile })
-  await expect(page.locator('.maplibregl-canvas')).toBeVisible()
+  await expect(page.locator('.maplibregl-canvas')).toBeVisible({ timeout: 15000 })
+  await expect(page.getByText('地图画面暂时没有显示出来')).toBeHidden()
   expect(errors).toEqual([])
 })
 
@@ -314,10 +323,12 @@ test('三维剖面和室内漫游的面板、小地图与控制组互不遮挡',
   await page.setViewportSize(mobile ? { width: 375, height: 812 } : { width: 1280, height: 800 })
   await page.goto('/map?view=3d')
   const frame = page.frameLocator('.campus-3d-frame')
-  await expect(frame.locator('#return2d')).toBeVisible({ timeout: 20000 })
+  const back = mobile ? frame.locator('#return2d') : page.locator('.campus-back')
+  await expect(back).toBeVisible({ timeout: 20000 })
   for (const [mode, panel] of [['section', '#floorRail'], ['room', '#roomHUD']] as const) {
     await frame.locator('#nav [data-key="' + mode + '"]').click()
     await expect(frame.locator(panel)).toBeVisible()
+    await expect(page.locator('.campus-hud')).toBeHidden()
     await expect(frame.locator('#dock')).toBeVisible()
     const groups = frame.locator('#return2d, #campusActions, #nav, #rightHead, #upper .crumbCard, #tools, #mini, #dock, #panel, #floorRail, #roomHUD, #stick')
     await expect.poll(() => groups.evaluateAll(elements => {

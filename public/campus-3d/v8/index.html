@@ -1143,28 +1143,24 @@ window.mountCampusV8 = ({ viewer, spots, focus, state, redraw, labels, renderSea
   document.getElementById('transitLink').hidden = !embedded
   document.getElementById('transitLink').onclick = () => notify('campus3d:transit')
   const actionTargets = new Map([
-    ['transit', 'transitLink'], ['play', 'playLaunch'], ['download', 'desktopDownload'],
-    ['sources', 'baseInfo'], ['help', 'helpBtn']
+    ['transit', '#transitLink'], ['play', '#playLaunch'], ['download', '#desktopDownload'],
+    ['sources', '#baseInfo'], ['help', '#helpBtn'], ['index', '#upper [data-act=index]'],
+    ['walk', '#upper .beginWalk'], ['tours', '#upper .viewTours'],
+    ...['all', 'new', 'old'].map(key => [key, '#upper .group [data-key=' + key + ']'])
   ])
   if (embedded) {
     document.addEventListener('pointerdown', () => notify('campus3d:interact'), true)
-    if (window.chrome && CSS.supports('backdrop-filter', 'url(#glassLens)')) {
-      document.body.insertAdjacentHTML('beforeend', `
-        <svg width="0" height="0" aria-hidden="true" style="position:absolute">
-          <filter id="glassLens" color-interpolation-filters="sRGB">
-            <feTurbulence baseFrequency=".025" numOctaves="1" result="lens"/>
-            <feDisplacementMap in="SourceGraphic" in2="lens" scale="4" xChannelSelector="R" yChannelSelector="G"/>
-          </filter>
-        </svg>`)
-      document.body.setAttribute('data-refraction', '')
-    }
   }
   if (embedded) window.addEventListener('message', event => {
     if (event.origin !== location.origin || event.source !== window.parent) return
     const msg = event.data
     if (msg?.type === 'campus3d:action' && matchMedia('(min-width:768px)').matches) {
       const target = actionTargets.get(msg.action)
-      if (target) document.getElementById(target)?.click()
+      if (target) document.querySelector(target)?.click()
+      return
+    }
+    if (msg?.type === 'campus3d:hud') {
+      document.body.toggleAttribute('data-host-hud', msg.mounted === true)
       return
     }
     if (msg?.type !== 'campus3d:theme') return
@@ -1413,6 +1409,23 @@ window.mountCampusV8 = ({ viewer, spots, focus, state, redraw, labels, renderSea
   configureCamera()
   if (state.mode === 'campus' && ['gate', 'shops'].includes(state.spot)) viewer.toShot(spots[state.spot].shot, false)
   if (!embedded) return
+  const upper = document.getElementById('upper')
+  const dialog = document.getElementById('modal')
+  function syncHud() {
+    notify('campus3d:hud', {
+      mode: state.mode,
+      area: upper.querySelector('.group .active')?.dataset.key,
+      showTours: !!upper.querySelector('.viewTours'),
+      playing: document.body.classList.contains('playing'),
+      dialog: dialog.open
+    })
+  }
+  const hudObserver = new MutationObserver(syncHud)
+  hudObserver.observe(upper, { childList: true })
+  hudObserver.observe(document.body, { attributeFilter: ['class', 'data-mode'] })
+  hudObserver.observe(dialog, { attributeFilter: ['open'] })
+  syncHud()
+
   function syncNight() {
     const evening = Boolean(state.evening)
     if (document.body.hasAttribute('data-night') === evening) return
@@ -1699,7 +1712,6 @@ body:has(#return2d:not([hidden])) {
   --small: 0 1px 5px rgb(0 0 0 / 17%);
   --line: color-mix(in srgb, var(--ink) 13%, transparent);
   --frost: blur(18px) saturate(175%);
-  &[data-refraction] { --frost: url(#glassLens) blur(18px) saturate(175%) }
   &[data-night] {
     color-scheme: dark;
     --surface: var(--night-surface, Canvas);
@@ -1724,6 +1736,42 @@ body:has(#return2d:not([hidden])) {
   #workspace :is(.pin.hot,.pin:hover,.pin:focus-visible,.floorPin:hover,.roomPin:is(.selected,.highlight,:hover)) {
     background: var(--accent); color: var(--surface);
   }
+  #start, #still { background:var(--surface); color:var(--ink) }
+  :is(#start,#head,#workspace,#modal) :is(.kicker,.small,.sectionLine,.crumb,.tagText,.linkBtn,.titleLine .plain,.roomRow svg,.floorsList small,.listHit small,.sourceList a svg,.listHit>svg,.placeTile>svg,.guideTile>svg) { color:var(--muted) }
+  :is(#head,#workspace,#modal) :is(.plain,.muted,.squareBtn,.tool,.toc,.disc,.seg button,.panes button,.modeSwitch button,.dpad button,.group button,kbd) {
+    color:var(--ink); border-color:var(--line); box-shadow:none;
+  }
+  :is(#head,#workspace,#modal) :is(.muted,.squareBtn,.seg,.panes,.drawerSearch,.searchPills button,.walkList button,kbd,.walkList i) {
+    background:var(--highlight); color:var(--ink);
+  }
+  :is(#head,#workspace,#modal) :is(.plain,.muted,.squareBtn,.tool,.disc,.headBtn,.searchPills button,.toc,.panes button,.seg button,.dpad button,.modeSwitch button,.group button,.nextThumb,.miniCampus,.walkList button,.floorsList button,.placeTile,.guideTile,.listHit,.roomRow):is(:hover,:focus-visible,.hilite,.selected) {
+    color:var(--ink); background:var(--highlight); border-color:var(--line);
+  }
+  :is(#workspace,#modal) :is(.primary,.primary:hover,.primary:focus-visible,.seg button.active,.panes button.active,.walkList button.active,.toc.beginWalk,.toc.beginWalk:hover) {
+    background:var(--accent); color:var(--surface); border-color:transparent; box-shadow:none;
+  }
+  :is(#workspace,#modal) :is(.primary,.toc.beginWalk):is(:hover,:focus-visible) {
+    background:color-mix(in srgb, var(--accent) 86%, var(--surface));
+  }
+  #modal :is(.walkList button.active,.primary) :is(i,svg,span) { color:inherit; background:transparent }
+  #modal :is(.field,.placeTile,.guideTile,.listHit,.indexNav,.tourCard,.searchPills button,.walkList button) { border-color:var(--line) }
+  #modal .photoScreen { background:var(--surface) }
+  #modal :is(.photoScreen button,#albumN) { background:var(--card); color:var(--ink); border-color:var(--line); backdrop-filter:var(--frost) }
+  #modal .photoScreen button:is(:hover,:focus-visible) { background:var(--surface) }
+  #workspace .planMap { background:var(--highlight) }
+  #workspace .planMap .slab { fill:var(--surface); stroke:var(--muted) }
+  #workspace .planMap :is(.planCell,.stair) { fill:var(--highlight); stroke:var(--line) }
+  #workspace .planMap .planCell:is(:hover,.active) { fill:var(--accent) }
+  #workspace .planMap .planText { fill:var(--ink) }
+  #workspace .planMap g:has(.planCell:is(:hover,.active)) .planText { fill:var(--surface) }
+  #workspace :is(.stats span,.crumbCard button,.roomRow,.evidence,.thumb,.currentFloor) { border-color:var(--line) }
+  #workspace :is(.roomRow.selected,.roomRow:hover) :is(strong,small,svg) { color:var(--ink) }
+  #workspace .compass::after { background:var(--muted) }
+  #workspace .compass i { background:var(--surface) }
+  #workspace .thumb::before { background:linear-gradient(transparent, var(--surface)) }
+  #workspace .thumb { color:var(--ink); text-shadow:0 1px 3px var(--surface) }
+  #workspace .thumb.active::after { border-color:var(--accent) }
+  #notice { background:var(--ink); color:var(--surface) }
   #workspace .pin svg { color: currentColor }
   #workspace .stem { box-shadow: var(--small) }
   #workspace .stem::after {
@@ -1788,7 +1836,7 @@ body:has(#return2d:not([hidden])) {
   #workspace #panel { top:var(--next-row); max-height:calc(100% - var(--next-row) - 80px) }
   #workspace #tools { top:calc(50% + var(--next-row) / 2); max-height:calc(100% - var(--next-row) - 62px) }
   #campusWeather { top:var(--next-row); background:var(--card); color:var(--ink); border-color:var(--line); backdrop-filter:var(--frost); box-shadow:var(--shadow) }
-  @media (min-width:761px) {
+  @media (min-width:768px) {
     #campusWeather { right:calc(var(--right) + 56px) }
   }
   #campusWeather label { border-color:var(--line) }
@@ -1806,6 +1854,7 @@ body:has(#return2d:not([hidden])) {
   }
   @media (min-width:768px) {
     #head #campusActions { inset:var(--glass-top) auto auto var(--edge); width:0; height:0 }
+    &[data-host-hud][data-mode=campus]:not(.playing) :is(#head #campusActions #return2d, #workspace #upper:not(:has(.crumbCard))) { display:none }
     #head #campusActions #return2d { width:84px; height:40px }
     #head #nav, #head #rightHead { height:40px; padding:2px }
     #head #nav button, #head #rightHead button { height:34px; min-height:34px; font-size:13px }

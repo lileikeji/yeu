@@ -55,7 +55,10 @@ function reselectTab(event: MouseEvent): void {
     :collapse-on-scroll="false"
     :label="label"
     :live="live"
-    :tint="compact ? 0.38 : 0.68"
+    surface="liquid"
+    :tint="0.85"
+    :blur="3"
+    :optics="{ shadow: 0.5, dark: { tint: 0.82 } }"
     :search-label="searchLabel"
     @update:model-value="selectTab"
     @click="reselectTab"
@@ -206,10 +209,6 @@ function reselectTab(event: MouseEvent): void {
   font-size: 11px;
   font-weight: 600;
   line-height: 16px;
-}
-
-.glass-tab-bar :is(.bar-track, .bar-search) {
-  box-shadow: inset 0 0 0 1px var(--sheet-hairline), var(--map-shine);
 }
 
 .glass-tab-bar .bar-highlight {

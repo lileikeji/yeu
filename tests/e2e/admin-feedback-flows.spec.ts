@@ -173,7 +173,9 @@ test('管理员可登录、编辑、发布、公开检索并下线受控内容',
     const bell = page.getByRole('button', { name: '查看公告' })
     const badge = bell.locator('[aria-label$="条未读公告"]')
     await expect(badge).toBeVisible()
-    const icon = (await bell.locator('.iconify').boundingBox())!
+    const bellIcon = bell.locator('.iconify')
+    await expect(bellIcon).toBeVisible()
+    const icon = (await bellIcon.boundingBox())!
     const unread = (await badge.boundingBox())!
     expect(unread.y + unread.height).toBeLessThan(icon.y + icon.height / 2)
     await bell.click()

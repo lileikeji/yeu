@@ -205,6 +205,18 @@ test('首页操作菜单可键盘关闭并切换模式', async ({ page }) => {
   await expect(menu).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(trigger).toBeFocused()
+  if (!mobile) {
+    await trigger.click()
+    await expect(menu).toBeVisible()
+    await expect(menu.getByText(/切换到.*首页/)).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    const modes = page.locator('[aria-label="首页显示模式"]')
+    await modes.getByText('简洁').click()
+    await expect(page.locator('.mhome__shell')).toBeHidden()
+    await modes.getByText('完整').click()
+    await expect(page.locator('.mhome__shell')).toBeVisible()
+    return
+  }
   await trigger.click()
   await menu.getByText('切换到简洁首页').click()
   await expect(page.locator('.mhome__shell')).toBeHidden()
