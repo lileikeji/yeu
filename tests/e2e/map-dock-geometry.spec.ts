@@ -134,6 +134,47 @@ test('收起和展开地点栏时地图始终铺满视口，顶栏外可直接�
   }
 })
 
+test('浅色宿主直入三维夜景时，更多按钮首次展开前已有深底和亮色三点', async ({ page }) => {
+  test.skip(isNarrow(page.viewportSize()?.width))
+  await page.emulateMedia({ colorScheme: 'light' })
+  const more = page.locator('.campus-actions button[data-glass-host]')
+  await page.route('https://api.open-meteo.com/v1/forecast**', async route => {
+    // 让昼夜信号在浅色玻璃挂载后抵达，覆盖触发器已拍过底板的情形。
+    await expect(more).toHaveAttribute('data-glass-ready', '')
+    await route.fulfill({ json: { current: {
+      time: Math.floor(Date.now() / 1000), is_day: 0, weather_code: 0,
+      temperature_2m: 10, apparent_temperature: 10, relative_humidity_2m: 50,
+      cloud_cover: 0, precipitation: 0, wind_speed_10m: 0, wind_direction_10m: 0
+    } } })
+  })
+  await page.goto('/map?view=3d')
+  await expect(page.locator('html')).not.toHaveClass(/\bdark\b/)
+  await expect(page.locator('.campus-actions')).toHaveAttribute('data-glass-tone', 'dark', { timeout: 20000 })
+  await expect(more).toHaveAttribute('aria-expanded', 'false')
+  // 读取最终合成截图，透明按钮的计算样式无法反映玻璃画布的实际底色。
+  const png = await more.screenshot({ scale: 'css' })
+  const { background, dots } = await page.evaluate(async src => {
+    const image = new Image()
+    image.src = 'data:image/png;base64,' + src
+    await image.decode()
+    const ctx = document.createElement('canvas').getContext('2d')!
+    ctx.drawImage(image, 0, 0)
+    const luminance = (x: number, y: number) => {
+      const [r, g, b] = Array.from(ctx.getImageData(x, y, 1, 1).data, byte => {
+        const c = byte / 255
+        return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+      })
+      return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!
+    }
+    const x = image.width / 2
+    const y = image.height / 2
+    return { background: luminance(x, y - 6), dots: [-6, 0, 6].map(dx => luminance(x + dx, y)) }
+  }, png.toString('base64'))
+  expect(background).toBeLessThan(0.18)
+  expect(Math.min(...dots)).toBeGreaterThan(0.7)
+  expect((Math.min(...dots) + 0.05) / (background + 0.05)).toBeGreaterThanOrEqual(3)
+})
+
 test('三维校园独占全屏，主题同步后返回二维保留地点栏状态', async ({ page }) => {
   test.slow()
   // 分享缩略图使用本次构建产物，避免本地地图验收依赖线上域名。
