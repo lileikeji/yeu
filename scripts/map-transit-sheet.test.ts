@@ -69,6 +69,7 @@ test('T-029 返回栈：resolveSheetBackAction 四级判定', () => {
   assert.equal(resolveSheetBackAction({ view: 'transit', drawerOpen: true, sheetState: 'half' }), 'close-drawer')
   assert.equal(resolveSheetBackAction({ view: 'transit', drawerOpen: false, sheetState: 'half' }), 'to-sections')
   assert.equal(resolveSheetBackAction({ view: 'sections', drawerOpen: false, sheetState: 'half' }), 'collapse')
+  assert.equal(resolveSheetBackAction({ view: 'results', drawerOpen: false, sheetState: 'expanded' }), 'collapse')
   assert.equal(resolveSheetBackAction({ view: 'sections', drawerOpen: false, sheetState: 'collapsed' }), 'leave')
 })
 

@@ -4,6 +4,7 @@ import type { MapBaseStyle, MapDisplayOptions, MapLabelSize } from '~~/map/core/
 type DisplayToggleKey = Exclude<keyof MapDisplayOptions, 'labelSize'>
 
 const props = defineProps<{
+  panelIsDesktop?: boolean
   baseStyle: MapBaseStyle
   displayOptions: MapDisplayOptions
   sourceSummary: string
@@ -42,7 +43,7 @@ const displayToggleItems: Array<{ key: DisplayToggleKey, label: string, icon: st
     class="md:absolute md:right-20 md:top-4 md:z-20 md:w-[19rem] md:rounded-3xl md:border md:border-[var(--line)] md:shadow-xl"
     aria-label="地图显示设置"
   >
-    <LiquidSurface class="hidden overflow-clip md:block" />
+    <LiquidSurface v-if="panelIsDesktop" class="overflow-clip" />
     <div class="px-4 pb-5 md:p-3 md:max-h-[calc(100dvh-var(--header-height)-2rem)] md:overflow-y-auto md:overscroll-contain">
       <div class="hidden items-center justify-between gap-3 md:flex">
         <h2 class="text-sm font-bold text-[var(--ink)]">

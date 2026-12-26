@@ -1840,10 +1840,34 @@ onBeforeUnmount(() => {
 })
 
 // ── P-002/impl/04：抽屉首屏 = 收藏 / 最近去过 / 分类；98 个地点列表降级为「全部地点」二级视图 ──
-type MapSheetView = 'sections' | 'all' | 'activity' | 'bus' | 'transit'
+type MapSheetView = 'sections' | 'all' | 'activity' | 'bus' | 'transit' | 'results'
+const mapSheet = useTemplateRef('mapSheet')
 const mapSheetView = ref<MapSheetView>('sections')
 const dockSearching = useState('map:searching', () => false)
 const suggestions = computed(() => (nativeSearchResults.value.length ? nativeSearchResults.value : filteredPois.value).slice(0, 5))
+
+const activeSuggestion = useState('map:active-suggestion', () => -1)
+watch([dockSearching, searchQuery, suggestions], () => { activeSuggestion.value = -1 })
+
+// 底栏进入 inert 时会卸载入口，保留入口标识以便关闭后找到新按钮。
+let sheetOpener = ''
+watch(sheetInteractionActive, (active) => {
+  if (!active) return
+  const trigger = document.activeElement?.closest<HTMLElement>('[data-sheet-opener]')
+  sheetOpener = trigger?.dataset.sheetOpener ?? (displaySettingsOpen.value ? 'settings'
+    : mapSheetView.value === 'bus' || mapSheetView.value === 'activity' ? mapSheetView.value : 'overview')
+}, { flush: 'sync' })
+
+async function restoreSheetFocus(): Promise<void> {
+  await nextTick()
+  // 原生对话框退出顶层后，浏览器才允许焦点离开弹窗。
+  requestAnimationFrame(() => {
+    if (sheetInteractionActive.value || panelIsDesktop.value || !sheetOpener) return
+    const target = document.querySelector<HTMLElement>('[data-sheet-opener="' + sheetOpener + '"]')
+    sheetOpener = ''
+    if (target?.getClientRects().length && !target.closest('[inert]')) target.focus({ preventScroll: true })
+  })
+}
 
 function closeMapSheet(): void {
   if (displaySettingsOpen.value) {
@@ -1892,7 +1916,7 @@ watch(selectedPoiId, (id) => {
   if (id) touchRecent(id)
 })
 
-const mapSheetSearching = computed(() => searchQuery.value.trim().length > 0)
+const mapSheetSearching = computed(() => panelIsDesktop.value ? Boolean(searchQuery.value.trim()) : mapSheetView.value === 'results')
 /**
  * T-036 D2：dock 的 × 或退格把词清干净后，把手机面板收回折叠（T-026 定下的「清空搜索回折叠」）。
  * T-037 CR-8：判定抽到 map-presentation 的 resolveDockClearSheetAction；previous 的推进放到
@@ -1907,7 +1931,7 @@ watch(searchQuery, (query) => {
   const action = resolveDockClearSheetAction(previous, query)
   // 搜索只在显式提交时抬起面板，输入法组词期间保持焦点。
   if (action === 'rise') return
-  if (action === 'collapse') mobileSheetState.value = 'collapsed'
+  if (action === 'collapse' && mapSheetView.value === 'results') mobileSheetState.value = 'collapsed'
 })
 
 function onMobileDockSearchInput(value: string): void {
@@ -1916,6 +1940,7 @@ function onMobileDockSearchInput(value: string): void {
 
 function raiseMobileSheetForSearch(): void {
   if (panelIsDesktop.value || !searchQuery.value.trim()) return
+  mapSheetView.value = 'results'
   mobileSheetState.value = resolveDockSearchMobileSheetState(mobileSheetState.value)
 }
 
@@ -1964,7 +1989,7 @@ watch(locating, (value) => {
   shellDockLocating.value = value
 }, { immediate: true })
 
-// D1：点搜索条/聚焦 → 抬面板到半屏，沿用现有抬升语义（不新造函数）。
+// 明确提交搜索才展示结果，地图上的入口始终回到总览。
 watch(() => shellDockCommand.value.seq, () => {
   const kind = shellDockCommand.value.kind
   if (kind === 'locate') {
@@ -1979,6 +2004,8 @@ watch(() => shellDockCommand.value.seq, () => {
   }
   if (kind !== 'raise-sheet') return
   if (panelIsDesktop.value) return
+  mapSheetView.value = 'sections'
+  if (searchQuery.value) clearSearchQuery()
   mobileSheetState.value = mobileSheetState.value === 'half' ? 'expanded' : 'half'
 })
 
@@ -1991,8 +2018,7 @@ onBeforeUnmount(() => {
 })
 
 const mapSheetShowsSections = computed(() => mobileSheetState.value !== 'collapsed'
-  && mapSheetView.value === 'sections'
-  && !mapSheetSearching.value)
+  && mapSheetView.value === 'sections')
 const mapSheetShowsFullList = computed(() => {
   if (panelIsDesktop.value) return true
   if (mobileSheetState.value === 'collapsed') return false
@@ -2008,7 +2034,7 @@ function backToMapSections(): void {
 // ── T-029：手机面板里的「校外公交」视图（桌面浮层行为保持不变）──
 // 面板内还有抽屉、half、collapsed 三层，一次浏览器返回只退一层，所以要自己维护一层守卫历史。
 function sheetHasBackLayer(): boolean {
-  return mapSheetView.value === 'transit' || transitDrawerOpen.value || mobileSheetState.value !== 'collapsed'
+  return displaySettingsOpen.value || mapSheetView.value === 'transit' || transitDrawerOpen.value || mobileSheetState.value !== 'collapsed'
 }
 
 function pushSheetHistoryLayer(): void {
@@ -2035,7 +2061,7 @@ function syncSheetHistoryGuard(): void {
 }
 
 // 首屏 half、拖到半屏/展开、进 transit、拉开抽屉都会走到这里，不只在 openTransitSheet 里压层。
-watch([mobileSheetState, mapSheetView, transitDrawerOpen], () => {
+watch([mobileSheetState, mapSheetView, transitDrawerOpen, displaySettingsOpen], () => {
   syncSheetHistoryGuard()
 })
 
@@ -2091,6 +2117,10 @@ function handleSheetPopState(): void {
     return
   }
   sheetHistoryPushed = false
+  if (displaySettingsOpen.value) {
+    displaySettingsOpen.value = false
+    return
+  }
   const action = handleSheetBack()
   if (action !== 'leave') pushSheetHistoryLayer()
 }
@@ -2414,12 +2444,14 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
     :data-searching="dockSearching"
   >
     <MapSheet
+      ref="mapSheet"
       :desktop="panelIsDesktop"
       :workspace="mapWorkspaceElement"
       :view="mapSheetView"
       :settings="displaySettingsOpen"
       :state="mobileSheetState"
-      :searching="mapSheetSearching"
+      :place-id="selectedPoi?.id"
+      @closed="restoreSheetFocus"
       @close="closeMapSheet"
       @snap="mobileSheetState = $event"
     >
@@ -3053,6 +3085,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
         >
           <LazyMapTransitPanel
             variant="sheet"
+            @vue:mounted="mapSheet?.focusView()"
             :open="false"
             :directions="transitDirections"
             :fetched-at="transitFetchedAt"
@@ -3201,6 +3234,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
           v-if="activityHotspots.length && mapSheetView !== 'bus'"
           type="button"
           class="map-float-pill map-float-pill--left mb-[52px] pointer-events-auto inline-flex h-11 items-center gap-1.5 rounded-full border border-white/70 px-3.5 text-[13px] font-medium text-[var(--ink)] shadow-lg dark:border-white/15"
+          data-sheet-opener="activity"
           aria-label="查看附近活动"
           @click="openActivitySheet"
         >
@@ -3214,6 +3248,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
         <button
           type="button"
           class="map-float-pill map-float-pill--right pointer-events-auto ml-auto inline-flex h-11 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-semibold text-[var(--ink)]"
+          data-sheet-opener="bus"
           aria-label="打开叮叮车"
           @click="openBusSheet"
         >
@@ -3246,17 +3281,23 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
       />
       <section
         v-if="dockSearching"
+        id="map-suggestions"
+        role="listbox"
         aria-label="地点建议"
         class="map-suggestions"
       >
         <LiquidSurface />
-        <template v-if="mapSheetSearching">
+        <template v-if="searchQuery.trim()">
           <p class="px-3 text-sm font-semibold" role="status">
             {{ suggestions.length ? '匹配地点' : nativeSearchLoading ? '正在搜索…' : '暂无匹配地点' }}
           </p>
           <button
-            v-for="place in suggestions"
+            v-for="(place, index) in suggestions"
             :key="place.id"
+            :id="'map-suggestion-' + index"
+            role="option"
+            tabindex="-1"
+            :aria-selected="activeSuggestion === index"
             type="button"
             class="flex min-h-11 w-full items-center gap-2 rounded-xl px-3 text-sm"
             @click="dockSearching = false; selectPoiFromSheet(place)"
@@ -3269,8 +3310,12 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
           <p class="px-2 text-sm font-semibold">按分类探索</p>
           <div class="mt-2 grid grid-cols-3 gap-2">
             <button
-              v-for="category in categories.slice(1, 7)"
+              v-for="(category, index) in categories.slice(1, 7)"
               :key="category.id"
+              :id="'map-suggestion-' + index"
+              role="option"
+              tabindex="-1"
+              :aria-selected="activeSuggestion === index"
               type="button"
               class="map-option min-h-11 rounded-full bg-[var(--map-highlight)] text-sm"
               @click="dockSearching = false; setCategory(category.id)"
@@ -3553,6 +3598,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
       >
         <MapDisplaySettingsPanel
           v-if="panelIsDesktop && !campus3dActive && mapViewMode === 'geographic' && displaySettingsOpen"
+          panel-is-desktop
           :base-style="mapBaseStyle"
           :display-options="mapDisplayOptions"
           :source-summary="resolveMobileSourceSummary()"
@@ -4095,6 +4141,11 @@ html.dark .map-workspace .maplibregl-ctrl-attrib a {
     display: flex;
   }
 
+  .map-suggestions [aria-selected=true] {
+    outline: 2px solid var(--map-accent);
+    background: var(--map-highlight);
+  }
+
   .map-suggestions {
     position: absolute;
     z-index: var(--z-overlay);
@@ -4445,6 +4496,10 @@ html.dark .map-workspace .maplibregl-ctrl-attrib a {
   .map-workspace .maplibregl-ctrl-bottom-left,
   .map-workspace .maplibregl-ctrl-bottom-right {
     bottom: var(--map-credit-bottom) !important;
+  }
+
+  .map-workspace[data-searching='true'] {
+    --map-credit-bottom: calc(env(safe-area-inset-bottom, 0px) + 8px);
   }
 
   .map-workspace:not([data-sheet-state='collapsed']),

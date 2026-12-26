@@ -1,3 +1,4 @@
+import { loadClientManifest } from '../../scripts/check-client-bundle-budget'
 import { expect, test } from '@playwright/test'
 
 const isNarrow = (width: number | null | undefined): boolean => (width ?? 0) < 768
@@ -117,12 +118,111 @@ test('桌面导航、地图模式、工具栏与设置随主题变化，版权�
   await expect(page.locator('.app-header-shell .liquid-surface')).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
 })
 
+test('平板顶栏玻璃挂载后核心页面无横向溢出', async ({ page }) => {
+  test.skip(isNarrow(page.viewportSize()?.width))
+  for (const path of ['/', '/map', '/search', '/guides', '/procedures']) {
+    await page.goto(path)
+    await expect(page.locator('.app-header-shell .liquid-surface[data-glass-ready]')).toBeVisible()
+    for (const width of [768, 820, 900, 1023]) {
+      await page.setViewportSize({ width, height: 800 })
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth), { message: path }).toBe(width)
+    }
+  }
+})
+
+for (const action of ['返回', '点击建议', '提交后关闭']) {
+  test('搜索' + action + '再打开我的地图始终显示总览', async ({ page }) => {
+    test.skip(!isNarrow(page.viewportSize()?.width))
+    await page.goto('/map')
+    await page.getByRole('button', { name: '搜索地图' }).click()
+    const input = page.getByLabel('搜索地点', { exact: true })
+    await input.fill('图书馆')
+    const suggestion = page.locator('.map-suggestions button').first()
+    await expect(suggestion).toContainText('图书馆')
+    if (action === '返回') await page.getByRole('button', { name: '返回导航' }).click()
+    else if (action === '点击建议') await suggestion.click()
+    else {
+      await input.press('Enter')
+      await expect(page.locator('.glass-sheet-title')).toHaveText('搜索结果')
+      await page.getByRole('button', { name: '收起地点面板' }).click()
+    }
+    await page.getByRole('button', { name: '展开我的地图' }).click()
+    await expect(page.locator('.glass-sheet-title')).toHaveText('我的地图')
+    await expect(page.getByLabel('收藏、最近去过与分类', { exact: true })).toBeVisible()
+  })
+}
+
+test('原生抽屉关闭恢复触发按钮焦点，切换公交视图焦点留在抽屉内', async ({ page }) => {
+  test.skip(!isNarrow(page.viewportSize()?.width))
+  await page.goto('/map')
+  const overview = page.getByRole('button', { name: '展开我的地图' })
+  const bus = page.getByRole('button', { name: '打开叮叮车' })
+  const close = page.getByRole('button', { name: '收起地点面板' })
+  await overview.click()
+  await expect(close).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(overview).toBeFocused()
+  await bus.click()
+  await expect(page.locator('.map-native-sheet[data-view=bus]')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(bus).toBeFocused()
+  await overview.click()
+  await page.getByRole('button', { name: '查看校外公交实时查询' }).click()
+  const back = page.getByRole('button', { name: '返回我的地图' })
+  await expect(back).toBeFocused()
+  await back.click()
+  await expect(page.locator('.map-native-sheet :focus')).toBeVisible()
+  await close.click()
+  await expect(overview).toBeFocused()
+  await overview.click()
+  await expect(close).toBeVisible()
+  await page.mouse.click(10, 150)
+  await expect(overview).toBeFocused()
+})
+
+test('设置面板先消费浏览器返回并将焦点归还顶栏', async ({ page }) => {
+  test.skip(!isNarrow(page.viewportSize()?.width))
+  await page.goto('/map')
+  const settings = page.getByRole('button', { name: '打开地图显示设置' })
+  await settings.click()
+  await expect(page.locator('.glass-sheet-surface')).toBeVisible()
+  await expect(page.locator('#map-display-settings-panel .liquid-surface')).toHaveCount(0)
+  await page.goBack()
+  await expect(page).toHaveURL(/\/map$/)
+  await expect(settings).toBeFocused()
+})
+
+test('搜索框键盘遍历建议并回车选中，版权距视口底部 8px', async ({ page }) => {
+  test.skip(!isNarrow(page.viewportSize()?.width))
+  await page.goto('/map')
+  await page.getByRole('button', { name: '搜索地图' }).click()
+  const input = page.getByRole('combobox', { name: '搜索地点' })
+  await expect(input).toHaveAttribute('aria-expanded', 'true')
+  await expect(input).toHaveAttribute('aria-controls', 'map-suggestions')
+  const options = page.getByRole('listbox', { name: '地点建议' }).getByRole('option')
+  await input.press('ArrowDown')
+  await expect(options.first()).toHaveAttribute('aria-selected', 'true')
+  await input.press('ArrowUp')
+  await expect(options.last()).toHaveAttribute('aria-selected', 'true')
+  await input.fill('图书馆')
+  await expect(options.first()).toContainText('图书馆')
+  await expect(input).not.toHaveAttribute('aria-activedescendant')
+  const credits = page.locator('.maplibregl-ctrl-bottom-left')
+  await expect(credits).toBeVisible()
+  await expect.poll(() => credits.evaluate(el => Math.round(innerHeight - el.getBoundingClientRect().bottom))).toBe(8)
+  await input.press('ArrowDown')
+  await expect(input).toHaveAttribute('aria-activedescendant', 'map-suggestion-0')
+  await expect(input).toBeFocused()
+  await input.press('Enter')
+  await expect(page.locator('.pin-popover')).toBeVisible()
+  await expect(page.locator('.map-native-sheet')).toBeHidden()
+})
+
 test('玻璃分包阻断时桌面导航和移动抽屉依然可用', async ({ page }) => {
   test.skip(isNarrow(page.viewportSize()?.width))
-  const { readdirSync, readFileSync } = await import('node:fs')
-  const bundle = '.output/public/_nuxt'
-  const chunk = readdirSync(bundle).find(file =>
-    file.endsWith('.js') && readFileSync(bundle + '/' + file, 'utf8').includes('as GlassTabBar'))
+  const { dependencies } = await loadClientManifest('.output')
+  const moduleId = Object.keys(dependencies).find(id => id.endsWith('/@thegw/liquidglass-vue/dist-lib/liquidglass-vue.js'))
+  const chunk = moduleId && dependencies[moduleId]?.preload?.[moduleId]?.file
   expect(chunk).toBeTruthy()
   let requested = false
   let release!: () => void
@@ -146,10 +246,33 @@ test('玻璃分包阻断时桌面导航和移动抽屉依然可用', async ({ pa
   await failed
   await fallback.getByRole('button', { name: '地图' }).click()
   await expect(page).toHaveURL(/\/map$/)
-  await page.getByRole('button', { name: '展开我的地图' }).click()
-  await expect(page.locator('.map-sheet-fallback')).toBeVisible()
+  const overview = page.getByRole('button', { name: '展开我的地图' })
+  const dialog = page.locator('.map-sheet-fallback')
+  const checkDialog = async (height: number) => {
+    await expect(dialog).toBeVisible()
+    await expect(dialog).toHaveCSS('width', '375px')
+    await expect(dialog).toHaveCSS('height', height + 'px')
+    const credits = page.locator('.maplibregl-ctrl-bottom-left')
+    await expect(credits).toBeVisible()
+    await expect.poll(() => credits.evaluate(el =>
+      Math.round(document.querySelector('dialog')!.getBoundingClientRect().top - el.getBoundingClientRect().bottom)
+    )).toBe(8)
+  }
+  await overview.click()
+  await checkDialog(352)
   await page.keyboard.press('Escape')
-  await expect(page.locator('.map-sheet-fallback')).toHaveCount(0)
+  await expect(dialog).toHaveCount(0)
+  await expect(overview).toBeFocused()
+  await overview.click()
+  await page.getByRole('button', { name: '查看校外公交实时查询' }).click()
+  await checkDialog(400)
+  await dialog.getByRole('button', { name: '关闭', exact: true }).click()
+  await expect(overview).toBeFocused()
+  const settings = page.getByRole('button', { name: '打开地图显示设置' })
+  await settings.click()
+  await checkDialog(540)
+  await page.keyboard.press('Escape')
+  await expect(settings).toBeFocused()
   await page.setViewportSize({ width: 1280, height: 800 })
   await expect(page.locator('.shell-dock-root')).toHaveCount(0)
   await page.getByRole('button', { name: '地图显示设置', exact: true }).click()
@@ -204,10 +327,11 @@ test('单行导航切换路由，搜索焦点环在胶囊外层，展开后移�
   await expect(input).toBeInViewport({ ratio: 1 })
   expect((await input.boundingBox())!.y).toBeLessThan(120)
   await input.fill('图书馆')
-  await expect(page.getByRole('region', { name: '地点建议' }).getByText('图书馆').first()).toBeVisible()
+  await expect(page.getByRole('listbox', { name: '地点建议' }).getByText('图书馆').first()).toBeVisible()
   const panel = page.getByRole('button', { name: '拉起点位面板' })
   await panel.click()
   await expect(page.locator('.map-workspace')).toHaveAttribute('data-sheet-state', 'half')
+  await expect(page.locator('.glass-sheet-title')).toHaveText('搜索结果')
   await page.locator('.glass-sheet-handle').click()
   await expect(page.locator('.map-workspace')).toHaveAttribute('data-sheet-state', 'expanded')
   await expect(page.locator('.shell-dock-root')).toHaveAttribute('inert', '')

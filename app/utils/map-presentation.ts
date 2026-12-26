@@ -200,8 +200,7 @@ export type MobileSheetAnchors = Record<MobileSheetState, number>
  */
 export type MapSheetBackAction = 'close-drawer' | 'to-sections' | 'collapse' | 'leave'
 
-// T-029：手机面板只可能有这四个视图，收窄成联合后新增视图时编译期就会提醒补判定。
-export type MapSheetBackView = 'sections' | 'all' | 'activity' | 'bus' | 'transit'
+export type MapSheetBackView = 'sections' | 'all' | 'activity' | 'bus' | 'transit' | 'results'
 
 export type MapSheetHistorySync = 'push' | 'drop' | 'none'
 
@@ -220,7 +219,7 @@ export function resolveSheetBackAction(input: {
   sheetState: MobileSheetState
 }): MapSheetBackAction {
   if (input.drawerOpen) return 'close-drawer'
-  if (input.view !== 'sections') return 'to-sections'
+  if (input.view !== 'sections' && input.view !== 'results') return 'to-sections'
   if (input.sheetState !== 'collapsed') return 'collapse'
   return 'leave'
 }
@@ -234,7 +233,7 @@ export function resolveMobileSheetAnchors(
   view: MapSheetBackView = 'sections'
 ): MobileSheetAnchors {
   const available = Math.max(0, Math.min(containerHeight, viewportHeight) - MAP_CREDIT_SPACE_PX)
-  const expanded = view === 'sections' || view === 'all' ? available : Math.min(548, available)
+  const expanded = view === 'sections' || view === 'all' || view === 'results' ? available : Math.min(548, available)
   const half = Math.min(view === 'transit' ? 400 : 352, Math.round(expanded * 0.74))
   return { collapsed: 0, half, expanded }
 }

@@ -55,6 +55,28 @@ function contrast(fg: string, bg: string) {
 const PAGES = ['paper', 'mist', 'cream', 'berry'] as const
 const TEXT_MIN = 4.5
 
+test('四套配色浅深模式下地图主色与普通、选中表面对比度至少 4.5:1', () => {
+  assert.ok(CSS.includes('--map-accent: var(--color-green-700);'))
+  assert.ok(CSS.includes('--map-highlight: color-mix(in srgb, var(--color-green-500) 12%, transparent);'))
+  assert.ok(CSS.includes('--map-highlight: color-mix(in srgb, var(--color-green-500) 12%, var(--surface));'))
+  const blocks = collect()
+  for (const palette of PAGES) {
+    for (const mode of ['light', 'dark']) {
+      const key = palette + '-' + mode
+      const tokens = blocks[key]
+      const accent = tokens['--color-green-700']
+      const surface = rgb(tokens['--surface'])!
+      const tint = rgb(tokens['--color-green-500'])!
+      const active = '#' + surface.map((channel, i) =>
+        Math.round(channel * 0.88 + tint[i] * 0.12).toString(16).padStart(2, '0')).join('')
+      for (const background of [tokens['--surface'], active]) {
+        const ratio = contrast(accent, background)
+        assert.ok(ratio !== null && ratio >= TEXT_MIN, key + ' 地图主色对比度 ' + ratio)
+      }
+    }
+  }
+})
+
 test('四套 × 浅深：正文/次文/主色文字都过 4.5:1', () => {
   const blocks = collect()
   const rows: string[] = []

@@ -81,6 +81,18 @@ function reselectTab(event: MouseEvent): void {
   if (current && (event.target === track || current.contains(event.target))) selectTab(props.activeKey)
 }
 
+const activeSuggestion = useState('map:active-suggestion', () => -1)
+
+function moveSuggestion(event: KeyboardEvent, step: number): void {
+  if (event.isComposing || event.keyCode === 229) return
+  const options = document.querySelectorAll<HTMLElement>('#map-suggestions [role=option]')
+  if (!options.length) return
+  event.preventDefault()
+  const start = activeSuggestion.value < 0 && step < 0 ? 0 : activeSuggestion.value
+  activeSuggestion.value = (start + step + options.length) % options.length
+  options[activeSuggestion.value]?.scrollIntoView({ block: 'nearest' })
+}
+
 async function toggleSearch(open: boolean): Promise<void> {
   searching.value = open
   await nextTick()
@@ -103,6 +115,7 @@ watch(dockInert, (inert) => {
 
 function raiseSheet(ev?: Event): void {
   if (ev && !ev.isTrusted) return
+  if (searching.value && searchQuery.value.trim()) return submitSearch()
   dockCommand.value = { kind: 'raise-sheet', seq: dockCommand.value.seq + 1 }
 }
 
@@ -115,6 +128,10 @@ function submitSearch(): void {
 /** 输入法选词那一下回车不能当提交：组词中的 keyup 同样是 Enter（isComposing，旧 WebView 用 keyCode 229）。 */
 function onSearchEnter(event: KeyboardEvent): void {
   if (event.isComposing || event.keyCode === 229) return
+  if (activeSuggestion.value >= 0) {
+    document.getElementById('map-suggestion-' + activeSuggestion.value)?.click()
+    return
+  }
   submitSearch()
 }
 
@@ -231,6 +248,13 @@ onMounted(() => {
         class="min-w-0 flex-1 appearance-none bg-transparent text-base text-[var(--ink)] placeholder:text-[var(--glass-muted-ink,var(--muted-ink))]"
         placeholder="搜索地点或附近商家"
         aria-label="搜索地点"
+        role="combobox"
+        aria-autocomplete="list"
+        aria-controls="map-suggestions"
+        :aria-expanded="searching"
+        :aria-activedescendant="activeSuggestion !== -1 ? 'map-suggestion-' + activeSuggestion : undefined"
+        @keydown.down="moveSuggestion($event, 1)"
+        @keydown.up="moveSuggestion($event, -1)"
         @input="onSearchInput"
         @compositionstart="onSearchCompositionStart"
         @compositionend="onSearchCompositionEnd"
@@ -260,7 +284,7 @@ onMounted(() => {
       v-if="isMapDock && !searching && !mapDisplaySettingsOpen && dockSheetState === 'collapsed'"
       class="shell-locate"
     >
-      <button type="button" class="shell-explore" aria-label="展开我的地图" @click="raiseSheet">
+      <button type="button" class="shell-explore" data-sheet-opener="overview" aria-label="展开我的地图" @click="raiseSheet">
         <LiquidSurface />
         <UIcon name="i-lucide-list" class="size-4" />
         我的地图
@@ -293,6 +317,13 @@ onMounted(() => {
   max-width: 26rem;
   height: var(--mobile-nav-height);
   color: var(--ink);
+}
+
+/* 减弱动效仍会给 visibility 加极短过渡，阻止同一帧归还键盘焦点。 */
+.shell-dock-root,
+.shell-locate,
+.shell-explore {
+  transition-property: none;
 }
 
 .shell-dock-root[inert] {

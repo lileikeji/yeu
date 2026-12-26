@@ -161,7 +161,7 @@ function shareCurrentPage(): void {
         class="page-shell app-header-shell relative flex items-center justify-between gap-1 md:h-[4.5rem] xl:gap-5"
       >
         <ClientOnly>
-          <LiquidSurface :live="isMapPage" />
+          <LiquidSurface :live="isMapPage" class="overflow-clip" />
         </ClientOnly>
         <NuxtLink
           to="/"
@@ -253,6 +253,7 @@ function shareCurrentPage(): void {
             type="button"
             class="header-action-btn header-action-btn--mobile-only md:hidden"
             :class="mapDisplaySettingsOpen ? 'header-action-btn--active' : ''"
+            data-sheet-opener="settings"
             aria-label="打开地图显示设置"
             aria-controls="map-display-settings-panel"
             :aria-expanded="mapDisplaySettingsOpen"
@@ -499,7 +500,7 @@ function shareCurrentPage(): void {
 
 @media (768px <= width < 1024px) {
   .app-header-shell {
-    width: calc(100% - 12px);
+    width: calc(100% - 24px);
   }
 
   .app-header-shell nav :deep(a) {

@@ -1,29 +1,31 @@
 <script setup lang="ts">
 import { resolveMobileSheetAnchors, type MapSheetBackView, type MobileSheetState } from '~/utils/map-presentation'
 
-const GlassSheet = shallowRef<typeof import('@thegw/liquidglass-vue')['GlassSheet']>()
-const fallback = ref<HTMLDialogElement>()
-onMounted(() => {
-  // 分包等待或加载失败时使用原生对话框，保留关闭、焦点约束及滚动。
-  void import('@thegw/liquidglass-vue').then(
-    module => { GlassSheet.value = module.GlassSheet },
-    () => { GlassSheet.value = undefined }
-  )
-})
-watch(fallback, dialog => dialog?.showModal())
-
 const props = defineProps<{
   desktop: boolean
   workspace: HTMLElement | null
   view: MapSheetBackView
   settings: boolean
   state: MobileSheetState
-  searching: boolean
+  placeId?: string
 }>()
 const emit = defineEmits<{
   close: []
+  closed: []
   snap: [state: MobileSheetState]
 }>()
+
+const GlassSheet = shallowRef<typeof import('@thegw/liquidglass-vue')['GlassSheet']>()
+const fallback = ref<HTMLDialogElement>()
+watch(() => props.desktop, desktop => {
+  if (import.meta.server || desktop || GlassSheet.value) return
+  // 分包等待或加载失败时使用原生对话框，保留关闭、焦点约束及滚动。
+  void import('@thegw/liquidglass-vue').then(
+    module => { GlassSheet.value = module.GlassSheet },
+    () => { GlassSheet.value = undefined }
+  )
+}, { immediate: true })
+watch(fallback, dialog => dialog?.showModal())
 
 const viewport = ref(1)
 const available = ref(1)
@@ -34,7 +36,7 @@ const title = computed(() => {
   if (props.view === 'bus') return '叮叮车'
   if (props.view === 'transit') return '校外公交'
   if (props.view === 'activity') return '近期活动'
-  return props.searching ? '搜索结果' : '我的地图'
+  return props.view === 'results' ? '搜索结果' : '我的地图'
 })
 const anchors = computed(() => resolveMobileSheetAnchors(available.value, viewport.value, props.view))
 const points = computed(() => {
@@ -43,7 +45,18 @@ const points = computed(() => {
   if (props.settings) return [Math.min(540, max) / viewport.value]
   return [Math.max(1, half) / viewport.value, max / viewport.value]
 })
-const snap = computed(() => props.state === 'expanded' ? points.value.at(-1) : points.value[0])
+const snap = computed(() => (props.state === 'expanded' ? points.value.at(-1) : points.value[0]) ?? 1)
+
+// 视图替换会卸载原来的按钮；等新内容落入同一个对话框，再交接焦点。
+function focusView(): void {
+  if (!open.value || !content.value) return
+  const controls = content.value.querySelectorAll<HTMLElement>('button:not(:disabled), a[href], input:not(:disabled)')
+  const first = [...controls].find(el => el.getClientRects().length && !el.closest('[inert]'))
+  first?.focus({ preventScroll: true })
+}
+
+watch([() => props.view, () => props.settings, () => props.placeId], focusView, { flush: 'post' })
+defineExpose({ focusView })
 
 function syncSnap(value: number): void {
   if (!props.settings && open.value) emit('snap', value === points.value[0] ? 'half' : 'expanded')
@@ -60,10 +73,11 @@ watch(() => props.workspace, (workspace, _, cleanup) => {
   observer.observe(workspace)
   measure()
   cleanup(() => observer.disconnect())
-})
+}, { immediate: true })
 
 // 跟随原生弹簧的实际可见高度，拖到两档之间时版权仍留在抽屉上方。
-watch(content, (el, _, cleanup) => {
+watch(content, (el, previous, cleanup) => {
+  if (!el && previous && !open.value) emit('closed')
   const frame = el?.closest('.glass-sheet-frame')
   const workspace = props.workspace
   if (!frame || !workspace) return
@@ -86,7 +100,7 @@ watch(content, (el, _, cleanup) => {
     class="map-native-sheet map-sheet-fallback"
     :data-view="settings ? 'settings' : view"
     :aria-label="title"
-    :style="{ height: anchors.expanded + 'px' }"
+    :style="{ height: snap * viewport + 'px' }"
     @close="emit('close')"
   >
     <div class="glass-sheet-frame">
@@ -148,9 +162,15 @@ watch(content, (el, _, cleanup) => {
 
 .map-sheet-fallback {
   position: fixed;
+  width: 100%;
+  max-width: none;
+  max-height: none;
   inset: auto 0 0;
   margin-block: 0;
   background: var(--surface);
+}
+
+.map-sheet-fallback .glass-sheet-heading {
   padding-top: 12px;
 }
 
@@ -215,7 +235,7 @@ watch(content, (el, _, cleanup) => {
   background: var(--map-highlight);
 }
 
-.map-native-sheet:is([data-view=activity], [data-view=transit]) .glass-sheet-heading {
+.map-native-sheet:not(.map-sheet-fallback):is([data-view=activity], [data-view=transit]) .glass-sheet-heading {
   position: absolute;
   clip-path: inset(50%);
   pointer-events: none;

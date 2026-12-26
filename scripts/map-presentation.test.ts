@@ -419,10 +419,11 @@ test('map list filtering and mobile sheet helpers stay pure', () => {
   )
 
   assert.deepEqual(resolveMobileSheetAnchors(708, 812), { collapsed: 0, half: 352, expanded: 648 })
+  assert.deepEqual(resolveMobileSheetAnchors(752, 812, 'results'), { collapsed: 0, half: 352, expanded: 692 })
   assert.deepEqual(resolveMobileSheetAnchors(752, 812, 'bus'), { collapsed: 0, half: 352, expanded: 548 })
   assert.deepEqual(resolveMobileSheetAnchors(752, 812, 'transit'), { collapsed: 0, half: 400, expanded: 548 })
   assert.deepEqual(resolveMobileSheetAnchors(490, 550, 'activity'), { collapsed: 0, half: 318, expanded: 430 })
-  for (const view of ['bus', 'activity', 'transit', 'all', 'sections'] as const) {
+  for (const view of ['bus', 'activity', 'transit', 'all', 'sections', 'results'] as const) {
     for (const height of [0, 45, 125, 240, 420, 550, 812, 1024]) {
       const { collapsed, half, expanded } = resolveMobileSheetAnchors(height, 812, view)
       assert.equal(collapsed, 0)
