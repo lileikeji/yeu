@@ -27,7 +27,7 @@ export function useMapNativeSearch(options: UseMapNativeSearchOptions) {
   const requestGate = createNativeSearchRequestGate()
 
   function resetResults(): void {
-    results.value = []
+    if (results.value.length) results.value = []
     loading.value = false
   }
 
@@ -54,7 +54,7 @@ export function useMapNativeSearch(options: UseMapNativeSearchOptions) {
       await nextTick()
       options.onResultsReady()
     } catch {
-      if (requestGate.isCurrent(request, options.searchQuery.value)) results.value = []
+      if (requestGate.isCurrent(request, options.searchQuery.value)) resetResults()
     } finally {
       if (requestGate.isCurrent(request, options.searchQuery.value)) loading.value = false
     }

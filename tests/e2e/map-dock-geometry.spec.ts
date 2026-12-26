@@ -145,6 +145,7 @@ for (const action of ['返回', '点击建议', '提交后关闭']) {
       await input.press('Enter')
       await expect(page.locator('.glass-sheet-title')).toHaveText('搜索结果')
       await page.getByRole('button', { name: '收起地点面板' }).click()
+      await expect(page.getByRole('button', { name: '展开我的地图' })).toBeFocused()
     }
     await page.getByRole('button', { name: '展开我的地图' }).click()
     await expect(page.locator('.glass-sheet-title')).toHaveText('我的地图')
@@ -154,6 +155,16 @@ for (const action of ['返回', '点击建议', '提交后关闭']) {
 
 test('原生抽屉关闭恢复触发按钮焦点，切换公交视图焦点留在抽屉内', async ({ page }) => {
   test.skip(!isNarrow(page.viewportSize()?.width))
+  const { dependencies } = await loadClientManifest('.output')
+  const id = 'components/MapTransitPanel.vue'
+  const chunk = dependencies[id]?.preload?.[id]?.file
+  expect(chunk).toBeTruthy()
+  let release!: () => void
+  const pending = new Promise<void>(resolve => { release = resolve })
+  await page.route('**/_nuxt/' + chunk, async route => {
+    await pending
+    await route.continue()
+  })
   await page.goto('/map')
   const overview = page.getByRole('button', { name: '展开我的地图' })
   const bus = page.getByRole('button', { name: '打开叮叮车' })
@@ -168,6 +179,8 @@ test('原生抽屉关闭恢复触发按钮焦点，切换公交视图焦点留�
   await expect(bus).toBeFocused()
   await overview.click()
   await page.getByRole('button', { name: '查看校外公交实时查询' }).click()
+  await expect(page.locator('.map-native-sheet[data-view=transit] .map-sheet-content')).toBeFocused()
+  release()
   const back = page.getByRole('button', { name: '返回我的地图' })
   await expect(back).toBeFocused()
   await back.click()
@@ -194,6 +207,7 @@ test('设置面板先消费浏览器返回并将焦点归还顶栏', async ({ pa
 
 test('搜索框键盘遍历建议并回车选中，版权距视口底部 8px', async ({ page }) => {
   test.skip(!isNarrow(page.viewportSize()?.width))
+  await page.clock.install()
   await page.goto('/map')
   await page.getByRole('button', { name: '搜索地图' }).click()
   const input = page.getByRole('combobox', { name: '搜索地点' })
@@ -204,17 +218,26 @@ test('搜索框键盘遍历建议并回车选中，版权距视口底部 8px', a
   await expect(options.first()).toHaveAttribute('aria-selected', 'true')
   await input.press('ArrowUp')
   await expect(options.last()).toHaveAttribute('aria-selected', 'true')
-  await input.fill('图书馆')
-  await expect(options.first()).toContainText('图书馆')
-  await expect(input).not.toHaveAttribute('aria-activedescendant')
   const credits = page.locator('.maplibregl-ctrl-bottom-left')
   await expect(credits).toBeVisible()
   await expect.poll(() => credits.evaluate(el => Math.round(innerHeight - el.getBoundingClientRect().bottom))).toBe(8)
+  // 输入与键盘选择期间暂停计时，慢设备也能在防抖前选中首项。
+  await page.clock.pauseAt(new Date(Date.now() + 1000))
+  await input.fill('图书馆')
+  await expect(options.first()).toContainText('图书馆')
+  await expect(input).not.toHaveAttribute('aria-activedescendant')
   await input.press('ArrowDown')
   await expect(input).toHaveAttribute('aria-activedescendant', 'map-suggestion-0')
+  // 跨过原生搜索的 320ms 防抖，刷新同一组建议不能丢失键盘选中态。
+  await page.clock.resume()
+  await page.waitForTimeout(450)
+  await expect(input).toHaveAttribute('aria-activedescendant', 'map-suggestion-0')
+  await expect(options.first()).toHaveAttribute('aria-selected', 'true')
   await expect(input).toBeFocused()
   await input.press('Enter')
   await expect(page.locator('.pin-popover')).toBeVisible()
+  await expect(page.locator('.map-workspace')).toHaveAttribute('data-sheet-state', 'collapsed')
+  await expect(page.getByRole('button', { name: '搜索地图' })).toBeFocused()
   await expect(page.locator('.map-native-sheet')).toBeHidden()
 })
 

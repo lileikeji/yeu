@@ -1847,7 +1847,10 @@ const dockSearching = useState('map:searching', () => false)
 const suggestions = computed(() => (nativeSearchResults.value.length ? nativeSearchResults.value : filteredPois.value).slice(0, 5))
 
 const activeSuggestion = useState('map:active-suggestion', () => -1)
-watch([dockSearching, searchQuery, suggestions], () => { activeSuggestion.value = -1 })
+watch([dockSearching, searchQuery], () => { activeSuggestion.value = -1 })
+watch(() => suggestions.value.length, length => {
+  if (activeSuggestion.value >= length) activeSuggestion.value = length - 1
+})
 
 // 底栏进入 inert 时会卸载入口，保留入口标识以便关闭后找到新按钮。
 let sheetOpener = ''
@@ -2010,6 +2013,7 @@ watch(() => shellDockCommand.value.seq, () => {
 })
 
 onBeforeUnmount(() => {
+  activeSuggestion.value = -1
   dockSearching.value = false
   shellDockSheet.value = 'collapsed'
   shellDockSearch.value = ''

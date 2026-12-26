@@ -51,8 +51,8 @@ const snap = computed(() => (props.state === 'expanded' ? points.value.at(-1) : 
 function focusView(): void {
   if (!open.value || !content.value) return
   const controls = content.value.querySelectorAll<HTMLElement>('button:not(:disabled), a[href], input:not(:disabled)')
-  const first = [...controls].find(el => el.getClientRects().length && !el.closest('[inert]'))
-  first?.focus({ preventScroll: true })
+  const first = [...controls].find(el => el.getClientRects().length && !el.closest('[inert]')) ?? content.value
+  first.focus({ preventScroll: true })
 }
 
 watch([() => props.view, () => props.settings, () => props.placeId], focusView, { flush: 'post' })
@@ -108,7 +108,7 @@ watch(content, (el, previous, cleanup) => {
         {{ title }}
         <button class="glass-sheet-close" type="button" @click="fallback?.close()">关闭</button>
       </div>
-      <div ref="content" class="glass-sheet-body map-sheet-content">
+      <div ref="content" tabindex="-1" class="glass-sheet-body map-sheet-content">
         <slot v-if="settings" name="settings" />
         <slot v-else />
       </div>
@@ -130,7 +130,7 @@ watch(content, (el, previous, cleanup) => {
     @update:model-value="!$event && emit('close')"
     @update:snap="syncSnap"
   >
-    <div ref="content" class="map-sheet-content">
+    <div ref="content" tabindex="-1" class="map-sheet-content">
       <slot v-if="settings" name="settings" />
       <slot v-else />
     </div>

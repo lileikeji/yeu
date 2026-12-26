@@ -130,6 +130,7 @@ function onSearchEnter(event: KeyboardEvent): void {
   if (event.isComposing || event.keyCode === 229) return
   if (activeSuggestion.value >= 0) {
     document.getElementById('map-suggestion-' + activeSuggestion.value)?.click()
+    void toggleSearch(false)
     return
   }
   submitSearch()
