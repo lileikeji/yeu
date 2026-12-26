@@ -1,7 +1,7 @@
 import { BUS_POSITIONS_API_PATH } from '../../shared/constants/server'
 import { THEME_PALETTE_IDS } from '../../app/utils/theme-mode'
 import { loadClientManifest } from '../../scripts/check-client-bundle-budget'
-import { expect, test } from '@playwright/test'
+import { expect, test, type Locator } from '@playwright/test'
 
 const isNarrow = (width: number | null | undefined): boolean => (width ?? 0) < 768
 
@@ -136,6 +136,7 @@ test('收起和展开地点栏时地图始终铺满视口，顶栏外可直接�
 
 test('浅色宿主直入三维夜景时，更多按钮首次展开前已有深底和亮色三点', async ({ page }) => {
   test.skip(isNarrow(page.viewportSize()?.width))
+  test.slow()
   await page.emulateMedia({ colorScheme: 'light' })
   const more = page.locator('.campus-actions button[data-glass-host]')
   await page.route('https://api.open-meteo.com/v1/forecast**', async route => {
@@ -175,6 +176,127 @@ test('浅色宿主直入三维夜景时，更多按钮首次展开前已有深�
   expect(background).toBeLessThan(0.18)
   expect(Math.min(...dots)).toBeGreaterThan(0.7)
   expect((Math.min(...dots) + 0.05) / (background + 0.05)).toBeGreaterThanOrEqual(3)
+  const islands = page.locator('.site-header :is(.brand-island, .desktop-navigation, .header-tools)')
+  await expect(islands).toHaveCount(3)
+  await islands.evaluateAll(nodes => nodes.forEach(node => node.querySelector('[data-glass-host]')
+    ?.addEventListener('glass-refresh', () => node.setAttribute('data-sampled', ''), { once: true })))
+  await page.locator('.desktop-navigation').getByText('首页', { exact: true }).click()
+  await expect(page).toHaveURL('/')
+  await expect(page.locator('.campus-3d-layer')).toHaveCount(0)
+  for (const island of await islands.all()) {
+    await expect(island).toHaveAttribute('data-sampled', '')
+    await expect(island.locator('[data-glass-host]').first()).toHaveAttribute('data-glass-tone', 'light')
+    const capture = await island.screenshot({ scale: 'css' })
+    const mean = await page.evaluate(async src => {
+      const image = new Image()
+      image.src = 'data:image/png;base64,' + src
+      await image.decode()
+      const ctx = document.createElement('canvas').getContext('2d')!
+      ctx.canvas.width = image.width
+      ctx.drawImage(image, 0, 0)
+      const { data } = ctx.getImageData(6, 6, image.width - 12, image.height - 12)
+      return data.reduce((sum, value, i) => i % 4 === 3 ? sum : sum + value, 0) / (data.length * 0.75)
+    }, capture.toString('base64'))
+    expect(mean).toBeGreaterThan(175)
+  }
+})
+
+test('地点详情滚动时标题与玻璃外框固定', async ({ page }) => {
+  test.skip(isNarrow(page.viewportSize()?.width))
+  await page.goto('/map')
+  await page.locator('.map-place-list button').first().click()
+  const scroll = page.locator('.place-details-scroll')
+  const title = page.locator('.place-details h2')
+  const glass = page.locator('.place-details .liquid-surface')
+  await expect(glass).toHaveAttribute('data-glass-ready', '')
+  await title.click({ trial: true })
+  const bounds = () => Promise.all([title.boundingBox(), glass.boundingBox()])
+  const before = await bounds()
+  await scroll.evaluate(el => { el.scrollTop = el.scrollHeight })
+  await expect.poll(() => scroll.evaluate(el => el.scrollTop)).toBeGreaterThan(0)
+  expect(await bounds()).toEqual(before)
+  expect(await scroll.evaluate(el => el.scrollWidth === el.clientWidth)).toBe(true)
+})
+
+test('三维全景控制条展开路线，夜间弹窗常态与悬停态保持中性高对比', async ({ page }) => {
+  test.skip(isNarrow(page.viewportSize()?.width))
+  test.slow()
+  await page.goto('/map?view=3d')
+  const frame = page.frameLocator('.campus-3d-frame')
+  const controls = page.locator('.campus-controls')
+  await expect(controls).toBeVisible({ timeout: 20000 })
+  const evening = frame.locator('#tools [data-act=evening]')
+  const toggleTime = () => evening.evaluate(el => (el as HTMLButtonElement).click())
+  if (!await frame.locator('body[data-night]').count()) await toggleTime()
+  await expect(frame.locator('#glassLens')).toHaveCount(0)
+  await expect(controls).toHaveAttribute('data-glass-tone', 'dark')
+  await controls.getByText('新区', { exact: true }).click()
+  await expect(controls.getByText('新区', { exact: true })).toHaveAttribute('aria-pressed', 'true')
+  const tours = controls.locator('[data-glass-drop]')
+  await expect(tours).toHaveAttribute('inert', '')
+  await expect(tours).toHaveCSS('opacity', '0')
+  const compact = (await controls.boundingBox())!
+  await controls.getByText('全校', { exact: true }).click()
+  await expect.poll(async () => (await controls.boundingBox())!.width).toBeGreaterThan(compact.width + 40)
+  const expanded = (await controls.boundingBox())!
+  expect(expanded.x + expanded.width).toBeLessThan((await frame.locator('#nav').boundingBox())!.x)
+  const modal = frame.locator('#modal')
+  const close = async () => {
+    await modal.press('Escape')
+    await expect(modal).toBeHidden()
+  }
+  async function checkColors(button: Locator) {
+    await expect(button).toBeVisible()
+    for (const hover of [false, true]) {
+      if (hover) await button.hover()
+      else await page.mouse.move(5, 5)
+      await expect.poll(() => button.evaluate(el => {
+        const style = getComputedStyle(el)
+        const ctx = document.createElement('canvas').getContext('2d')!
+        const luma = (color: string) => {
+          ctx.fillStyle = color
+          ctx.fillRect(0, 0, 1, 1)
+          const rgb = Array.from(ctx.getImageData(0, 0, 1, 1).data.slice(0, 3))
+          if (Math.max(...rgb) - Math.min(...rgb) > 2) return NaN
+          return ((rgb[1]! / 255 + 0.055) / 1.055) ** 2.4
+        }
+        luma(style.getPropertyValue('--surface'))
+        const bg = luma(style.backgroundColor)
+        const fg = luma(style.color)
+        return (Math.max(bg, fg) + 0.05) / (Math.min(bg, fg) + 0.05)
+      })).toBeGreaterThanOrEqual(4.5)
+    }
+  }
+  await tours.click()
+  await checkColors(modal.locator('.tourCard strong').first())
+  await close()
+  const more = page.getByRole('button', { name: '校园更多操作' })
+  await more.click()
+  await page.getByRole('menuitem').first().focus()
+  await toggleTime()
+  await expect(more).toBeFocused()
+  await toggleTime()
+  await expect(page.locator('.campus-actions')).toHaveClass(/night/)
+  for (const [name, selector] of [['操作帮助', '.primary'], ['模型说明与依据', '.sourceList a']] as const) {
+    await more.click()
+    await page.getByRole('menuitem', { name }).click()
+    await checkColors(modal.locator(selector).first())
+    await close()
+  }
+  await controls.getByRole('button', { name: '校园目录' }).click()
+  await checkColors(modal.locator('.indexNav').first())
+  await close()
+  await frame.locator('#searchOpen').click()
+  await checkColors(modal.locator('.searchPills button').first())
+  await close()
+  await frame.locator('#tools [data-act=album]').click()
+  await checkColors(modal.locator('.panes button.active'))
+  await checkColors(modal.locator('.photoNext'))
+  await close()
+  await controls.getByRole('button', { name: '地面漫游' }).click()
+  await expect(controls).toBeHidden()
+  await frame.locator('.miniCampus[data-act=journey]').click()
+  await checkColors(modal.locator('.walkList button').first())
 })
 
 test('三维校园独占全屏，主题同步后返回二维保留地点栏状态', async ({ page }) => {
@@ -220,7 +342,8 @@ test('三维校园独占全屏，主题同步后返回二维保留地点栏状�
   } else {
     const more = page.getByRole('button', { name: '校园更多操作' })
     await expect(more).toHaveAttribute('data-glass-host', '')
-    await expect(frame.locator('#return2d, #upper').first()).toBeHidden()
+    await expect(frame.locator('#return2d')).toBeHidden()
+    await expect(frame.locator('#upper')).toBeHidden()
     const controls = page.locator('.campus-controls')
     await expect(controls).toHaveAttribute('data-glass-ready', '')
     await expect(back).toHaveAttribute('data-glass-ready', '')
@@ -234,6 +357,7 @@ test('三维校园独占全屏，主题同步后返回二维保留地点栏状�
     const items = page.locator('[data-glass-popup] [role="menuitem"]')
     await expect(items).toHaveText(['叮叮车', '校园游戏', '电脑版下载', '模型说明与依据', '操作帮助'])
     await expect(items.locator('.iconify')).toHaveCount(5)
+    for (const icon of await items.locator('.iconify').all()) await expect(icon).toBeVisible()
     const compass = (await frame.locator('#tools .disc').boundingBox())!
     const menu = page.locator('[data-glass-popup]:has(.campus-action-item)')
     await expect(menu).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')

@@ -169,7 +169,7 @@ onBeforeUnmount(() => {
     >
       <UIcon
         name="i-lucide-loader-circle"
-        class="size-6 animate-spin text-green-700 dark:text-green-400"
+        class="size-6 animate-spin text-[var(--ink)]"
       />
       <p class="mt-2 text-xs font-medium text-zinc-700 dark:text-zinc-200">
         正在打开三维校园…
@@ -186,12 +186,13 @@ onBeforeUnmount(() => {
     />
     <div v-if="showHud && hud.campus" class="campus-hud hidden md:flex" :inert="hud.dialog" :class="{ night }">
       <button type="button" class="campus-back" data-glass-host aria-label="返回 2D" @click="emit('close')">
-        <GlassLayer v-if="GlassLayer" surface="liquid" :tint="0.85" :blur="3" />
+        <GlassLayer v-if="GlassLayer" :key="String(night)" surface="liquid" :tint="0.85" :blur="3" />
         <UIcon name="i-lucide-chevron-left" />返回 2D
       </button>
       <div class="campus-controls" data-glass-host :class="{ expanded: hud.showTours }" role="group" aria-label="校园全景控制">
         <GlassLayer
           v-if="GlassLayer"
+          :key="String(night)"
           surface="liquid"
           :tint="0.85"
           :blur="3"
@@ -283,6 +284,8 @@ onBeforeUnmount(() => {
   top: calc(var(--header-height) + 8px);
 }
 
+.campus-hud[inert],
+.campus-actions[inert] { visibility: hidden }
 .campus-hud {
   left: max(16px, env(safe-area-inset-left));
   gap: 8px;
@@ -296,6 +299,7 @@ onBeforeUnmount(() => {
   align-items: center;
   height: 40px;
   border-radius: 999px;
+  color: var(--ink);
   background: var(--map-glass);
   box-shadow: var(--map-shine);
   isolation: isolate;
@@ -370,6 +374,7 @@ onBeforeUnmount(() => {
   --surface: var(--night-surface);
   --ink: var(--night-ink);
   --map-glass: var(--night-glass);
+  --map-accent: var(--night-accent);
   --map-highlight: var(--night-highlight);
   color-scheme: dark;
   color: var(--ink);

@@ -44,8 +44,9 @@ body :is(.header-tools, .map-rail, .campus-actions) button[aria-expanded=true],
 }
 
 /* 展开与收回时，触发器画布补齐浮层留出的连接区域。 */
-body:not(:has([data-glass-popup])) :is(.header-tools, .map-rail) button[data-glass-anchor] > canvas {
+:is(.header-tools, .map-rail) button[data-glass-anchor]:not([aria-expanded=true], [data-glass-morphing]) > canvas {
   visibility: hidden;
+  transition: visibility 0s 500ms;
 }
 
 /* 工具条自身保持静止，展开时只移动浮层。 */
@@ -98,6 +99,13 @@ body *::-webkit-scrollbar-thumb {
 [data-glass-popup]:has(.notice-list) {
   width: min(390px, 96vw);
 }
+
+/* 首次绘制前沿用组件实时计算的轮廓和透明度，画布接管后立即退场。 */
+[data-glass-popup]:not([data-glass-off]) > canvas:not([width]) ~ [data-glass-card-shadow] {
+  background: var(--map-glass);
+  backdrop-filter: blur(14px);
+}
+
 body [data-glass-popup][data-glass-off] {
   background: var(--map-glass);
   color: var(--ink);
