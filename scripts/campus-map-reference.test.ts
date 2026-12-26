@@ -256,7 +256,7 @@ test('map page uses the Nuxt auto-import name for the nested map component', () 
   assert.match(geolocationSource, /planWalkingMapRoute\(\(\) => options\.mapProvider\.value, geolocation, destination\)/)
   assert.match(geolocationSource, /if \(failure\.shouldClearRoute\) clearWalkingRoute\(\)/)
   assert.match(geolocationUtilitySource, /provider\.planWalkingRoute\(origin, destination\)/)
-  assert.match(source, /filteredAreas\.length \}\} 个区域/)
+  assert.match(source, /visibleAreas\.length \}\} 个区域/)
   // 地图页拆分后该实现换了归属：兜底文案与名单/区域过滤在 useMapFilter，其余决策在 useMapPoi。
   assert.match(filterComposableSource, /resolveMapFallbackMessage/)
   assert.match(poiComposableSource, /resolveSelectOfficialPlanNumberDecision/)

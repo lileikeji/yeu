@@ -143,7 +143,6 @@ watch(displaySettingsOpen, (open) => {
 async function toggleSidebar() {
   sidebarCollapsed.value = !sidebarCollapsed.value
   await nextTick()
-  await new Promise(requestAnimationFrame)
   const target = sidebarCollapsed.value ? '.map-reopen' : '.desktop-map-search input'
   mapWorkspaceElement.value?.querySelector<HTMLElement>(target)?.focus({ preventScroll: true })
 }
@@ -382,12 +381,13 @@ function setMapViewMode(nextMode: 'geographic' | 'official-plan') {
   }
 }
 
+const visibleAreas = computed(() => searchQuery.value.trim() ? filteredAreas.value : providerAreas.value)
 const campus3dCatalog = computed(() => ({
   places: places.value,
   visiblePlaces: filteredPois.value,
   nativePlaces: nativeSearchResults.value,
   areas: providerAreas.value,
-  visibleAreas: searchQuery.value.trim() ? filteredAreas.value : providerAreas.value,
+  visibleAreas: visibleAreas.value,
   selectedPoi: selectedPoi.value,
   selectedArea: selectedArea.value
 }))
@@ -2869,7 +2869,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
           <div
             class="hidden items-center justify-between border-b border-[var(--line)] px-3 py-1 text-xs text-zinc-500 dark:text-zinc-400 md:flex md:px-5 md:py-2"
           >
-            <span>共 {{ filteredPois.length }} 个地点<template v-if="filteredAreas.length"> · {{ filteredAreas.length }} 个区域</template></span>
+            <span>共 {{ filteredPois.length }} 个地点<template v-if="visibleAreas.length"> · {{ visibleAreas.length }} 个区域</template></span>
             <button
               class="min-h-9 min-w-11 px-2 font-medium text-green-700 dark:text-green-400 hover:text-green-800 dark:hover:text-green-300 md:min-h-11"
               type="button"
@@ -3430,6 +3430,28 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
               @click="toggleTransitLines"
             />
           </UTooltip>
+          <UTooltip text="显示全部地点">
+            <UButton
+              icon="i-lucide-scan"
+              color="neutral"
+              variant="ghost"
+              class="justify-center map-control-btn map-option size-10 rounded-full md:size-11"
+              aria-label="显示全部地点"
+              @click="fitToVisiblePois"
+            />
+          </UTooltip>
+          <UTooltip :text="tracking ? '停止实时定位' : '开启实时定位'">
+            <UButton
+              :icon="tracking ? 'i-lucide-locate-fixed' : 'i-lucide-locate'"
+              color="neutral"
+              variant="ghost"
+              :loading="locating"
+              class="justify-center map-control-btn map-option size-10 rounded-full md:size-11"
+              :aria-label="tracking ? '停止实时定位' : '开启实时定位'"
+              :aria-pressed="tracking"
+              @click="tracking ? toggleTracking() : locateUser()"
+            />
+          </UTooltip>
           <ShellPopover
             v-if="panelIsDesktop"
             v-model="displaySettingsOpen"
@@ -3479,29 +3501,6 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
               </div>
             </MapDisplaySettingsPanel>
           </ShellPopover>
-
-          <UTooltip text="显示全部地点">
-            <UButton
-              icon="i-lucide-scan"
-              color="neutral"
-              variant="ghost"
-              class="justify-center map-control-btn map-option size-10 rounded-full md:size-11"
-              aria-label="显示全部地点"
-              @click="fitToVisiblePois"
-            />
-          </UTooltip>
-          <UTooltip :text="tracking ? '停止实时定位' : '开启实时定位'">
-            <UButton
-              :icon="tracking ? 'i-lucide-locate-fixed' : 'i-lucide-locate'"
-              color="neutral"
-              variant="ghost"
-              :loading="locating"
-              class="justify-center map-control-btn map-option size-10 rounded-full md:size-11"
-              :aria-label="tracking ? '停止实时定位' : '开启实时定位'"
-              :aria-pressed="tracking"
-              @click="tracking ? toggleTracking() : locateUser()"
-            />
-          </UTooltip>
         </div>
       </div>
 
@@ -3985,6 +3984,7 @@ html.dark .map-workspace .maplibregl-ctrl-attrib a {
     border-radius: 24px;
     box-shadow: var(--map-shine);
     z-index: 1;
+    transition-property: transform, opacity;
   }
 
   .map-workspace[data-sidebar-collapsed='true'] .map-sidebar {
@@ -4015,7 +4015,11 @@ html.dark .map-workspace .maplibregl-ctrl-attrib a {
 
   @media (prefers-reduced-motion: no-preference) {
     .map-workspace .map-sidebar {
-      transition: transform 180ms ease, opacity 180ms ease, visibility 180ms;
+      transition-duration: 180ms;
+    }
+
+    .map-workspace[data-sidebar-collapsed='true'] .map-sidebar {
+      transition-property: transform, opacity, visibility;
     }
 
     .map-workspace :is(.maplibregl-ctrl-bottom-left, .amap-logo, .amap-copyright) {

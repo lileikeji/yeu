@@ -41,7 +41,8 @@
   color: var(--map-accent);
 }
 
-:is(.header-tools, .map-rail) button[data-glass-anchor] > canvas {
+.header-tools button[data-glass-anchor] > canvas,
+.map-rail .shell-popover > button[data-glass-anchor] > canvas {
   visibility: hidden;
 }
 
