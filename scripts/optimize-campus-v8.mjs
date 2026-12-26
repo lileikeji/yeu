@@ -12,7 +12,7 @@ let html = readFileSync(join(input, 'index.html'), 'utf8').replaceAll('\r\n', '\
 const south = readFileSync(join(input, 'south/south.js'), 'utf8').replaceAll('\r\n', '\n')
 
 if (existsSync(join(input, 'assets/street43.bin'))) {
-  const version = 'v8r55'
+  const version = 'v8r56'
   const objects = [
     'assets/aerial55.bin',
     'assets/atlas.texture',

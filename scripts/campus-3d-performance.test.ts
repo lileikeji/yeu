@@ -37,6 +37,10 @@ test('南门、停车场、体育场、山坡石阶和移位楼栋的落脚高�
   ground.feet = 1.148879
   assert.equal(ground.grade(1587.51, -704.05), 1.148879)
   assert.equal(ground.grade(1584.9584378, -699.6796317), 1.148879)
+  // 第 56 轮防回归：仰恩图书馆前场（+64 偏移）与湖岸半圆广场落脚高度必须与实景铺装一致。
+  assert.equal(ground.grade(1145.167, -405.5), 0.04)
+  assert.equal(ground.grade(1102.167, -394.167), 0.04)
+  assert.equal(ground.grade(1289, -643), 0.56)
   for (const [x, y, z] of [
     // 第 43 轮重测后这七点位于旧引道两侧，取新地形格网的落脚高度。
     [1618.428528, -677.092019, 14.28],
@@ -91,7 +95,7 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
     'assets/aerial55.bin': '14d481e81eba6fa847d364e2c8d5afcaff073600b72d1149dbc7bdcea614666b',
     'assets/atlas.texture': 'a59d82137ecb296073137c459a3a7d08f30672a0b239b1b40b3f694358340548',
     'assets/fold29.texture': '6759d2cc57d8a1dea6c5c8b6ecf7aa11c388d7414307802b0ef7f7e4da5d4e88',
-    'assets/grade.bin': '3c2c76a8177f8ee61e27c6cf1d25134773902b3479dbf775691589b01827aa2a',
+    'assets/grade.bin': '30dd353455cd01e5ce4f13dd1af2876460fe3294cb36abb808fd57462fb1aa5f',
     'assets/interior.bin': '43cae8cdbfc2265ad6e56a127511dd69cc093e5596896a7ca31a454ef33c6132',
     'assets/lake55.bin': 'e496bc853086cb85c229e5a5891e4835a4a33406bef60edb162ca3cbb84c58ed',
     'assets/landscape.bin': '6180c63af2df989ed65b988d2ee20d7ddfed8cd86ed2ff520021d96e2488686a',
@@ -110,8 +114,8 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
   }
   // 两个入口的机器可读清单均需覆盖发布脚本中的全部对象。
   for (const entry of [page, readFileSync(root + 'south/south.js', 'utf8')]) {
-    const release = entry.match(/\/\* campus-objects v8r55 (\[.*?\]) \*\//)
-    assert.ok(release, '缺少 v8r55 对象清单')
+    const release = entry.match(/\/\* campus-objects v8r56 (\[.*?\]) \*\//)
+    assert.ok(release, '缺少 v8r56 对象清单')
     assert.deepEqual(JSON.parse(release[1]!), Object.keys(hashes))
   }
   for (const script of ['scripts/optimize-campus-v8.mjs', 'scripts/warm-cdn.sh']) {
@@ -122,14 +126,14 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
 
 test('第 55 轮航拍、湖面、路网和南门使用同一不可变资源目录', () => {
   for (const folder of ['assets', 'south']) {
-    assert.ok(page.includes(`https://cdn.huiliyill.cn/campus-3d/v8r55/${folder}/`))
+    assert.ok(page.includes(`https://cdn.huiliyill.cn/campus-3d/v8r56/${folder}/`))
   }
-  assert.ok(page.includes('./south/south.js?v=v8r55'))
+  assert.ok(page.includes('./south/south.js?v=v8r56'))
   assert.ok(page.includes("['outside','landscape','grade','street43','aerial55','lake55'].map(loadPack)"))
   assert.ok(page.includes('new Pr("aerial55",aerial)'))
   const aerial = inflateSync(readFileSync(root + 'assets/aerial55.bin'))
   assert.equal(JSON.parse(aerial.subarray(4, 4 + aerial.readUInt32LE()).toString()).uses.length, 43)
-  assert.ok(readFileSync(root + 'south/south.js', 'utf8').includes('v8r55'))
+  assert.ok(readFileSync(root + 'south/south.js', 'utf8').includes('v8r56'))
   assert.ok(page.includes('new Pr("street43",street)'))
   const street = inflateSync(readFileSync(root + 'assets/street43.bin'))
   const header = JSON.parse(street.subarray(4, 4 + street.readUInt32LE()).toString())
