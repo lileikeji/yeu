@@ -193,13 +193,12 @@ export default defineNuxtConfig({
       icpNumber: '',
       // Public map/search overlay of authorized amap owner draft points.
       // Set NUXT_PUBLIC_ENABLE_AMAP_OWNER_DRAFTS=false to disable without code change.
-      enableAmapOwnerDrafts: true,
-      // WebGPU 玻璃灰度：holdout 占比（%）。5 = 5% 设备留在旧实现；100 = 全量回滚。
-      // 可用 NUXT_PUBLIC_GLASS_HOLDOUT_RATIO 覆盖，dev 用 ?glassHoldout=N 临时调档。
-      glassHoldoutRatio: 5
+      enableAmapOwnerDrafts: true
     }
   },
 
+  // 与 Nuxt 共用 Vue 运行时，避免服务端渲染插槽时丢失组件实例。
+  build: { transpile: ['@thegw/liquidglass-vue'] },
   vite: {
     define: {
       __GEO_CIPHER_KEY__: JSON.stringify(geoCipherKey)

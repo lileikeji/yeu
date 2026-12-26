@@ -949,11 +949,10 @@ test('search results offer touch-friendly shortcuts to each visible group', () =
   assert.match(pageSource, /v-if="searching \|\| results\.length"/)
 })
 
-test('search mobile header drops section-kicker, wraps form in GlassShell, and scrolls shortcuts in one rail', () => {
+test('search mobile header drops section-kicker, wraps form in liquid glass, and scrolls shortcuts in one rail', () => {
   assert.doesNotMatch(pageSource, /section-kicker/)
-  assert.match(pageSource, /import GlassShell from '~\/components\/mobile\/GlassShell\.vue'/)
-  assert.match(pageSource, /<GlassShell[\s\S]*?class="msearch__shell"[\s\S]*?tone="medium"/)
-  assert.match(pageSource, /\.msearch__head-inner \{[\s\S]*?padding-top: 12px;/)
+  assert.match(pageSource, /class="msearch__shell relative">\s*<LiquidSurface \/>/)
+  assert.match(pageSource, /\.msearch__head-inner \{[\s\S]*?padding-top: 18px;/)
   assert.match(pageSource, /\.msearch__shortcuts \{[\s\S]*?overflow-x: auto;[\s\S]*?scroll-snap-type: x proximity;/)
   assert.match(pageSource, /class="msearch__pill min-h-11"/)
 })

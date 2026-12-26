@@ -158,21 +158,18 @@ test('导航 key 都在 NavigationKey 联合类型内', () => {
 })
 
 test('窄屏底栏 4 列，底栏与顶栏账号入口都用 aria-current', () => {
-  expect(dockSource.match(/grid-template-columns: repeat\(4, minmax\(0, 1fr\)\)/g)?.length).toBe(1)
-  expect(dockSource.match(/:aria-current="/g)?.length).toBe(1)
+  expect(dockSource).toContain('<GlassTabBar')
+  expect(dockSource).toContain(':model-value="activeKey ?? null"')
   expect(layoutSource).toContain('v-for="item in desktopNavigation"')
   expect(layoutSource).toContain(':items="mobileNavigation"')
-  expect(layoutSource).toContain('aria-label="移动端主导航"')
+  expect(layoutSource).toContain('label="移动端主导航"')
   expect(layoutSource).toContain(':to="isAuthenticated ? \'/me\' : \'/login\'"')
   expect(layoutSource).toContain(':aria-label="isAuthenticated ? \'我的（个人中心）\' : \'我的（登录）\'"')
   expect(layoutSource).toContain(':aria-current="isMeSection ? \'page\' : undefined"')
 })
 
-test('360px 页头两行布局，分段器不再绝对定位居中', () => {
-  expect(layoutSource).not.toContain('absolute left-1/2')
-  expect(layoutSource).not.toContain('-translate-x-1/2')
-  expect(layoutSource).toContain('order-3 grid w-full grid-cols-2')
-  expect(layoutSource).toContain('md:order-none')
-  expect(layoutSource).toContain('md:flex-nowrap')
-  expect(layoutSource).toContain('min-h-16 flex-wrap items-center justify-between gap-2 py-2')
+test('窄屏首页使用单行顶栏并保留模式切换', () => {
+  expect(layoutSource).toContain('切换到简洁首页')
+  expect(layoutSource).toContain('hidden md:grid grid-cols-2')
+  expect(layoutSource).not.toMatch(/app-header-shell[^"]*flex-wrap/)
 })

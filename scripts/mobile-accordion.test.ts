@@ -86,37 +86,6 @@ test('办事页消费：只展开第一组，筛选项变化时重建手风琴',
   assert.doesNotMatch(page, /md:grid-cols-3/)
 })
 
-test('M6 收起：顶栏落在 44px 裁剪层里，只动 transform，收起 200ms / 展开 160ms', () => {
-  // 裁剪层钉在安全区下方，收起时顶栏被裁掉而不是滑到状态栏上（可红：删掉 overflow 即被覆盖）
-  const clip = ruleOf(page, '.mpro__barclip')
-  assert.match(clip, /position: absolute;/)
-  assert.match(clip, /top: env\(safe-area-inset-top, 0px\);/)
-  assert.match(clip, /height: 44px;/)
-  assert.match(clip, /overflow: hidden;/)
-
-  const bar = ruleOf(page, '.mpro__bar')
-  assert.match(bar, /position: relative;/)
-  assert.match(bar, /transform: translateY\(0\);/)
-  assert.match(bar, /transition: transform var\(--motion-fast, 160ms\)/)
-  assert.doesNotMatch(bar, /height: var|transition:[^;]*height/)
-  assert.doesNotMatch(bar, /position: absolute/)
-
-  const collapsed = ruleOf(page, '.mpro__bar.is-collapsed')
-  assert.match(collapsed, /transform: translateY\(-100%\);/)
-  assert.match(collapsed, /transition-duration: var\(--motion-base, 200ms\);/)
-  assert.doesNotMatch(collapsed, /height|opacity/)
-
-  // 覆盖层由滚动区留白承托，收起时不回流
-  assert.match(ruleOf(page, '.mpro__scroll'), /padding-top: 44px;/)
-  // 收起态退出 tab 序与无障碍树
-  assert.match(page, /:inert="scrolled"/)
-  assert.match(page, /:class="\{ 'is-collapsed': scrolled \}"/)
-
-  // 迟滞：下滚 24 收起、回顶 8 展开
-  assert.match(page, /if \(top > 24\) \{\s*scrolled\.value = true/)
-  assert.match(page, /else if \(top < 8\) \{\s*scrolled\.value = false/)
-})
-
 test('常找瓦片：第 4 格暖色底，文字用可读的 bus-accent', () => {
   assert.match(page, /v-for="\(entry, index\) in tiles"/)
   assert.match(page, /:class="\{ 'is-accent': index === 3 \}"/)
@@ -131,8 +100,7 @@ test('收起组标题退成灰字，展开组保持正文色', () => {
   assert.match(accordion, /\.acc__group:not\(\.is-open\) \.acc__label \{\s*color: var\(--muted-ink\);/)
 })
 
-test('搜索外壳挂 GlassShell（强玻璃），本体仍由共用件提供', () => {
-  assert.match(page, /import GlassShell from '~\/components\/mobile\/GlassShell\.vue'/)
-  assert.match(page, /<GlassShell\s+class="mpro__search"\s+tone="strong"/)
+test('办事搜索使用液态玻璃与通用搜索框', () => {
+  assert.match(page, /class="mpro__search relative">\s*<LiquidSurface \/>/)
   assert.match(page, /\.mpro__search \{[\s\S]*?border-radius: 14px;/)
 })

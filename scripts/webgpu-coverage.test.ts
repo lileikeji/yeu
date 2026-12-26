@@ -13,21 +13,18 @@ import * as ts from 'typescript'
 const ROOT = resolve('.')
 const CODE_EXT = /\.(ts|vue|js|mjs|css|scss|sass|less)$/
 
-const GLASS_ALLOWLIST = [
+const ALL_GLASS_ALLOWLIST = [
   'app/components/IntroOverlay.vue',
-  'app/components/PublicPageViewStats.vue',
   'app/components/PwaUpdatePrompt.vue',
   'app/components/ShellDock.vue',
   'app/components/admin/AdminCommandPalette.vue',
   'app/components/admin/AdminOrganizationVisualEditor.vue',
-  'app/components/map/MapPinPopover.vue',
+  'app/components/MapBusRoutePanel.vue',
   'app/components/map/OfficialCampusPlan.vue',
   'app/components/mobile/GalleryTile.vue',
-  'app/components/mobile/GlassShell.vue',
+  'app/components/LiquidSurface.vue',
   'app/components/panorama/BaiduCampusViewer.vue',
   'app/components/student-rules/ZongceBonusCalculator.vue',
-  'app/composables/useMapGlassRefraction.ts',
-  'app/gpu/glass/css.ts',
   'app/layouts/admin.vue',
   'app/layouts/default.vue',
   'app/pages/admin/audit/index.vue',
@@ -40,15 +37,6 @@ const GLASS_ALLOWLIST = [
   'app/pages/panorama.vue'
 ] as const
 
-// 地图三面板的 backdrop 是引擎不可用时的 CSS 回落，只能服务 data-glass-target；
-// 单独成表，避免它们混在通用 DOM 玻璃白名单里被顺手扩大。
-const MAP_GLASS_FALLBACK_ALLOWLIST = [
-  'app/components/MapBusRoutePanel.vue',
-  'app/components/MapTransitPanel.vue',
-  'app/components/map/DisplaySettingsPanel.vue'
-] as const
-
-const ALL_GLASS_ALLOWLIST = [...GLASS_ALLOWLIST, ...MAP_GLASS_FALLBACK_ALLOWLIST] as const
 
 function walk(dir: string): string[] {
   const out: string[] = []
@@ -154,20 +142,19 @@ function scanWebgl2Comparisons(sources: Map<string, string>) {
   return hits
 }
 
-test('WebGL2 上下文只允许出现在旧折射实现里', () => {
+test('应用层不自行创建 WebGL2 折射上下文', () => {
   const sources = new Map<string, string>()
   for (const file of sourceRoots()) sources.set(rel(file), readFileSync(file, 'utf8'))
   const result = scanSources(sources)
   assert.deepEqual(result.unresolved, [], '存在无法解析的 getContext 参数，需先补规则')
-  assert.equal(result.webgl2.length, 2, `WebGL2 上下文调用应为 2 处，实际 ${result.webgl2.map(hit => `${hit.file}:${hit.line}`).join(', ')}`)
-  assert.deepEqual([...new Set(result.webgl2.map(hit => hit.file))], ['app/composables/useMapGlassRefraction.ts'])
+  assert.deepEqual(result.webgl2, [])
 })
 
-test('WebGL2 字符串比较只允许出现在画布补丁插件、灰度选路与地图页意图判定里', () => {
+test('只有地图画布插件需要比较 WebGL2 上下文类型', () => {
   const sources = new Map<string, string>()
   for (const file of sourceRoots()) sources.set(rel(file), readFileSync(file, 'utf8'))
   const hits = scanWebgl2Comparisons(sources)
-  const allowed = new Set(['app/gpu/glass/intent.ts', 'app/gpu/glass/rollout.ts', 'app/pages/map/index.vue', 'app/plugins/map-glass-canvas.client.ts'])
+  const allowed = new Set(['app/plugins/map-glass-canvas.client.ts'])
   assert.deepEqual([...new Set(hits.map(hit => hit.file))].filter(file => !allowed.has(file)), [])
 })
 
@@ -182,19 +169,6 @@ test('WebGL2 扫描能解析字面量、模板、元素访问与同文件常量'
   ]))
   assert.deepEqual(result.webgl2.map(hit => hit.file), ['a.ts', 'b.ts', 'e.ts', 'f.ts'])
   assert.deepEqual(result.unresolved.map(hit => hit.file), ['c.ts', 'd.ts'])
-})
-
-test('地图页只创建并挂载一块 WebGPU 玻璃画布', () => {
-  const page = readFileSync(resolve('app/pages/map/index.vue'), 'utf8')
-  const start = page.indexOf('async function mountWebGpuGlass')
-  assert.ok(start >= 0, '缺少 mountWebGpuGlass')
-  const end = page.slice(start).search(/\r?\n\}\r?\n/)
-  assert.ok(end > 0, 'mountWebGpuGlass 边界不完整')
-  const body = page.slice(start, start + end)
-  assert.equal((body.match(/document\.createElement\('canvas'\)/g) ?? []).length, 1)
-  assert.equal((body.match(/layer\.append\(canvas\)/g) ?? []).length, 1)
-  assert.ok(body.includes('canvas.dataset.glassCanvas = \'webgpu\''))
-  assert.ok(body.includes('canvas.style.zIndex = \'1\''))
 })
 
 /**
@@ -220,24 +194,11 @@ test('DOM 玻璃文件集合不越出白名单', () => {
   for (const file of sourceRoots()) {
     if (hasDomGlassBackdrop(readFileSync(file, 'utf8'))) actual.add(rel(file))
   }
-  assert.equal(actual.size, 27, 'backdrop 文件数量变化，需要先更新覆盖清单')
+  assert.equal(actual.size, ALL_GLASS_ALLOWLIST.length, [...actual].join(", "))
   for (const file of actual) {
     assert.ok((ALL_GLASS_ALLOWLIST as readonly string[]).includes(file), `新增 DOM 玻璃文件未登记：${file}`)
   }
   for (const file of ALL_GLASS_ALLOWLIST) {
     assert.ok(actual.has(file), `白名单文件已不含 backdrop：${file}`)
   }
-  // 地图面板只能待在专用回落表里，且必须真的是玻璃 target。
-  for (const file of MAP_GLASS_FALLBACK_ALLOWLIST) {
-    assert.ok(!(GLASS_ALLOWLIST as readonly string[]).includes(file), `地图面板不应混入通用 DOM 玻璃白名单：${file}`)
-    assert.ok(readFileSync(resolve(file), 'utf8').includes('data-glass-target'), `地图面板缺少 data-glass-target：${file}`)
-  }
-})
-
-test('FPS 浮层只在 dev 的 ?fps=1 下启用', () => {
-  const page = readFileSync(resolve('app/pages/map/index.vue'), 'utf8')
-  assert.ok(page.includes('params.get(\'fps\') === \'1\''))
-  assert.ok(page.includes('data-glass-fps-overlay'))
-  assert.ok(page.includes('{{ glassEngine }}'))
-  assert.ok(page.includes('import.meta.dev'))
 })

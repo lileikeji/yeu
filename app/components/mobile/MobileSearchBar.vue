@@ -79,7 +79,7 @@ function onSubmit() {
   color: var(--ink);
 }
 
-/* 本体层：外层 GlassShell 提供液态折射与斜向高光，内层保持半透明透出壳层质感。
+/* 本体层：外层 LiquidSurface 提供液态折射与斜向高光，内层保持半透明透出壳层质感。
    --mobile-search-body-inset 由外壳按玻璃厚度改写，默认 0 与外层完全贴合。 */
 .mobile-search__body {
   display: flex;

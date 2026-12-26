@@ -247,6 +247,10 @@ AI 不是独立的数据源，而是站内检索和证据整理的编排层。�
 - 后台始终动态渲染并关闭索引；
 - 只有稳定、不依赖数据库的页面才在构建时预渲染，避免“数据库更新但页面仍旧”的双重事实来源。
 
+### 移动端导航与玻璃面板
+
+移动端顶栏和地图面板共用 `LiquidSurface`，底栏由 `ShellDock` 接入 `@thegw/liquidglass-vue` 的 `GlassTabBar`。组件库共享 WebGL2 上下文，项目只提供组件所需的布局和磨砂回退样式。高德画布的缓冲保留与地图 WebGPU 覆盖物独立于导航渲染。地图统计与图层来源位于显示设置中，地图版权和底栏按同一安全区定位。
+
 ### 开场动画（IntroOverlay）
 
 首页开场粒子动画由 `app/components/IntroOverlay.vue` 负责 canvas/DOM 生命周期与绘制编排；粒子弹簧/指针阻尼物理在 `app/utils/intro-overlay-physics.ts`，迎新指南标记点与校园水域几何在 `app/utils/intro-overlay-geometry.ts`。组件不内嵌纯物理常数与多边形数据，便于脚本级单元测试与后续调参。

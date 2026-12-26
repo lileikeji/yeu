@@ -7,10 +7,8 @@ const appRoot = resolve('app')
 const mainCssPath = resolve('app/assets/css/main.css')
 const mainCss = readFileSync(mainCssPath, 'utf8')
 const pageSource = readFileSync(resolve('app/pages/map/index.vue'), 'utf8')
-const shellDockSource = readFileSync(resolve('app/components/ShellDock.vue'), 'utf8')
 
 const Z_TOKENS: ReadonlyArray<readonly [string, string]> = [
-  ['--z-glass', '18'],
   ['--z-glass-top', '19'],
   ['--z-overlay', '20'],
   ['--z-sheet', '30'],
@@ -77,7 +75,7 @@ test('地图页 class 里不再出现裸 z 值', () => {
   for (const bare of ['z-[18]', 'z-[19]', 'z-20', 'z-30', 'z-50']) {
     assert.equal(allIndexesOf(body, bare).length, 0, `class 里不许再出现裸 ${bare}，必须换成 var(--z-*)`)
   }
-  for (const token of ['z-[var(--z-glass)]', 'z-[var(--z-glass-top)]', 'z-[var(--z-overlay)]', 'z-[var(--z-sheet)]']) {
+  for (const token of ['z-[var(--z-glass-top)]', 'z-[var(--z-overlay)]', 'z-[var(--z-sheet)]']) {
     assert.ok(body.includes(token), `地图页必须出现 ${token}`)
   }
 })
@@ -116,11 +114,6 @@ test('面板曲线全部走 token，时长改动必须显式登记', () => {
   for (const [token, least] of pageTokens) {
     assert.ok(allIndexesOf(body, token).length >= least, `地图页至少 ${least} 处必须引用 ${token}`)
   }
-  assert.ok(
-    allIndexesOf(shellDockSource, 'var(--ease-sheet)').length >= 7,
-    'ShellDock 7 处过渡必须引用 --ease-sheet'
-  )
-
   // linear() 在旧内核（微信 X5 / Chromium < 113）不成立时整条 transition 会失效，
   // 所以弹簧规则必须包在 @supports 里，页面里还得留一档 cubic-bezier 兜底。
   assert.ok(
@@ -139,8 +132,5 @@ test('面板曲线全部走 token，时长改动必须显式登记', () => {
     'opacity 140ms'
   ]) {
     assert.ok(body.includes(duration), `地图页时长 ${duration} 必须保持登记值`)
-  }
-  for (const duration of ['height 240ms', 'transform 200ms', 'transform 220ms', 'transform 260ms']) {
-    assert.ok(shellDockSource.includes(duration), `ShellDock 时长 ${duration} 必须保持原样`)
   }
 })

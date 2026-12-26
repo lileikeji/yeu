@@ -92,10 +92,9 @@ test('拖到底收起（data-stage-closing）走加速离场曲线且不被弹�
   assert.ok(reducedMotionAt > closingAt, 'prefers-reduced-motion 必须位于 closing 规则之后以兜底覆盖')
 })
 
-test('公交视图拖拽收起延迟切回首屏，且 WebGPU 挂载与 rAF 句柄在卸载时完整清理', () => {
+test('公交视图拖拽收起延迟切回首屏，且 rAF 句柄在卸载时完整清理', () => {
   assert.match(mapPage, /sheetStagePendingAction\s*=\s*ref<'none' \| 'hide-bus' \| 'hide-activity' \| 'reset-transit'>/)
   assert.match(mapPage, /if \(sheetSettling\.value\) return/)
-  assert.match(mapPage, /function shouldMountWebGpuGlass[\s\S]{0,200}?!prefersReducedTransparency\.value/)
   assert.match(mapPage, /function clearSheetBloomFrame\(\): void/)
   assert.match(mapPage, /function clearNoAnimationFallbackFrame\(\): void/)
   const unmountBlock = mapPage.slice(mapPage.indexOf('onBeforeUnmount(() => {'))

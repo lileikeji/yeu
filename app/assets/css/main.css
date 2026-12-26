@@ -81,23 +81,10 @@
   --bus-accent-ink: #ffffff;
   --bus-accent-soft: color-mix(in srgb, var(--bus-accent) 12%, var(--surface));
   --bus-accent-line: color-mix(in srgb, var(--bus-accent) 30%, var(--surface));
-  --header-height: 2.75rem;
-  --mobile-nav-height: 3.25rem;
-  /* T-033：悬浮 dock 的左右/底部内缩与块内间距，52px 胶囊 + 10px 内缩 = 底部常驻 62px。 */
+  --header-height: calc(3.75rem + env(safe-area-inset-top));
+  --mobile-nav-height: 3.5rem;
   --mobile-dock-inset: 0.625rem;
-  --mobile-dock-gap: 0rem;
-  /* T-033 R2：块左右内缩（用户 22:48：宽度不用收，保持 10px），与底部 --mobile-dock-inset 解耦，便于单独调。 */
   --mobile-dock-inline: 0.625rem;
-  /* T-033 R2：/map 合成块总高 100px = 4 padding + 36 搜索行 + 4 gap + 52 导航行 + 4 padding。 */
-  --shell-dock-map-height: 6.25rem;
-  /* T-033：/map 合成块比胶囊高出的部分（114 - 52 = 62px），由 ShellDock 在路由变化时写到 <html>；
-     页面里的浮动元素统一用「nav-height + inset + extra」让开底栏，其他页 extra = 0。 */
-  --mobile-dock-extra: 0rem;
-
-  /* T-038：地图工作区的层叠与缓动 token。纯数值 / 纯曲线，浅色、暗色与四套 palette 共用，
-     不做主题覆盖。z 序：玻璃画布 < 玻璃顶层 < 浮层 < 面板 < 弹层 < toast。
-     每个值必须与替换前的裸值一一相等，否则地图视觉会变。 */
-  --z-glass: 18;
   --z-glass-top: 19;
   --z-overlay: 20;
   --z-sheet: 30;
@@ -144,18 +131,6 @@
   /* M3：行与瓦片按压底色。主值走 --surface-sunken（各 palette 覆盖），未定义时退回 6% 墨色混表面。 */
   --press-bg: var(--surface-sunken, color-mix(in oklab, var(--ink) 6%, var(--surface)));
 
-  /* 液态玻璃（glass.md §1.1）：强玻璃填充走 fill-top→bottom 渐变，中玻璃走 card-fill。
-     边框、rim 与颗粒由 GlassShell 分层绘制，这里只存可主题化的数值。 */
-  --glass-fill-top: 74%;
-  --glass-fill-bottom: 54%;
-  --glass-card-fill-top: 62%;
-  --glass-card-fill-bottom: 38%;
-  --glass-rim: 78%;
-  --glass-border: color-mix(in oklab, var(--ink) 13%, transparent);
-  --glass-grain: 3%;
-  --glass-blur: 18px;
-  --glass-refract-strength: 0.14;
-  --glass-refract-width: 0.18;
 
   /* 表面下沉档：卡片内的凹槽、表头、分段控件的槽底。四套 palette 各自覆盖。 */
   --surface-sunken: #f4f4f4;
@@ -202,12 +177,18 @@
 }
 
 @media (prefers-reduced-transparency: reduce) {
-  .glass-shell__fill,
-  .map-glass-surface,
-  .map-glass-sheet {
+  .liquid-surface,
+  .glass-tab-bar .bar-track,
+  .glass-tab-bar .bar-search,
+  .map-category-scroll,
+  .map-campus-entry {
     background: var(--surface) !important;
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
+  }
+  .liquid-surface > canvas,
+  .glass-tab-bar > canvas {
+    display: none;
   }
 }
 
@@ -285,17 +266,6 @@ html.dark {
   --line: #262626;
   --sheet-hairline: rgb(255 255 255 / 14%);
   --surface-sunken: #0f0f0f;
-  /* 液态玻璃暗色覆盖（glass.md §1.1）：填充更透、模糊更大、颗粒更明显。 */
-  --glass-fill-top: 34%;
-  --glass-fill-bottom: 22%;
-  --glass-card-fill-top: 30%;
-  --glass-card-fill-bottom: 18%;
-  --glass-rim: 26%;
-  --glass-border: color-mix(in oklab, var(--ink) 22%, transparent);
-  --glass-grain: 4%;
-  --glass-blur: 22px;
-  --glass-refract-strength: 0.18;
-  --glass-refract-width: 0.18;
   --accent-warm: #ff7a45;
   --accent-blue: #6b9bff;
   /* 暗色暖橙：#c2410c 压深面板只有 3.3:1，换亮橙；白字压亮橙仅 2.26:1，故橙底用深字。 */
@@ -410,7 +380,7 @@ select {
 .shell-fade-bottom {
   -webkit-mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - 84px), transparent 100%);
   mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - 84px), transparent 100%);
-  padding-bottom: calc(var(--mobile-nav-height) + var(--mobile-dock-inset));
+  padding-bottom: calc(var(--mobile-nav-height) + var(--mobile-dock-inset) + env(safe-area-inset-bottom) + 1.25rem);
 }
 
 /*
@@ -425,10 +395,7 @@ select {
 }
 
 .shell-fade-bottom--map {
-  padding-bottom: 124px;
-  /* 2026-11-17 用户 m00986「这里不要隐化了」：地图页抽屉最后一行是「叮叮车 / 校外公交」两个交通格，
-     84px 渐隐正好压在这一行上，读起来像半透明坏格。dock 已不透明（F-44）并且盖在这条带子上，
-     渐隐不再有任何遮挡价值 → 地图页只保 padding，不保 mask。 */
+  padding-bottom: 1rem;
   -webkit-mask-image: none;
   mask-image: none;
 }

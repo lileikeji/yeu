@@ -60,11 +60,12 @@ const navigationTooltip = computed(() => {
 
 <template>
   <section
-    class="hidden md:absolute md:bottom-12 md:left-4 md:z-20 md:block md:max-h-[min(52vh,26rem)] md:w-[min(24rem,calc(100%-2rem))] md:overflow-y-auto md:rounded-lg md:border md:border-zinc-200 dark:md:border-zinc-800 md:bg-[var(--surface)] dark:md:bg-zinc-900 md:p-4 md:shadow-xl"
+    class="hidden md:absolute md:bottom-12 md:left-4 md:z-20 md:block md:max-h-[min(52vh,26rem)] md:w-[min(24rem,calc(100%-2rem))] md:overflow-y-auto md:rounded-lg md:border md:border-zinc-200 dark:md:border-zinc-800 md:p-4 md:shadow-xl"
     aria-live="polite"
     @pointerdown.stop
     @mousedown.stop
   >
+    <LiquidSurface class="overflow-clip" />
     <div
       class="flex items-start"
       :class="props.variant === 'mobile' ? 'justify-between gap-3' : 'justify-between gap-4'"

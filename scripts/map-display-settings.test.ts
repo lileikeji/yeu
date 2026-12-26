@@ -34,7 +34,7 @@ test('map display settings are isolated behind a typed presentation component', 
 
 test('map display settings syncs shared open state between header trigger and map page', () => {
   assert.match(panelSource, /id="map-display-settings-panel"/)
-  assert.match(panelSource, /top-\[calc\(env\(safe-area-inset-top\)\+58px\)\]/)
+  assert.match(panelSource, /right-3 top-14/)
   assert.match(layoutSource, /useState<boolean>\('map:display-settings-open', \(\) => false\)/)
   assert.match(layoutSource, /aria-controls="map-display-settings-panel"/)
   assert.match(layoutSource, /:aria-expanded="mapDisplaySettingsOpen"/)

@@ -11,10 +11,6 @@ import {
   type ProcedureListAudienceFilter
 } from '~~/app/utils/procedure-list-presentation'
 import { buildProcedureChecklistStorageKey } from '~~/app/utils/procedure-detail-presentation'
-import GlassShell from '~/components/mobile/GlassShell.vue'
-
-const { isAuthenticated } = useUserSession()
-
 const { data, error, refresh } = await usePublicProcedureList()
 
 useSeoMeta({
@@ -22,7 +18,6 @@ useSeoMeta({
   description: '报到等事项的办理步骤、要带的材料、去哪儿办，以及现在就能准备的。'
 })
 
-// 移动端办事页自带 44px 顶栏，窄屏下隐藏布局顶栏与页脚。
 useHead({
   bodyAttrs: { class: 'is-mobile-shell' }
 })
@@ -30,7 +25,6 @@ useHead({
 const query = ref('')
 const audience = ref<ProcedureListAudienceFilter>('all')
 const filtersOpen = ref(false)
-const scrolled = ref(false)
 
 const procedures = computed(() => filterProcedureListItems(data.value?.items ?? [], {
   query: query.value,
@@ -143,16 +137,6 @@ function clearFilters(): void {
   audience.value = 'all'
 }
 
-/* 迟滞：收起后可视高度变矮会夹住 scrollTop，单阈值会来回抖。 */
-function onScroll(event: Event): void {
-  const top = (event.target as HTMLElement).scrollTop
-  if (top > 24) {
-    scrolled.value = true
-  } else if (top < 8) {
-    scrolled.value = false
-  }
-}
-
 function onStorage(): void {
   checklistTick.value += 1
 }
@@ -171,45 +155,7 @@ onBeforeUnmount(() => {
 <template>
   <div class="mpro">
     <div class="mpro__shell">
-      <div class="mpro__barclip">
-        <header
-          class="mpro__bar"
-          :class="{ 'is-collapsed': scrolled }"
-          :inert="scrolled"
-          :aria-hidden="scrolled ? 'true' : undefined"
-        >
-          <p class="mpro__brand">
-            迎新指南<span>学生整理 · 非官方</span>
-          </p>
-          <NuxtLink
-            :to="isAuthenticated ? '/me' : '/login'"
-            class="mpro__menu mpro__account"
-            :aria-label="isAuthenticated ? '个人中心' : '登录'"
-          >
-            <UIcon
-              name="i-lucide-user-round"
-              aria-hidden="true"
-            />
-          </NuxtLink>
-          <ThemeModeToggle />
-          <button
-            type="button"
-            class="mpro__menu"
-            aria-label="返回首页"
-            @click="navigateTo('/')"
-          >
-            <UIcon
-              name="i-lucide-house"
-              aria-hidden="true"
-            />
-          </button>
-        </header>
-      </div>
-
-      <div
-        class="mpro__scroll"
-        @scroll.passive="onScroll"
-      >
+      <div class="mpro__scroll">
         <div class="mpro__page">
           <h1 class="mpro__title">
             办事
@@ -218,10 +164,8 @@ onBeforeUnmount(() => {
             {{ procedures.length }} 项 · 按状态分组
           </p>
 
-          <GlassShell
-            class="mpro__search"
-            tone="strong"
-          >
+          <div class="mpro__search relative">
+            <LiquidSurface />
             <MobileSearchBar
               v-model="query"
               variant="procedures"
@@ -229,7 +173,7 @@ onBeforeUnmount(() => {
               filter-label="筛选办事人群"
               @filter="filtersOpen = !filtersOpen"
             />
-          </GlassShell>
+          </div>
 
           <div
             v-if="filtersOpen || audience !== 'all'"
@@ -361,8 +305,7 @@ onBeforeUnmount(() => {
 .mpro__shell {
   position: fixed;
   inset: 0;
-  padding-top: env(safe-area-inset-top, 0px);
-  z-index: 40;
+  padding-top: calc(var(--header-height) + 14px);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -370,80 +313,12 @@ onBeforeUnmount(() => {
   color: var(--ink);
 }
 
-/* M6：滚动超过 24px 收起顶栏，回顶时复现。顶栏落在 44px 的裁剪层里，只动 transform：
-   收起时滑出裁剪层被裁掉，不会盖到状态条上，内容也不回流。 */
-.mpro__barclip {
-  position: absolute;
-  top: env(safe-area-inset-top, 0px);
-  right: 0;
-  left: 0;
-  z-index: 2;
-  height: 44px;
-  overflow: hidden;
-}
-
-.mpro__bar {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  height: 44px;
-  padding: 0 16px;
-  background: var(--page-bg);
-  transform: translateY(0);
-  transition: transform var(--motion-fast, 160ms) var(--ease-standard, ease);
-}
-
-/* 收起走 200ms，展开走 160ms。 */
-.mpro__bar.is-collapsed {
-  transform: translateY(-100%);
-  transition-duration: var(--motion-base, 200ms);
-}
-
-.mpro__brand {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  margin: 0 auto 0 0;
-  font-size: 13px;
-  font-weight: 700;
-  letter-spacing: -0.2px;
-}
-
-.mpro__brand span {
-  color: var(--muted-ink);
-  font-size: 11px;
-  font-weight: 400;
-  letter-spacing: 0;
-}
-
-.mpro__menu {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 40px;
-  height: 40px;
-  margin-right: -8px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--ink);
-  opacity: 0.75;
-  font-size: 20px;
-}
-
-.mpro__account {
-  margin-right: 0;
-  text-decoration: none;
-}
-
 .mpro__scroll {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding-top: 44px;
-  padding-bottom: 84px;
+  padding-bottom: calc(var(--mobile-nav-height) + var(--mobile-dock-inset) + env(safe-area-inset-bottom) + 1.5rem);
   scrollbar-width: none;
 }
 
@@ -728,14 +603,12 @@ onBeforeUnmount(() => {
     animation-duration: var(--motion-quick, 120ms) !important;
   }
 
-  .mpro__bar,
   .mpro__progress-fill {
     transition: none;
   }
 }
 
 @media (width < 768px) {
-  :global(body.is-mobile-shell > div > div > header),
   :global(body.is-mobile-shell > div > div > div.text-center.text-xs),
   :global(body.is-mobile-shell > div > div > footer) {
     display: none;
@@ -746,11 +619,8 @@ onBeforeUnmount(() => {
   .mpro__shell {
     position: static;
     display: block;
+    padding-top: 0;
     overflow: visible;
-  }
-
-  .mpro__barclip {
-    display: none;
   }
 
   .mpro__scroll {

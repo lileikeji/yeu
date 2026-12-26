@@ -18,7 +18,7 @@
 ## 回落行为
 
 - 初始化失败、`device.lost`、重试耗尽：立即把 `mapDevOverlayEngine` 置回 `provider`，销毁 renderer，并恢复由覆盖物隐藏的 provider 业务图层；地图始终有 provider 图层，不出现白屏。
-- 回落之后按 250ms × 次数退避重建，最多 3 次（`OVERLAY_MAX_RETRIES`），与玻璃引擎同口径；成功挂载不清零计数，避免 lost/成功反复循环时无限重建。
+- 回落之后按 250ms × 次数退避重建，最多 3 次（`OVERLAY_MAX_RETRIES`）；成功挂载不清零计数，避免 lost/成功反复循环时无限重建。
 - provider 图层只做可见性联动：WebGPU ready 时隐藏业务图层，回落时恢复；不删除 provider 渲染实现。
 
 ## 如何强制旧路径

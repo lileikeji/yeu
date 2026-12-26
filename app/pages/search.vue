@@ -38,7 +38,6 @@ import {
   shouldSkipSearchNavigation,
   searchTypeOptions
 } from '~~/app/utils/public-search-presentation'
-import GlassShell from '~/components/mobile/GlassShell.vue'
 
 useSeoMeta({
   title: '校园搜索',
@@ -725,10 +724,8 @@ onBeforeUnmount(() => {
             </button>
           </div>
 
-          <GlassShell
-            class="msearch__shell"
-            tone="medium"
-          >
+          <div class="msearch__shell relative">
+            <LiquidSurface />
             <form
               class="msearch__form"
               role="search"
@@ -767,7 +764,7 @@ onBeforeUnmount(() => {
                 :loading="searching"
               />
             </form>
-          </GlassShell>
+          </div>
 
           <div
             v-if="activeSearchMode === 'site'"
@@ -1478,7 +1475,7 @@ onBeforeUnmount(() => {
 }
 
 .msearch__head-inner {
-  padding-top: 12px;
+  padding-top: 18px;
   padding-bottom: 12px;
 }
 
@@ -1565,7 +1562,7 @@ onBeforeUnmount(() => {
 }
 
 .msearch__shortcuts-wrap {
-  margin-top: 10px;
+  margin-top: 14px;
 }
 
 .msearch__shortcuts-label {
@@ -1618,6 +1615,13 @@ onBeforeUnmount(() => {
 
 .msearch__pill:active {
   transform: scale(0.96);
+}
+
+@media (width < 768px) {
+  .msearch__pill {
+    flex-basis: calc((100% - 16px) / 3);
+    padding-inline: 4px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

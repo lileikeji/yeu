@@ -217,7 +217,7 @@ test('home page and docs expose the expanded procedure catalog instead of only a
   // T-042 移动端重构：首页改为 mhome 自绘列表，不再输出 overflow-x-clip 容器；
   // 办事目录入口由底部菜单与紧凑首页的 home-presentation 数据承载。
   assert.match(homeSource, /home-presentation/)
-  assert.match(homeSource, /\{ label: '办事指南', to: '\/procedures' \}/)
+  assert.match(readFileSync(resolve('app/layouts/default.vue'), 'utf8'), /\{ label: '办事指南', to: '\/procedures' \}/)
   assert.match(homeSource, /<HomeCompactWechatGuide/)
   assert.match(homePresentation, /\/procedures\/arrival/)
   assert.match(homePresentation, /\/procedures\/campus-network/)

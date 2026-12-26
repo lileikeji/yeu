@@ -6,7 +6,7 @@ import test from 'node:test'
 const pageSource = readFileSync(resolve('app/pages/map/index.vue'), 'utf8')
 const MOBILE_BREAKPOINT = 'max-width: 767.98px'
 const DOCK_CLEARANCE = 'padding-bottom: calc('
-  + 'var(--shell-dock-map-height, 6.25rem) + var(--mobile-dock-inset, 0.625rem) + 1rem'
+  + 'var(--mobile-nav-height) + var(--mobile-dock-inset) + 1rem'
   + ' + env(safe-area-inset-bottom))'
 
 /** 取某个媒体查询的全部规则块区间（含嵌套块，按花括号配平）。 */
@@ -55,7 +55,7 @@ test('map result scrollers reserve the mobile dock clearance', () => {
   const paddingRules = scrollerRules.filter(rule => rule[0].includes('padding-bottom'))
   assert.equal(paddingRules.length, 1, '两个滚动器共用一条 padding-bottom 规则')
   assert.match(paddingRules[0][0], /\.map-workspace \.map-sheet-results,[\s\S]*\.map-workspace \.map-place-list \{/)
-  assert.match(paddingRules[0][0], /padding-bottom: calc\(var\(--shell-dock-map-height, 6\.25rem\)/)
+  assert.match(paddingRules[0][0], /padding-bottom: calc\(var\(--mobile-nav-height\)/)
 
   // 桌面（md+）不受影响：这条规则只出现在 max-width 媒体块里。
   const declAt = pageSource.indexOf(DOCK_CLEARANCE)

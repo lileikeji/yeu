@@ -2,14 +2,11 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { test } from 'node:test'
-import type { GlassSurface } from '../app/gpu/glass/surface'
-import { GLASS_LEVELS, selectGlassLevel } from '../app/gpu/glass/surface'
 
 const readMobile = (name: string) => readFileSync(resolve('app/components/mobile', name), 'utf8')
 const searchBar = readMobile('MobileSearchBar.vue')
 const sectionHead = readMobile('SectionHead.vue')
 const rowTile = readMobile('RowTile.vue')
-const surface = readFileSync(resolve('app/gpu/glass/surface.ts'), 'utf8')
 
 /** 取出单个 CSS 规则块的声明体，避免 [\s\S]*? 跨块误匹配。 */
 const cssRule = (source: string, selector: string) => {
@@ -39,7 +36,7 @@ test('P1: MobileSearchBar props 契约与三种变体尺寸', () => {
   assert.match(searchBar, /class="mobile-search__body"/)
   for (const variant of ['procedures', 'guides'] as const) {
     const shell = cssRule(searchBar, `.mobile-search[data-variant='${variant}'] {`)
-    assert.match(shell, /background: transparent/, `${variant} 外壳必须透明，玻璃由 GlassShell 提供`)
+    assert.match(shell, /background: transparent/, `${variant} 外壳必须透明，玻璃由 LiquidSurface 提供`)
     assert.match(shell, /border: 0/, `${variant} 外壳不能自带描边`)
     const body = cssRule(searchBar, `.mobile-search[data-variant='${variant}'] .mobile-search__body {`)
     assert.match(body, /background: color-mix\(in srgb, var\(--surface\) 48%, transparent\)/, `${variant} 本体应保持半透明以透出外层玻璃`)
@@ -76,31 +73,4 @@ test('P3: RowTile 52px 主行、1px --line 分隔，有 to 才渲染链接与箭
   assert.match(rowTile, /min-height: 52px/)
   assert.match(rowTile, /border-bottom: 1px solid var\(--line\)/)
   assert.match(rowTile, /background: var\(--press-bg\)/)
-})
-
-test('P4: GlassSurface 接口冻结，块 1 不放任何实现', () => {
-  for (const method of ['mount', 'setParams', 'setFrozen', 'resize', 'destroy']) {
-    assert.match(surface, new RegExp(method + ': \\('), `接口缺少 ${method}`)
-  }
-  assert.match(surface, /setFrozen: \(paused: boolean\) => void/)
-  assert.match(surface, /resize: \(width: number, height: number, dpr: number\) => void/)
-  assert.doesNotMatch(surface, /implements GlassSurface/)
-  assert.doesNotMatch(surface, /navigator\.gpu/)
-  assert.deepEqual([...GLASS_LEVELS], ['css', 'flat', 'webgpu'])
-  assert.equal(selectGlassLevel('webgpu'), 'css', '缺少 WebGPU 入口时必须回落 css')
-  assert.equal(selectGlassLevel('flat'), 'flat')
-})
-
-test('P5: setFrozen 在实现侧只做布尔开合，接口可直接实例化', () => {
-  const calls: boolean[] = []
-  const fixture: GlassSurface = {
-    mount: () => {},
-    setParams: () => {},
-    setFrozen: (paused: boolean) => { calls.push(paused) },
-    resize: () => {},
-    destroy: () => {}
-  }
-  fixture.setFrozen(true)
-  fixture.setFrozen(false)
-  assert.deepEqual(calls, [true, false])
 })

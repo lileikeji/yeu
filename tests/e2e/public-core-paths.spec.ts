@@ -101,12 +101,11 @@ test('地图区域查询可在首次加载恢复，并在关闭详情后清理 U
   await expect(page).not.toHaveURL(/(?:\?|&)area=/)
 })
 
-// 移动端 onMounted 默认收起地点面板（2026-11-06 产品决策：手机上保证地图可点）；
-// 手机端搜索框常驻在顶部 dock，不需要先展开面板，因此这里只按视口取对应的那个输入框。
 async function resolveMapSearch(page: Page): Promise<Locator> {
   const desktopSearch = page.getByLabel('搜索地图地点')
   if (await desktopSearch.isVisible().catch(() => false)) return desktopSearch
   const mobileSearch = page.getByLabel('搜索地点')
+  if (!await mobileSearch.isVisible()) await page.getByRole('button', { name: '搜索地图', exact: true }).click()
   await expect(mobileSearch).toBeVisible()
   return mobileSearch
 }
@@ -116,7 +115,7 @@ async function resolveMapSearch(page: Page): Promise<Locator> {
 async function ensureSheetExpanded(page: Page) {
   const workspace = page.locator('.map-workspace')
   if ((await workspace.getAttribute('data-sheet-state')) !== 'collapsed') return
-  // 折叠态唯一能点的入口是 dock 的圆钮：面板头的「展开」自己被底栏压住。
+  await resolveMapSearch(page)
   const pull = page.getByRole('button', { name: '拉起点位面板' })
   if (await pull.count()) await pull.first().click()
   await expect(workspace).toHaveAttribute('data-sheet-state', 'half')

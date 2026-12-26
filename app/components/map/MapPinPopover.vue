@@ -45,8 +45,6 @@ const props = withDefaults(defineProps<{
   metaAction?: string
   /** 没有真实图钉可指时（平面图编号地点）不画箭头 */
   arrow?: boolean
-  /** WebGL 折射可用时走折射态（半透明、去 backdrop-filter），否则回落表面态 */
-  glass?: boolean
 }>(), {
   kind: 'poi',
   tone: 'place',
@@ -58,8 +56,7 @@ const props = withDefaults(defineProps<{
   actions: () => [],
   meta: '',
   metaAction: '',
-  arrow: true,
-  glass: false
+  arrow: true
 })
 
 const emit = defineEmits<{
@@ -98,9 +95,6 @@ const supportsAnchor = ref(true)
 const supportsPopover = ref(true)
 /** 降级路径要自己量卡片尺寸：fixed 定位没有锚点可依赖。 */
 const cardBox = ref({ width: 262, height: 160 })
-
-/** 页面的折射画布只认真实 DOM，根元素必须能从这里拿到。 */
-defineExpose({ rootElement: popEl })
 
 function syncOverflow(): void {
   const el = bodyEl.value
@@ -478,13 +472,11 @@ function onToggle(event: Event): void {
   />
   <div
     ref="popEl"
-    data-glass-target="pin"
     :popover="supportsPopover ? 'manual' : undefined"
     :hidden="!supportsPopover && !open"
     role="dialog"
     :aria-labelledby="titleId"
     class="pin-popover"
-    :class="glass ? 'map-glass-refracting' : 'map-glass-surface'"
     :data-entered="entered ? 'true' : undefined"
     :data-kind="kind"
     :data-tone="tone"
@@ -492,6 +484,7 @@ function onToggle(event: Event): void {
     :data-overflow="overflow ? 'true' : 'false'"
     @toggle="onToggle"
   >
+    <LiquidSurface />
     <span
       v-if="arrow"
       class="pin-popover__arrow"
@@ -691,7 +684,6 @@ function onToggle(event: Event): void {
   container-type: anchored;
   /* 45° 箭头要伸出卡沿，所以外层永远不裁；滚动交给内层 body */
   overflow: visible;
-  --pin-glass-tint: var(--surface);
   --pin-accent: var(--color-green-700, #15803d);
   --pin-accent-soft: color-mix(in srgb, var(--pin-accent) 14%, var(--surface));
 }
@@ -734,22 +726,9 @@ function onToggle(event: Event): void {
   -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 12px, #000 calc(100% - 14px), transparent 100%);
 }
 
-/*
- * D3 玻璃态：折射画布在地图 z-18、浮窗在 top layer，卡片必须半透明才看得见被弯折的底图。
- * 折射可用时去掉 backdrop-filter；不可用时回落表面态（保留 blur）。
- */
-.pin-popover.map-glass-refracting {
-  background: color-mix(in srgb, var(--pin-glass-tint) 66%, transparent);
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-  /* T-035：玻璃边缘由 shader 的 rim 画；DOM 这 1px 边框会在圆角外多出一道线，成双线。 */
-  border-color: transparent;
-}
-
-.pin-popover.map-glass-surface {
-  background: color-mix(in srgb, var(--pin-glass-tint) 88%, transparent);
-  backdrop-filter: blur(14px) saturate(1.05);
-  -webkit-backdrop-filter: blur(14px) saturate(1.05);
+.pin-popover {
+  background: transparent;
+  isolation: isolate;
 }
 
 .pin-popover[data-tone='cluster'] {
@@ -1114,7 +1093,6 @@ function onToggle(event: Event): void {
   background: var(--color-zinc-900, #1c1c1f);
   border-color: var(--color-zinc-700, #3f3f46);
   color: var(--color-zinc-50, #fafafa);
-  --pin-glass-tint: var(--color-zinc-900, #1c1c1f);
 }
 
 :global(.dark .pin-popover[data-tone='place']),

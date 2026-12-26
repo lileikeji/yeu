@@ -115,13 +115,13 @@ test('T-040 入口：叮叮车移到折叠态浮钮带，一次点击进第三�
   const bandAt = pageSource.lastIndexOf('<div', at)
   const band = pageSource.slice(bandAt, at)
   assert.match(band, /mapSheetView !== 'bus'/)
-  assert.match(band, /var\(--bus-accent-soft\)/)
+  assert.match(pageSource.slice(at, at + 200), /<LiquidSurface \/>/)
   assert.match(pageSource.slice(at, at + 300), /@click="openBusSheet"/)
 })
 
-test('手机浮标退场：dock 机制清零，顶部分类行仍是五格横向滑动', () => {
-  // 顶部行本身就有 6 个分类、靠横滑展示，再塞第 7 格会被挤到屏幕外，所以入口只留在面板内。
-  assert.match(pageSource, /auto-cols-\[calc\(\(100%_-_28px\)\/5\)\]/)
+test('顶部分类原生滚动吸附，叮叮车入口独立', () => {
+  assert.match(pageSource, /scroll-snap-type: x proximity/)
+  assert.match(pageSource, /scroll-snap-align: start/)
   assert.doesNotMatch(pageSource, /打开叮叮车线路/)
   assert.doesNotMatch(pageSource, /dock-visible/)
   assert.doesNotMatch(pageSource, /data-mobile-dock/)

@@ -130,16 +130,15 @@ function shareCurrentPage(): void {
       class="pointer-events-none fixed -left-[9999px] -top-[9999px] size-px overflow-hidden opacity-0"
     >site index</a>
     <header
-      class="sticky top-0 z-40 border-b border-[var(--line)] bg-[var(--surface)]/95 dark:bg-zinc-900/95 backdrop-blur max-md:border-b-0 max-md:bg-[var(--page-bg)] max-md:backdrop-blur-none"
-      :style="isHomePage ? undefined : { height: 'var(--header-height)' }"
+      class="site-header sticky top-0 z-40 md:border-b md:border-[var(--line)] md:bg-[var(--surface)]/95 md:dark:bg-zinc-900/95 md:backdrop-blur"
     >
       <div
-        class="page-shell app-header-shell relative flex min-h-16 flex-wrap items-center justify-between gap-2 py-2 md:h-[4.5rem] md:flex-nowrap md:gap-6 md:py-0"
-        :style="isHomePage ? undefined : { height: '100%', minHeight: '0px', paddingBlock: '0px' }"
+        class="page-shell app-header-shell relative flex items-center justify-between gap-1 md:h-[4.5rem] md:gap-6"
       >
+        <LiquidSurface class="md:hidden" :live="isMapPage" />
         <NuxtLink
           to="/"
-          class="flex min-h-11 min-w-0 flex-none items-center gap-2"
+          class="flex min-h-11 min-w-0 shrink items-center gap-2"
           aria-label="迎新指南首页"
         >
           <span class="flex min-w-0 items-center gap-2">
@@ -182,12 +181,9 @@ function shareCurrentPage(): void {
           </UButton>
         </nav>
 
-        <!-- 窄屏两行：品牌 + 右侧按钮占第一行，首页「完整/简洁」切换落第二行整宽，
-             避免绝对居中时压住右侧按钮（360px 实测重叠 34px）。
-             md 断点仍保留原来的 static/z-auto/translate 复位类，布局契约不变。 -->
         <div
           v-if="isHomePage"
-          class="order-3 grid w-full grid-cols-2 rounded-md bg-zinc-100 dark:bg-zinc-800 p-0.5 md:order-none md:static md:z-auto md:ml-auto md:shrink-0 md:translate-x-0 md:translate-y-0 md:w-auto"
+          class="hidden md:grid grid-cols-2 rounded-md bg-zinc-100 dark:bg-zinc-800 p-0.5 md:order-none md:static md:z-auto md:ml-auto md:shrink-0 md:translate-x-0 md:translate-y-0 md:w-auto"
           aria-label="首页显示模式"
         >
           <button
@@ -211,9 +207,34 @@ function shareCurrentPage(): void {
         </div>
 
         <div
-          class="relative z-20 flex shrink-0 items-center gap-1 max-md:-mr-2 md:gap-1.5 [&_.iconify]:size-5"
+          class="relative z-20 flex shrink-0 items-center md:gap-1.5 [&_.iconify]:size-5"
           :data-map-header-actions="isMapPage ? 'compact' : undefined"
         >
+          <UDropdownMenu
+            v-if="isHomePage"
+            :items="[
+              [{
+                label: activeHomeMode === 'full' ? '切换到简洁首页' : '切换到完整首页',
+                onSelect: () => setHomeMode(activeHomeMode === 'full' ? 'compact' : 'full')
+              }],
+              [
+                { label: '新生清单', to: '/checklist' },
+                { label: '校园地图', to: '/map' },
+                { label: '办事指南', to: '/procedures' },
+                { label: '生活指南', to: '/guides' },
+                { label: '校园热点', to: '/hot' },
+                { label: '站内搜索', to: '/search' }
+              ]
+            ]"
+          >
+            <button
+              class="header-action-btn header-action-btn--mobile-only"
+              type="button"
+              aria-label="打开菜单"
+            >
+              <UIcon name="i-lucide-menu" />
+            </button>
+          </UDropdownMenu>
           <ThemeModeToggle />
           <button
             v-if="isMapPage"
@@ -231,7 +252,7 @@ function shareCurrentPage(): void {
               aria-hidden="true"
             />
           </button>
-          <span :class="isMapPage ? 'hidden md:inline-flex' : 'inline-flex'">
+          <span :class="isMapPage || isHomePage ? 'hidden md:inline-flex' : 'inline-flex'">
             <PublicNoticeCenter />
           </span>
           <UButton
@@ -252,7 +273,7 @@ function shareCurrentPage(): void {
             variant="ghost"
             aria-label="搜索"
             class="justify-center min-h-10 min-w-10 md:min-h-11 md:min-w-11"
-            :class="isMapPage ? 'hidden md:inline-flex' : 'inline-flex'"
+            :class="isMapPage || isHomePage ? 'hidden md:inline-flex' : 'inline-flex'"
           />
           <UButton
             icon="i-lucide-share-2"
@@ -374,17 +395,29 @@ function shareCurrentPage(): void {
     <ShellDock
       :items="mobileNavigation"
       :active-key="activeMobileKey"
-      aria-label="移动端主导航"
+      label="移动端主导航"
     />
   </div>
 </template>
 
 <style scoped>
-/* 手机端顶栏按首页的内缩走：page-shell 默认两侧各 12px，首页栏是 16px，
-   不改 page-shell 本体，避免正文跟着变窄。 */
-@media (max-width: 767px) {
+@media (width < 768px) {
+  .site-header {
+    height: var(--header-height);
+    padding-top: calc(env(safe-area-inset-top) + 8px);
+  }
+
   .app-header-shell {
-    width: calc(100% - 2rem);
+    width: calc(100% - 1.25rem);
+    height: 52px;
+    padding-inline: 10px 6px;
+    border-radius: 26px;
+    color: var(--ink);
+  }
+
+  .app-header-shell :deep(:focus-visible) {
+    outline: 2px solid var(--ink);
+    outline-offset: -2px;
   }
 }
 

@@ -6,7 +6,7 @@ interface PageViewStats {
 }
 
 interface Props {
-  variant?: 'bar' | 'inline' | 'overlay' | 'map-dock'
+  variant?: 'bar' | 'inline'
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -76,9 +76,7 @@ watch(currentPath, (path) => {
     class="text-center text-xs text-zinc-400 dark:text-zinc-500"
     :class="{
       'border-t border-zinc-100 dark:border-zinc-800 bg-[var(--surface)] dark:bg-zinc-900 px-4 py-2': props.variant === 'bar',
-      'px-1 py-3': props.variant === 'inline',
-      'pointer-events-none absolute bottom-[calc(var(--mobile-nav-height)+var(--mobile-dock-inset)+var(--mobile-dock-extra,0rem)+0.75rem)] right-3 z-20 rounded-full border border-white/70 bg-[color-mix(in_srgb,var(--surface)_90%,transparent)] dark:bg-zinc-900/90 px-3 py-1.5 shadow-md backdrop-blur-sm md:bottom-3 md:right-4': props.variant === 'overlay',
-      'pointer-events-none absolute bottom-3 right-3 z-20 max-w-[calc(100%-7rem)] whitespace-nowrap rounded-full border border-white/70 bg-[color-mix(in_srgb,var(--surface)_90%,transparent)] dark:bg-zinc-900/90 px-3 py-1.5 shadow-md backdrop-blur-sm md:bottom-3 md:right-4': props.variant === 'map-dock'
+      'px-1 py-3': props.variant === 'inline'
     }"
     aria-live="polite"
   >

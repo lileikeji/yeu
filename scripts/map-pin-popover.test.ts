@@ -145,21 +145,6 @@ test('pin card scrolls its own body and hides the scrollbar until it overflows',
   assert.doesNotMatch(popoverSource, /\.pin-popover__body \{[^}]*min-height:/)
 })
 
-test('pin card joins the glass refraction layer instead of a css blur', () => {
-  assert.match(popoverSource, /defineExpose\(\{ rootElement: popEl \}\)/)
-  assert.match(popoverSource, /:class="glass \? 'map-glass-refracting' : 'map-glass-surface'"/)
-  assert.match(popoverSource, /--pin-glass-tint: var\(--surface\);/)
-  assert.match(popoverSource, /\.pin-popover\.map-glass-refracting \{/)
-  assert.match(popoverSource, /background: color-mix\(in srgb, var\(--pin-glass-tint\) 66%, transparent\);/)
-  assert.match(popoverSource, /--pin-glass-tint: var\(--color-zinc-900, #1c1c1f\);/)
-  assert.match(pageSource, /ref="pinPopoverElement"/)
-  assert.match(pageSource, /:glass="mapGlassActive"/)
-  const register = pageSource.match(/push\('pin', pinPopoverElement\.value\?\.rootElement \?\? null, [^)]+\)/)
-  assert.ok(register, 'pin popover is registered as a glass target')
-  assert.match(register[0], /0\.055/)
-  assert.match(register[0], /'all'/)
-})
-
 test('amap provider emits feature selections like maplibre does', () => {
   // 生产地图走高德：只有 onBusSelect（桌面侧栏）时手机浮窗永远打不开。
   assert.match(amapSource, /onFeatureSelect\(handler: FeatureSelectHandler\)/)
@@ -251,8 +236,7 @@ test('bus and stop chips on the amap canvas ignore drag gestures', () => {
   assert.match(amapSource, /attachTapGesture\(element, selectStopDot\)/)
 })
 
-test('T-035：浮窗拖动不重播入场、玻璃圆角按真实像素同心', () => {
-  const glassSource = readFileSync(resolve('app/composables/useMapGlassRefraction.ts'), 'utf8')
+test('浮窗拖动不重播入场，关闭按钮与卡片圆角共心', () => {
 
   // F1 拖动闪：manual popover + 只在 false→true 时 showPopover，入场只播一次。
   assert.match(popoverSource, /const isOpening = wantOpen && !wantOpenLast/)
@@ -267,18 +251,6 @@ test('T-035：浮窗拖动不重播入场、玻璃圆角按真实像素同心', 
   assert.match(popoverSource, /document\.addEventListener\('pointerup', onDocumentPointerUp, true\)/)
   assert.match(popoverSource, /LIGHT_DISMISS_DRAG_SLOP = 6/)
 
-  // F2 圆角：真实像素进 GlassTarget，按短边换算成 shader 的比例。
-  assert.match(glassSource, /radiusPx\?: number/)
-  assert.match(glassSource, /target\.radiusPx \/ Math\.min\(rect\.width, rect\.height\)/)
-  assert.match(pageSource, /'all', 14\)/)
-  // 折射态不留 DOM 边框：shader 的 rim 已画边缘，1px 边框会成双线。
-  // 断言必须落在折射态那条规则里 —— 全文搜 border-color: transparent 会被别的规则（如主按钮）满足，
-  // 删掉这条规则也照样绿。
-  const refractingRule = popoverSource.match(/\.pin-popover\.map-glass-refracting \{[^}]*\}/)?.[0] ?? ''
-  assert.match(refractingRule, /border-color: transparent;/, '折射态卡片没有隐藏 DOM 边框')
-  // rim 只画在内侧：圆角外侧的残余白线就是白月牙（CR-6 起色值与 alpha 共用这份掩码）。
-  // 2026-11-26 深色主题：白色 specular 统一乘 hiGain（dark 下压到 28%），否则深色页面上是一条灯带。
-  assert.match(glassSource, /col \+= vec3\(1\.0\) \* rimMasked \* 0\.35 \* hiGain \* \(1\.0 - frost\);/)
   // 关闭按钮与 14px 圆角共心：6px 内缩、24px 命中区。
   assert.match(popoverSource, /\.pin-popover__close \{[^}]*inset-block-start: 6px;/)
   assert.match(popoverSource, /\.pin-popover__close \{[^}]*inset-inline-end: 6px;/)
@@ -286,8 +258,7 @@ test('T-035：浮窗拖动不重播入场、玻璃圆角按真实像素同心', 
   assert.match(popoverSource, /\.pin-popover__close \{[^}]*height: 24px;/)
 })
 
-test('T-037：light dismiss 只在真点空白时关，玻璃 rim 内外一致', () => {
-  const glassSource = readFileSync(resolve('app/composables/useMapGlassRefraction.ts'), 'utf8')
+test('light dismiss 只在真点空白时关', () => {
   const presSource = readFileSync(resolve('app/utils/map-presentation.ts'), 'utf8')
   // CR-1：新按压不接管旧手势；系统取消手势（来电、系统缩放）也要解除武装。
   assert.match(popoverSource, /if \(dismissPointerId !== null\) \{\s*resetDismissGesture\(\)\s*return\s*\}/)
@@ -307,22 +278,12 @@ test('T-037：light dismiss 只在真点空白时关，玻璃 rim 内外一致',
   assert.match(pageSource, /if \(selection && swallowDismissedPinSelection\(selection\)\) return/)
   assert.match(pageSource, /activeNow instanceof HTMLInputElement/)
   assert.match(pageSource, /activeNow\?\.isContentEditable/)
-  // CR-6：rim 的色值与透明度共用同一份 inside 掩码。
-  assert.match(glassSource, /float rimMasked = rim \* inside;/)
-  assert.match(glassSource, /alpha \+= rimMasked \* 0\.25 \* hiGain \+ topLit \* clamp\(vParams\.w, 0\.0, 1\.0\) \* 0\.12 \* hiGain \+ gloss \* 0\.06 \* hiGain \* \(1\.0 - frost\);/, 'gloss 的 alpha 也要随 frost 关掉，否则磨砂面板顶上留一条亮带')
-  // 2026-11-26 用户「深色模式下的玻璃样式有异常」：雾化色必须是主题色，不能写死冷白。
-  assert.match(glassSource, /uniform float uDark;/)
-  assert.match(glassSource, /vec3 frostTint = mix\(vec3\(0\.97, 0\.98, 1\.0\), vec3\(0\.086, 0\.094, 0\.110\), uDark\);/)
-  assert.match(glassSource, /float hiGain = mix\(1\.0, 0\.28, uDark\);/)
-  assert.match(glassSource, /gl\.uniform1f\(pipeline\.uDark, document\.documentElement\.classList\.contains\('dark'\) \? 1 : 0\)/)
-  // CR-7：radiusPx = 0 是合法圆角，不能当成缺省落到旧比例路径。
-  assert.match(glassSource, /target\.radiusPx !== undefined && Number\.isFinite\(target\.radiusPx\)/)
 })
 
 test('点位浮窗常驻并支持离散退场：独立 transition-behavior、data-closing 兜底与 reduced-motion 收敛', () => {
   assert.doesNotMatch(pageSource, /<MapPinPopover\s+v-if="pinCard"/, '点位浮窗不得用 v-if 瞬时卸载')
   assert.match(pageSource, /:open="Boolean\(pinCard && pinAnchor\)"/)
-  assert.match(popoverSource, /data-glass-target="pin"/)
+  assert.match(popoverSource, /<LiquidSurface \/>/)
   const styleSection = popoverSource.slice(popoverSource.indexOf('<style'))
   assert.match(styleSection, /transition-behavior: allow-discrete;/)
   assert.doesNotMatch(styleSection, /transition:[^;]*allow-discrete/, 'CSS 样式里 allow-discrete 不得写进 transition 简写')

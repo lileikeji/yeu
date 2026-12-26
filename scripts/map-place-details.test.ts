@@ -15,7 +15,6 @@ const shellDockSource = readFileSync(resolve('app/components/ShellDock.vue'), 'u
 const layoutSource = readFileSync(resolve('app/layouts/default.vue'), 'utf8')
 const e2eFixtureSource = readFileSync(resolve('scripts/prepare-e2e-database.ts'), 'utf8')
 // 展开/收起过渡期不暂停绘制、只冻结纹理上传；纹理降本都在这个 composable 里。
-const glassSource = readFileSync(resolve('app/composables/useMapGlassRefraction.ts'), 'utf8')
 
 test('操场旁的 18 号共和教学楼和 32 号共和楼保留各自的地图编号和地点 ID', () => {
   const places = mergePublicMapPlaces(campusMapReferencePlaces, [], amapImportedPlaces)
@@ -181,36 +180,6 @@ test('favorite star keeps 3:1 against surface in both states', () => {
   assert.doesNotMatch(detailsSource, /text-amber-500/)
 })
 
-test('mobile sheet stays bound to the two glass state classes', () => {
-  // 全文另有三处同串（chips / dock / 桌面侧栏），只查全文会被「删掉面板那条」骗过，必须锚到 aside
-  const sheetStart = pageSource.indexOf('class="map-glass-sheet')
-  assert.ok(sheetStart > 0, '未找到 .map-glass-sheet 面板节点')
-  const sheetBlock = pageSource.slice(sheetStart, sheetStart + 2500)
-  assert.match(sheetBlock, /'map-glass-refracting' : 'map-glass-surface'/, '面板本身必须绑定折射/回落两个状态类')
-})
-
-test('mobile sheet is registered as a glass refraction target', () => {
-  assert.match(pageSource, /push\('sheet', mobileSheetElement\.value,/)
-})
-
-test('sheet fallback keeps balanced 74% light / 78% dark veil when GPU glass is unavailable', () => {
-  const rule = pageSource.match(/\.map-workspace \.map-glass-sheet \{([^}]*)\}/)
-  assert.ok(rule, '应存在 .map-glass-sheet 基础规则')
-  const body = rule[1] ?? ''
-  assert.match(body, /var\(--surface\) 74%/, '浅色回落态应校准为 74% 均衡通透档')
-  assert.match(body, /blur\(14px\) saturate\(1\.15\)/, '回落态应保持 14px 毛玻璃与 1.15 饱和度')
-  assert.match(pageSource, /html\.dark \.map-workspace \.map-glass-sheet \{[\s\S]{0,120}?var\(--surface\) 78%/, '深色回落态应校准为 78%')
-})
-
-test('sheet refracting state is painted by GPU glass alone: no CSS veil, no CSS backdrop blur', () => {
-  const rule = pageSource.match(/\.map-workspace \.map-glass-sheet\.map-glass-refracting \{([^}]*)\}/)
-  assert.ok(rule, '应存在 .map-glass-sheet.map-glass-refracting 规则')
-  const body = rule[1] ?? ''
-  assert.match(body, /background: transparent;/, '折射态背景必须透明，玻璃外观全部由 GPU 着色器画')
-  assert.match(body, /backdrop-filter: none;/, '折射态不能再叠 CSS blur')
-  assert.doesNotMatch(body, /color-mix/, '折射态不再保留 CSS 白纱')
-})
-
 test('sheet stage animates transform and opacity on compositor without height or border-radius reflow', () => {
   assert.match(pageSource, /class="map-sheet-stage md:contents"/)
   assert.doesNotMatch(pageSource, /transition-\[height\]/, '抽屉不再用 height 过渡触发布局重排')
@@ -219,30 +188,11 @@ test('sheet stage animates transform and opacity on compositor without height or
   assert.doesNotMatch(pageSource, /\[contain:layout_paint\]/, '面板用了 paint containment，圆角会被裁成直角')
 })
 
-test('sheet motion unifies upload freezing across drag, bloom, collapse and settle', () => {
+test('sheet motion tracks transitions across drag, bloom, collapse and settle', () => {
   assert.match(pageSource, /@transitionstart="handleSheetTransitionStart"/)
   assert.match(pageSource, /@transitionend="handleSheetTransitionEnd"/)
   assert.match(pageSource, /const sheetMotionState = computed\(\(\) =>/)
   assert.match(pageSource, /event\.propertyName !== 'transform'/)
-  assert.doesNotMatch(pageSource, /setMapGlassPaused/, '过渡期不应暂停玻璃绘制')
-  assert.doesNotMatch(pageSource, /glassTransitioning/, '折射类不应随过渡期切换')
-  assert.match(pageSource, /mapGlassActive \? 'map-glass-refracting' : 'map-glass-surface'/)
-  assert.match(pageSource, /setMapGlassUploadFrozen\(true\)/)
-  assert.match(pageSource, /setMapGlassUploadFrozen\(false\)/)
-  assert.match(pageSource, /\}, 480\)/)
-  assert.match(glassSource, /let uploadFrozen = false/)
-  assert.match(glassSource, /function setUploadFrozen\(value: boolean\): void/)
-  assert.match(glassSource, /!uploadFrozen && now - lastUploadAt >= GLASS_UPLOAD_INTERVAL_MS/, '过渡期应跳过纹理上传')
-  assert.match(glassSource, /return \{ attach, start, stop, detach, setUploadFrozen, ready, fps \}/)
-})
-
-test('glass texture upload is downsampled to half size and rate limited to 30Hz', () => {
-  // T-024 降本：底图纹理 0.5x 降采样（像素量 1/4）+ 上传限频 33ms。
-  assert.match(glassSource, /const GLASS_UPLOAD_SCALE = 0\.5/)
-  assert.match(glassSource, /const GLASS_UPLOAD_INTERVAL_MS = 33/)
-  assert.match(glassSource, /downscaleContext\.drawImage\(source, 0, 0, targetWidth, targetHeight\)/)
-  assert.match(glassSource, /gl\.texImage2D\(gl\.TEXTURE_2D, 0, gl\.RGBA, gl\.RGBA, gl\.UNSIGNED_BYTE, downscaleCanvas\)/)
-  assert.match(glassSource, /if \(!textureUploaded \|\| \(!uploadFrozen && now - lastUploadAt >= GLASS_UPLOAD_INTERVAL_MS\)\)/)
 })
 
 test('sheet stays collapsed before hydration so mobile first paint never flashes open', () => {
@@ -259,30 +209,6 @@ test('map chrome backdrop follows the palette instead of a fixed green grey', ()
   assert.doesNotMatch(pageSource, /#1c231e/)
   assert.match(pageSource, /bg-\[var\(--page-bg\)\]/)
 })
-test('glass pipeline keeps premultiplied alpha consistent and clears the staging canvas', () => {
-  // CR-4：上下文与混合函数必须同为预乘表示，着色器输出也要预乘，否则颜色被二次衰减。
-  assert.match(glassSource, /premultipliedAlpha: true/)
-  assert.match(glassSource, /outColor = vec4\(col \* alpha, alpha\);/)
-  assert.match(glassSource, /gl\.blendFunc\(gl\.ONE, gl\.ONE_MINUS_SRC_ALPHA\)/)
-  // CR-2：中转画布复用，上传前必须擦除，透明区域不能留上一帧。
-  assert.match(glassSource, /downscaleContext\.clearRect\(0, 0, targetWidth, targetHeight\)/)
-})
-
-test('glass pipeline stops claiming ready when the source or targets are missing', () => {
-  // CR-3：源不可用时 ready 必须落回 false，页面才会走 backdrop-filter 兜底。
-  assert.match(glassSource, /if \(!source\) \{\s*\/\/[^\n]*\n\s*ready\.value = false/)
-  // CR-5：没有 target 就不上传底图，顺手把状态收干净。
-  assert.match(glassSource, /const targets = options\.targets\(\)/)
-  assert.match(glassSource, /if \(targets\.length === 0\) \{/)
-})
-
-test('glass stop clears run intent, ready flag and canvas', () => {
-  // CR-5：stop() 要清掉「上下文恢复后继续」的意图；CR-6：停画后 ready=false 并擦画布。
-  assert.match(glassSource, /function stop\(\): void \{[\s\S]{0,400}?resumeAfterRestore = false/)
-  assert.match(glassSource, /function stop\(\): void \{[\s\S]{0,900}?ready\.value = false/)
-  assert.match(glassSource, /function stop\(\): void \{[\s\S]{0,900}?gl\.clear\(gl\.COLOR_BUFFER_BIT\)/)
-})
-
 test('sheet category tap lands on the filtered place list', () => {
   // CR-7：分类点进去要看到地点（整表视图），且分类入口含「全部地点」，与注释一致。
   // 2026-11-23：热点分支插在整表之前，允许更长的函数体；整表仍是最终兜底
@@ -342,10 +268,8 @@ test('search results block sits next to the toggle button instead of inside it',
 })
 
 test('mobile dock search input stays visible while searching', () => {
-  // T-033：搜索行搬进全局 ShellDock 的合成块，不再随面板态 v-show 整块关掉；
-  // 面板 expanded 时只淡出并让出指针（C2），输入框本身仍在 DOM 里。
   assert.match(shellDockSource, /class="shell-dock-search"/)
-  assert.match(shellDockSource, /shell-dock--sheet-/)
+  assert.match(shellDockSource, /v-if="isMapDock && searching"/)
   assert.doesNotMatch(shellDockSource, /v-show="mobileSheetState/)
   // 旧的在页内 dock 让位规则随合成块退场。
   assert.doesNotMatch(pageSource, /bottom-\[var\(--map-mobile-dock\)\]/)
@@ -373,17 +297,6 @@ test('map empty overlay separates "no match" from "no data"', () => {
   assert.match(pageSource, /mapSheetSearching \? '没有匹配的地点' : '当前地图还没有可直接显示的地点'/)
 })
 
-test('glass upload scales the source once per frame', () => {
-  // F24：clearRect + drawImage 各一次，重复的 drawImage 会让每帧多做一次缩放绘制。
-  assert.equal((glassSource.match(/downscaleContext\.drawImage\(/g) || []).length, 1)
-})
-
-test('glass clears the canvas on both missing-source and missing-target paths', () => {
-  // F25：源缺失也要擦画布，否则地图区挂着上一帧发白玻璃；stop() 注释缩进与函数体对齐。
-  assert.match(glassSource, /if \(!source\) \{[\s\S]{0,240}?gl\.clear\(gl\.COLOR_BUFFER_BIT\)/)
-  assert.match(glassSource, /^ {4}\/\/ 停画 = 不需要运行/m)
-})
-
 test('clearing the search folds the mobile sheet so the dock stays reachable', () => {
   // F32：面板停在半屏、查询又被清空时，dock 的 v-show 两个条件都不成立，整条 dock 会连输入框一起消失。
   assert.match(pageSource, /function onClearSearch\(\): void \{[\s\S]{0,220}?mobileSheetState\.value = 'collapsed'/)
@@ -398,22 +311,13 @@ test('mobile bus pill is gone: no dock offset rules left to collide with the sea
   // 手机浮标删除后，T-026 的 data-mobile-dock 让位机制整体退场；搜索胶囊位置只看 data-sheet-state。
   assert.doesNotMatch(pageSource, /map-bus-dock/)
   assert.doesNotMatch(pageSource, /data-mobile-dock/)
-  assert.match(pageSource, /\.map-workspace\[data-sheet-state='expanded'\] \.map-mobile-dock \{[\s\S]{0,80}?display: none/)
-})
-
-test('大面板升级均衡通透光学：72% 中心雾化 + 24px 上沿折射 + 135° 菲涅耳高光', () => {
-  assert.match(pageSource, /push\('transit-panel', mobileSheetElement\.value, 0\.008, 3, 0\.72, 0\.55, 'top', 26, 24, 0\.85, getSheetGlassRect\)/)
-  assert.match(pageSource, /push\('bus-panel', mobileSheetElement\.value, 0\.008, 3, 0\.72, 0\.55, 'top', 26, 24, 0\.85, getSheetGlassRect\)/)
-  assert.match(pageSource, /refractRim = 0,\r?\n\s*getRect\?: GlassRectGetter/)
-  assert.match(glassSource, /float rim = \(1\.0 - smoothstep\(0\.0, 2\.0 \* uDpr, -d\)\) \* clamp\(vParams\.w, 0\.0, 2\.0\)/)
-  assert.match(glassSource, /rim: clamp\(target\.rim \?\? 1, 0, 2\)/)
-  assert.match(glassSource, /mount\.params\[base \+ 3\] = quad\.rim/)
+  assert.doesNotMatch(pageSource, /\.map-mobile-dock/)
 })
 
 test('F-39 深色面板上沿用浅色 hairline：那 1px 不再用 --line 画（T-033 R5）', () => {
   const hairlineSites = pageSource.match(/border-t border-\[var\(--sheet-hairline\)\]/g) ?? []
   // 2026-11-23：活动视图页脚也加了一条同类 hairline（原来是 --line，深色下是黑边）
-  assert.equal(hairlineSites.length, 3, '面板上沿（折叠/展开/活动页脚）都该用 --sheet-hairline')
+  assert.equal(hairlineSites.length, 2, '面板上沿与活动页脚都使用 --sheet-hairline')
   assert.doesNotMatch(pageSource, /border-t border-\[var\(--line\)\]/, '还有地方用 --line 画面板上沿，深色下就是黑边')
   const mainCss = readFileSync(resolve('app/assets/css/main.css'), 'utf8')
   assert.match(mainCss, /--sheet-hairline: rgb\(0 0 0 \/ 8%\);/)

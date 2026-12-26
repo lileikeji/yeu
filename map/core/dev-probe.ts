@@ -15,7 +15,6 @@ export interface MapDevQuery {
   lng: number
   zoom: number
   bearing: number
-  glass: 'old' | 'new' | 'css'
   overlay: 'provider' | 'webgpu'
   fixture: 'none' | 'pins200'
   measure: 'off' | 'dom'
@@ -26,7 +25,6 @@ export const DEV_QUERY_KEYS = [
   'lng',
   'zoom',
   'bearing',
-  'glass',
   'overlay',
   'fixture',
   'measure'
@@ -56,7 +54,7 @@ function readEnum<T extends string>(params: URLSearchParams, key: string, allowe
 }
 
 /**
- * 解析 `?lat=&lng=&zoom=&bearing=&glass=&overlay=&fixture=&measure=`。
+ * 解析 `?lat=&lng=&zoom=&bearing=&overlay=&fixture=&measure=`。
  * `search` 传 `window.location.search`（带不带 `?` 都可以）。
  */
 export function parseMapDevQuery(search: string): MapDevQuery {
@@ -70,7 +68,6 @@ export function parseMapDevQuery(search: string): MapDevQuery {
     // zoom 落到 16 时才允许整数级 bearing，其余沿用缺省 0，避免「带个 zoom 就顺手转图」。
     zoom,
     bearing: readNumber(params, 'bearing', 0, 0, DEV_MAX_BEARING),
-    glass: readEnum(params, 'glass', ['old', 'new', 'css'] as const, 'old'),
     overlay: readEnum(params, 'overlay', ['provider', 'webgpu'] as const, 'provider'),
     fixture: readEnum(params, 'fixture', ['none', 'pins200'] as const, 'none'),
     measure: readEnum(params, 'measure', ['off', 'dom'] as const, 'off')
@@ -187,7 +184,6 @@ export interface MapDevProbeSnapshot {
   provider: string
   camera: MapCamera
   providerLayers: Record<string, boolean>
-  glass: MapDevQuery['glass']
   overlay: MapDevQuery['overlay']
   fixture: MapDevQuery['fixture']
   measure: MapDevQuery['measure']

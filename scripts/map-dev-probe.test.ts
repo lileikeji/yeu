@@ -36,7 +36,6 @@ test('空查询串：不激活调试层，全部回落缺省值', () => {
   assert.equal(query.lng, 121.4737)
   assert.equal(query.zoom, 16)
   assert.equal(query.bearing, 0)
-  assert.equal(query.glass, 'old')
   assert.equal(query.overlay, 'provider')
   assert.equal(query.fixture, 'none')
   assert.equal(query.measure, 'off')
@@ -45,7 +44,6 @@ test('空查询串：不激活调试层，全部回落缺省值', () => {
 test('只有白名单键才激活；白名单外的键被忽略', () => {
   assert.equal(parseMapDevQuery('?foo=1&bar=2').active, false)
   assert.equal(parseMapDevQuery('?fixture=pins200').active, true)
-  assert.equal(parseMapDevQuery('?glass=new').active, true)
   // 拼错的键不参与解析，也不激活调试层。
   const typo = parseMapDevQuery('?fixure=pins200&measur=dom')
   assert.equal(typo.active, false)
@@ -54,15 +52,13 @@ test('只有白名单键才激活；白名单外的键被忽略', () => {
 })
 
 test('枚举只认白名单值，越界回落缺省', () => {
-  const query = parseMapDevQuery('?glass=blue&overlay=canvas&fixture=pins400&measure=canvas')
+  const query = parseMapDevQuery('?overlay=canvas&fixture=pins400&measure=canvas')
   assert.equal(query.active, true)
-  assert.equal(query.glass, 'old')
   assert.equal(query.overlay, 'provider')
   assert.equal(query.fixture, 'none')
   assert.equal(query.measure, 'off')
 
-  const accepted = parseMapDevQuery('?glass=new&overlay=webgpu&fixture=pins200&measure=dom')
-  assert.equal(accepted.glass, 'new')
+  const accepted = parseMapDevQuery('?overlay=webgpu&fixture=pins200&measure=dom')
   assert.equal(accepted.overlay, 'webgpu')
   assert.equal(accepted.fixture, 'pins200')
   assert.equal(accepted.measure, 'dom')

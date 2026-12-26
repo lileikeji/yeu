@@ -60,11 +60,11 @@ test('半屏分类改为横向滚动芯片带、热点入口保留且叮叮车�
 
 test('T-040 阶段3：折叠态浮钮带用 dock 变量定位且排除叮叮车视图', () => {
   const band = sliceBetween(index, 'T-040：地图层浮钮带', '点位浮窗')
-  assert.match(band, /--shell-dock-map-height, ?6\.25rem/)
+  assert.match(index, /--map-credit-bottom: calc\(var\(--mobile-nav-height\)/)
   assert.match(band, /查看附近活动/)
   assert.match(band, /mapSheetView !== 'bus'/)
   assert.match(band, /activityHotspots\.length/)
-  assert.equal(index.match(/bottom-\[calc\(var\(--shell-dock-map-height/g)?.length, 1)
+  assert.match(index, /\.map-float-band \{\s*bottom: calc\(var\(--map-credit-bottom\)/)
 })
 
 test('T-041 阶段4：活动视图进入 MapSheetView，收起直达 sections 折叠', () => {

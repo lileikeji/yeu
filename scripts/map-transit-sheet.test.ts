@@ -7,7 +7,6 @@ import { resolveSheetBackAction, resolveSheetHistorySync } from '../app/utils/ma
 const pageSource = readFileSync(resolve('app/pages/map/index.vue'), 'utf8')
 const presentationSource = readFileSync(resolve('app/utils/map-presentation.ts'), 'utf8')
 const componentSource = readFileSync(resolve('app/components/MapTransitPanel.vue'), 'utf8')
-const glassSource = readFileSync(resolve('app/composables/useMapGlassRefraction.ts'), 'utf8')
 const sheetSource = componentSource.slice(0, componentSource.indexOf('v-else-if="!open"'))
 
 test('半屏非对称双卡突出校外公交，下方横向分类芯片带原生滚动', () => {
@@ -86,14 +85,6 @@ test('T-029 守卫层跟着面板状态进出，popstate 与 Esc 共用一条判
   assert.match(pageSource, /sheetHistoryPushed/)
 })
 
-test('大面板只按上边算 24px 折射带并开启独立菲涅耳高光，左右两侧不留竖白带', () => {
-  assert.match(pageSource, /push\('sheet', mobileSheetElement\.value, 0\.008, 3, 0\.72, 0\.55, 'top', 26, 24, 0\.85, getSheetGlassRect\)/)
-  assert.match(pageSource, /const push = \(\r?\n\s*id: string,[\s\S]{0,240}?refractRim = 0,\r?\n\s*getRect\?: GlassRectGetter/)
-  assert.match(glassSource, /bandEdges\?: 'all' \| 'top'/)
-  assert.match(glassSource, /if \(vEdges > 0\.5\)/)
-  assert.match(glassSource, /uniform1fv\(pipeline\.uEdges, mount\.edges\)/)
-})
-
 test('桌面浮层行为不变：overlay 分支与既有限高原样', () => {
   assert.match(componentSource, /v-else-if="!open"/)
   assert.match(componentSource, /md:max-h-\[62vh\]/)
@@ -149,7 +140,6 @@ test('修正 04：时刻表抽屉带过渡、表头吸附，下一班不再被�
   assert.match(componentSource, /transition-\[opacity\] duration-200 ease-out/)
   assert.match(componentSource, /drawerOpen \? 'flex-1 opacity-100' : 'pointer-events-none max-h-0 flex-none border-t-0 !p-0 opacity-0'/)
   assert.match(componentSource, /sticky top-0 z-10 -mx-3 flex items-baseline gap-1\.5 border-b[^"]*bg-\[color-mix\(in_srgb,var\(--surface\)_95%,transparent\)\] px-3 pt-2 pb-1/)
-  assert.match(componentSource, /glassRefracting \? '' : 'backdrop-blur-\[3px\]'/)
   assert.match(componentSource, /watch\(\(\) => props\.selectedDirection, \(id\) => \{[\s\S]{0,160}lineOfDirection\(id\)[\s\S]{0,160}sheetLine\.value = name/)
   assert.match(componentSource, /const headerHeight = header instanceof HTMLElement \? header\.getBoundingClientRect\(\)\.height : 0/)
   assert.match(componentSource, /drawer\.scrollTop \+= offset - \(visibleTop \+ room \/ 2\)/)

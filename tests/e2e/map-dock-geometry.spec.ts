@@ -1,85 +1,116 @@
 import { expect, test } from '@playwright/test'
 
-/**
- * T-033 底部 dock 的两态几何闸门（真浏览器，量 getBoundingClientRect）。
- *
- * 三条：顶栏 44px；其他页悬浮胶囊 52px；/map 合成块 100px（= 4 + 36 + 4 + 52）。
- * 两态互斥：/map 只有 .shell-dock--map，其他路由只有 .shell-dock。
- * Playwright 配置里 reducedMotion: 'reduce'，动效瞬切，量到的就是终态。
- * 桌面项目（≥768px）dock 整块 md:hidden，跳过。
- */
 const isNarrow = (width: number | null | undefined): boolean => (width ?? 0) < 768
 
-test('其他页是 52px 悬浮胶囊，/map 是 100px 合成块，两态互斥且导航行高度一致', async ({ page }) => {
-  test.skip(!isNarrow(page.viewportSize()?.width), 'dock 只在窄屏断点以下渲染')
-
+test('单行导航切换路由，地图搜索原位展开，抽屉展开后移出焦点', async ({ page }) => {
+  test.skip(!isNarrow(page.viewportSize()?.width))
   await page.goto('/checklist')
-  const pill = page.locator('nav.shell-dock')
-  await expect(pill).toHaveCount(1)
-  const pillBox = await pill.boundingBox()
-  expect(pillBox?.height ?? 0, '其他页胶囊高 52px').toBeCloseTo(52, 0)
-  expect(await page.locator('nav.shell-dock--map').count(), '/map 合成块不该出现').toBe(0)
-  // 其他页没有搜索行（合成块才长搜索行）
-  expect(await page.locator('nav.shell-dock .shell-dock-search').count(), '其他页不该有搜索行').toBe(0)
-
-  const headerBox = await page.locator('header').first().boundingBox()
-  expect(headerBox?.height ?? 0, '顶栏 44px').toBeCloseTo(44, 0)
-
-  await page.goto('/map')
-  const block = page.locator('nav.shell-dock--map')
-  await expect(block).toHaveCount(1)
-  // T-033 R4：dock 不再挂 WebGL 玻璃层（错采样会画出深灰带）
-  expect(await block.evaluate(el => el.querySelector('.shell-dock-glass') === null), 'dock 里不该有折射画布').toBe(true)
-  expect(await block.evaluate(el => el.classList.contains('shell-dock--glass')), 'dock 不该挂玻璃类').toBe(false)
-  const blockBox = await block.boundingBox()
-  expect(blockBox?.height ?? 0, '/map 合成块高 100px').toBeCloseTo(100, 0)
-  expect(await page.locator('nav.shell-dock:not(.shell-dock--map)').count(), '胶囊不该同时出现').toBe(0)
-
-  const mapHeaderBox = await page.locator('header').first().boundingBox()
-  expect(mapHeaderBox?.height ?? 0, '地图页顶栏同为 44px').toBeCloseTo(44, 0)
-
-  // 导航行两态一致：都是 52px（A3 零位移的几何前提）
-  const navRow = await block.locator('.shell-dock-nav').boundingBox()
-  expect(navRow?.height ?? 0, '合成块里的导航行仍 52px').toBeCloseTo(52, 0)
-
-  // 搜索行 40px：只在 /map 出现
-  const searchRow = await block.locator('.shell-dock-search').boundingBox()
-  expect(searchRow?.height ?? 0, '搜索行 36px').toBeCloseTo(36, 0)
+  const dock = page.getByRole('navigation', { name: '移动端主导航' })
+  await expect(dock).toBeVisible()
+  const height = (await dock.boundingBox())!.height
+  expect(height).toBe(56)
+  await dock.getByRole('button', { name: '地图' }).click()
+  await expect(page).toHaveURL(/\/map(?:\?|$)/)
+  const search = dock.getByRole('button', { name: '搜索地图' })
+  await expect(search).toBeVisible()
+  expect((await dock.boundingBox())!.height).toBe(height)
+  await search.click()
+  await expect(page.getByLabel('搜索地点', { exact: true })).toBeFocused()
+  const panel = page.getByRole('button', { name: '拉起点位面板' })
+  await panel.click()
+  await expect(page.locator('.map-workspace')).toHaveAttribute('data-sheet-state', 'half')
+  await panel.click()
+  await expect(page.locator('.shell-dock-root')).toHaveAttribute('inert', '')
+  await expect(panel).toHaveCount(0)
+  expect(await page.locator('.shell-dock-root').evaluate(el => el.contains(document.activeElement))).toBe(false)
 })
 
-test('浮层让位量与合成块实际高度一致（不多留空档）', async ({ page }) => {
-  test.skip(!isNarrow(page.viewportSize()?.width), 'dock 只在窄屏断点以下渲染')
+test('搜索页可点当前地图标签返回地图，拖动透镜可切换到办事', async ({ page }) => {
+  test.skip(!isNarrow(page.viewportSize()?.width))
+  await page.goto('/search')
+  const dock = page.getByRole('navigation', { name: '移动端主导航' })
+  const map = dock.getByRole('button', { name: '地图', exact: true })
+  await expect(map).toHaveAttribute('aria-current', 'page')
+  await map.click()
+  await expect(page).toHaveURL(/\/map$/)
+  await expect(dock.getByRole('button', { name: '搜索地图' })).toBeVisible()
+  const from = (await map.boundingBox())!
+  const to = (await dock.getByRole('button', { name: '办事' }).boundingBox())!
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 6 })
+  await expect(dock.locator('.bar-track')).toHaveAttribute('data-glass-preview', 'procedures')
+  await page.mouse.up()
+  await expect(page).toHaveURL(/\/procedures$/)
+})
 
+test('版权、浮钮和统计不压在地图导航下', async ({ page }) => {
+  test.skip(!isNarrow(page.viewportSize()?.width))
   await page.goto('/map')
-  const block = page.locator('nav.shell-dock--map')
-  await expect(block).toHaveCount(1)
-  const blockBox = await block.boundingBox()
-  expect(blockBox).not.toBeNull()
+  const dock = page.locator('.glass-tab-bar')
+  await expect(dock).toBeVisible()
+  const categories = page.locator('.map-category-scroll')
+  await expect(categories).toBeVisible()
+  expect(await categories.evaluate(el => {
+    const right = el.getBoundingClientRect().right
+    return [...el.children].filter(child => child.getBoundingClientRect().left < right - 0.5)
+      .map(child => child.getBoundingClientRect().right <= right)
+  })).toEqual([true, true, true, true])
+  const map = page.locator('.maplibregl-canvas')
+  await expect(map).toBeVisible()
+  expect((await map.boundingBox())!.y).toBe(0)
+  expect(await map.evaluate(el => document.elementsFromPoint(2, 4).includes(el))).toBe(true)
+  const top = (await dock.boundingBox())!.y
+  const bus = page.getByRole('button', { name: '打开叮叮车' })
+  const locate = page.getByRole('button', { name: '开启实时定位' })
+  await expect(bus).toBeVisible()
+  await expect(locate).toBeVisible()
+  const [busBox, locateBox] = await Promise.all([bus.boundingBox(), locate.boundingBox()])
+  expect(locateBox!.y + locateBox!.height).toBeLessThan(busBox!.y)
+  expect(busBox!.y + busBox!.height).toBeLessThan(top)
+  const credits = page.locator('.amap-logo, .amap-copyright, .maplibregl-ctrl-attrib, .maplibregl-ctrl-scale')
+  await expect(credits.first()).toBeVisible()
+  for (const el of await credits.all()) {
+    expect(await el.evaluate(node => node.getBoundingClientRect().bottom)).toBeLessThan(top)
+  }
+  await expect(page.getByText(/人看过/)).not.toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await page.getByRole('button', { name: '打开地图显示设置' }).click()
+  const settings = page.locator('#map-display-settings-panel')
+  await expect(settings).toContainText(/高德|参考底图/)
+  await expect(settings.locator('.liquid-surface')).toHaveAttribute('data-glass-ready', '')
+  expect(await settings.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0)
+})
 
-  // 用与页面浮层相同的表达式量一条基准线：底边距 = nav + inset + extra
-  const reserved = await page.evaluate(() => {
-    const probe = document.createElement('div')
-    probe.style.cssText = 'position:fixed;bottom:calc(var(--mobile-nav-height) + var(--mobile-dock-inset) + var(--mobile-dock-extra, 0rem));left:0;width:1px;height:1px'
-    document.body.append(probe)
-    const y = probe.getBoundingClientRect().top
-    probe.remove()
-    return y
+test('真实 WebGL2 上下文只在高德容器内保留绘制缓冲', async ({ page }) => {
+  await page.goto('/map')
+  await expect(page.locator('.maplibregl-canvas')).toBeVisible()
+  const buffers = await page.evaluate(() => {
+    const container = document.createElement('div')
+    container.className = 'amap-container'
+    document.body.append(container)
+    const attributes = [container, document.body].map((parent) => {
+      const canvas = document.createElement('canvas')
+      parent.append(canvas)
+      const gl = canvas.getContext('webgl2', { preserveDrawingBuffer: false })
+      const preserve = gl?.getContextAttributes()?.preserveDrawingBuffer
+      gl?.getExtension('WEBGL_lose_context')?.loseContext()
+      canvas.remove()
+      return preserve
+    })
+    container.remove()
+    return attributes
   })
-
-  const dockTop = blockBox!.y
-  const gap = dockTop - reserved
-  expect(gap, `浮层基准线应紧贴 dock 上沿（dockTop=${dockTop}, reserved=${reserved}）`).toBeGreaterThanOrEqual(0)
-  expect(gap, `让位量不该多留空档（dockTop=${dockTop}, reserved=${reserved}）`).toBeLessThanOrEqual(12)
+  expect(buffers).toEqual([true, false])
 })
 
 test('窄屏底栏为 4 槽，/map 顶栏右侧为「外观 + 显示设置 + 我的（最右）」且零重叠', async ({ page }) => {
   test.skip(!isNarrow(page.viewportSize()?.width), '移动端顶栏精简布局只在窄屏断点以下验证')
 
   await page.goto('/map')
-  const dockLinks = page.locator('nav.shell-dock--map .shell-dock-nav a')
-  await expect(dockLinks).toHaveCount(4)
-  const hrefs = await dockLinks.evaluateAll(nodes => nodes.map(node => node.getAttribute('href')))
-  expect(hrefs).toEqual(['/', '/map', '/procedures', '/guides'])
+  const dockLinks = page.locator('.glass-tab-bar .bar-item')
+  await expect(dockLinks).toHaveText(['首页', '地图', '办事', '生活'])
+  await expect(dockLinks.nth(1)).toHaveAttribute('aria-current', 'page')
 
   const actions = page.locator('header [data-map-header-actions="compact"]')
   await expect(actions).toHaveCount(1)
@@ -115,5 +146,5 @@ test('窄屏底栏为 4 槽，/map 顶栏右侧为「外观 + 显示设置 + 我
   await expect(page).toHaveURL(/\/(?:login|me)(?:\?.*)?$/)
   const currentAccount = page.locator('header a[aria-label^="我的（"]')
   await expect(currentAccount).toHaveAttribute('aria-current', 'page')
-  await expect(page.locator('nav.shell-dock .shell-dock-nav a[aria-current="page"]')).toHaveCount(0)
+  await expect(page.locator('.glass-tab-bar button[aria-current="page"]')).toHaveCount(0)
 })

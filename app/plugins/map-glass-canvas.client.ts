@@ -6,7 +6,7 @@
  * `[0,0,0,0]`），玻璃里只剩一层白雾，看上去「完全没有折射」。
  *
  * 高德没有暴露这个选项，只能在它创建上下文之前改 `getContext`：
- * 仅在地图页（`.map-workspace` 已挂载）对 webgl/webgl2 请求补上该属性，
+ * 仅在高德地图容器内对 webgl/webgl2 请求补上该属性，
  * 其它页面、其它 canvas 一律原样透传。
  */
 export default defineNuxtPlugin(() => {
@@ -19,7 +19,7 @@ export default defineNuxtPlugin(() => {
     type: string,
     attributes?: Record<string, unknown>
   ) {
-    if ((type === 'webgl2' || type === 'webgl') && document.querySelector('.map-workspace')) {
+    if ((type === 'webgl2' || type === 'webgl') && this.closest('.amap-container')) {
       attributes = { ...(attributes ?? {}), preserveDrawingBuffer: true }
     }
     return original.call(this, type as never, attributes as never)

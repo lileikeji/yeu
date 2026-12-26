@@ -7,16 +7,11 @@ import {
   guideListFallbackMessages,
   guideListMessages
 } from '~~/app/utils/guide-list-presentation'
-import GlassShell from '~/components/mobile/GlassShell.vue'
-
-const { isAuthenticated } = useUserSession()
-
 useSeoMeta({
   title: '新生指南',
   description: '本科与专升本新生的报到、校园地图、校园一卡通、校园网、学习图书馆、安全医疗、快递外卖及社团指南。'
 })
 
-// 移动端生活页自带 44px 顶栏，窄屏下隐藏布局顶栏与页脚。
 useHead({
   bodyAttrs: { class: 'is-mobile-shell' }
 })
@@ -99,34 +94,6 @@ function selectCategory(id: string): void {
 <template>
   <div class="mgal">
     <div class="mgal__shell">
-      <header class="mgal__bar">
-        <p class="mgal__brand">
-          迎新指南<span>学生整理 · 非官方</span>
-        </p>
-        <NuxtLink
-          :to="isAuthenticated ? '/me' : '/login'"
-          class="mgal__menu mgal__account"
-          :aria-label="isAuthenticated ? '个人中心' : '登录'"
-        >
-          <UIcon
-            name="i-lucide-user-round"
-            aria-hidden="true"
-          />
-        </NuxtLink>
-        <ThemeModeToggle />
-        <button
-          type="button"
-          class="mgal__menu"
-          aria-label="返回首页"
-          @click="navigateTo('/')"
-        >
-          <UIcon
-            name="i-lucide-house"
-            aria-hidden="true"
-          />
-        </button>
-      </header>
-
       <div class="mgal__scroll">
         <div class="mgal__page">
           <h1 class="mgal__title">
@@ -137,17 +104,15 @@ function selectCategory(id: string): void {
           </p>
 
           <div class="mgal__bar-sticky">
-            <GlassShell
-              class="mgal__glass"
-              tone="strong"
-            >
+            <div class="mgal__glass relative">
+              <LiquidSurface />
               <MobileSearchBar
                 v-model="query"
                 variant="guides"
                 sticky
                 placeholder="搜索食堂、洗衣房、校车"
               />
-            </GlassShell>
+            </div>
 
             <nav
               v-if="allGroups.length > 1 || activeCategory !== 'all'"
@@ -248,8 +213,7 @@ function selectCategory(id: string): void {
 .mgal__shell {
   position: fixed;
   inset: 0;
-  padding-top: env(safe-area-inset-top, 0px);
-  z-index: 40;
+  padding-top: calc(var(--header-height) + 14px);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -257,58 +221,12 @@ function selectCategory(id: string): void {
   color: var(--ink);
 }
 
-.mgal__bar {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: space-between;
-  height: 44px;
-  padding: 0 16px;
-}
-
-.mgal__brand {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  margin: 0 auto 0 0;
-  font-size: 13px;
-  font-weight: 700;
-  letter-spacing: -0.2px;
-}
-
-.mgal__brand span {
-  color: var(--muted-ink);
-  font-size: 11px;
-  font-weight: 400;
-  letter-spacing: 0;
-}
-
-.mgal__menu {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 40px;
-  height: 40px;
-  margin-right: -8px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--ink);
-  font-size: 20px;
-  opacity: 0.75;
-}
-
-.mgal__account {
-  margin-right: 0;
-  text-decoration: none;
-}
-
 .mgal__scroll {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding-bottom: 84px;
+  padding-bottom: calc(var(--mobile-nav-height) + var(--mobile-dock-inset) + env(safe-area-inset-bottom) + 1.5rem);
   scrollbar-width: none;
 }
 
@@ -394,6 +312,18 @@ function selectCategory(id: string): void {
   transition:
     background-color var(--motion-quick, 120ms) linear,
     transform var(--motion-quick, 120ms) var(--ease-standard, ease);
+}
+
+@media (width < 480px) {
+  .mgal__chip {
+    flex: 0 0 calc((100% - 18px) / 4);
+    justify-content: center;
+    padding-inline: 2px;
+  }
+
+  .mgal__chip-icon {
+    display: none;
+  }
 }
 
 .mgal__chip em {
@@ -531,7 +461,6 @@ function selectCategory(id: string): void {
 }
 
 @media (width < 768px) {
-  :global(body.is-mobile-shell > div > div > header),
   :global(body.is-mobile-shell > div > div > div.text-center.text-xs),
   :global(body.is-mobile-shell > div > div > footer) {
     display: none;
@@ -542,11 +471,8 @@ function selectCategory(id: string): void {
   .mgal__shell {
     position: static;
     display: block;
+    padding-top: 0;
     overflow: visible;
-  }
-
-  .mgal__bar {
-    display: none;
   }
 
   .mgal__scroll {

@@ -3,16 +3,11 @@ import { currentCohortLabel } from '~~/shared/config/cohort'
 import { isActivityStartingToday } from '~/utils/activity-presentation'
 import { signalRelativeTime } from '~/utils/signal-presentation'
 import { buildHomeSearchTarget } from '~~/app/utils/home-presentation'
-import GlassShell from '~/components/mobile/GlassShell.vue'
-
-const { isAuthenticated } = useUserSession()
-
 useSeoMeta({
   title: '首页',
   description: '本科与专升本新生的报到、校园地图、宿舍、校园网和校园生活入口。'
 })
 
-// 移动端首页自带 44px 顶栏，窄屏下隐藏布局顶栏（桌面仍沿用站点顶栏）。
 useHead({
   bodyAttrs: { class: 'is-mobile-shell' }
 })
@@ -38,16 +33,6 @@ function onIntroComplete() {
 }
 
 const placeQuery = ref('')
-const menuOpen = ref(false)
-const menuLinks = [
-  { label: '新生清单', to: '/checklist' },
-  { label: '校园地图', to: '/map' },
-  { label: '办事指南', to: '/procedures' },
-  { label: '生活指南', to: '/guides' },
-  { label: '校园热点', to: '/hot' },
-  { label: '站内搜索', to: '/search' },
-  { label: '我的', to: '/me' }
-]
 
 const guideListRequest = usePublicGuideList()
 const signalListRequest = usePublicSignalList(5)
@@ -166,68 +151,17 @@ const noticeRows = computed(() => {
       v-show="activeHomeMode === 'full'"
       class="mhome__shell"
     >
-      <header class="mhome__bar">
-        <p class="mhome__brand">
-          迎新指南<span>学生整理 · 非官方</span>
-        </p>
-        <NuxtLink
-          :to="isAuthenticated ? '/me' : '/login'"
-          class="mhome__menu mhome__account"
-          :aria-label="isAuthenticated ? '个人中心' : '登录'"
-        >
-          <UIcon
-            name="i-lucide-user-round"
-            aria-hidden="true"
-          />
-        </NuxtLink>
-        <ThemeModeToggle />
-        <button
-          type="button"
-          class="mhome__menu"
-          :aria-expanded="menuOpen"
-          aria-controls="mhome-menu"
-          :aria-label="menuOpen ? '收起菜单' : '打开菜单'"
-          @click="menuOpen = !menuOpen"
-        >
-          <UIcon
-            name="i-lucide-menu"
-            aria-hidden="true"
-          />
-        </button>
-      </header>
-
-      <Transition name="mhome-nav">
-        <nav
-          v-if="menuOpen"
-          id="mhome-menu"
-          class="mhome__nav"
-          aria-label="站点导航"
-        >
-          <NuxtLink
-            v-for="item in menuLinks"
-            :key="item.to"
-            :to="item.to"
-            class="mhome__navlink"
-            @click="menuOpen = false"
-          >
-            {{ item.label }}
-          </NuxtLink>
-        </nav>
-      </Transition>
-
       <div class="mhome__scroll">
         <div class="mhome__page">
-          <GlassShell
-            class="mhome__search"
-            tone="medium"
-          >
+          <div class="mhome__search relative">
+            <LiquidSurface />
             <MobileSearchBar
               v-model="placeQuery"
               variant="home"
               placeholder="搜索地点、办事、指南"
               @submit="searchSite"
             />
-          </GlassShell>
+          </div>
 
           <div class="mhome__hero">
             <div class="mhome__hero-main">
@@ -237,6 +171,7 @@ const noticeRows = computed(() => {
               <p class="mhome__meta">
                 <b>{{ checklistSummary.remainingCount }}</b> 项待办 ·
                 <b>{{ homeActivities.length }}</b> 场活动 · {{ currentCohortLabel }}
+                <span class="block">学生整理 · 非官方</span>
               </p>
             </div>
             <NuxtLink
@@ -405,8 +340,7 @@ const noticeRows = computed(() => {
 .mhome__shell {
   position: fixed;
   inset: 0;
-  padding-top: env(safe-area-inset-top, 0px);
-  z-index: 40;
+  padding-top: calc(var(--header-height) + 14px);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -414,54 +348,6 @@ const noticeRows = computed(() => {
   color: var(--ink);
 }
 
-.mhome__bar {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: space-between;
-  height: 44px;
-  padding: 0 16px;
-}
-
-.mhome__brand {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  margin: 0 auto 0 0;
-  font-size: 13px;
-  font-weight: 700;
-  letter-spacing: -0.2px;
-}
-
-.mhome__brand span {
-  color: var(--muted-ink);
-  font-size: 11px;
-  font-weight: 400;
-  letter-spacing: 0;
-}
-
-.mhome__menu {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 40px;
-  height: 40px;
-  margin-right: -8px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--ink);
-  opacity: 0.75;
-  font-size: 20px;
-  transition: background-color var(--motion-quick) var(--ease-standard);
-}
-
-.mhome__menu:active {
-  background: var(--press-bg);
-}
-
-.mhome__menu:focus-visible,
-.mhome__navlink:focus-visible,
 .mhome__lead:focus-visible,
 .mhome__pulse:focus-visible,
 .mhome__card-link:focus-visible,
@@ -470,80 +356,12 @@ const noticeRows = computed(() => {
   outline-offset: 2px;
 }
 
-.mhome__nav {
-  position: absolute;
-  top: 88px;
-  right: 12px;
-  z-index: 5;
-  display: grid;
-  min-width: 168px;
-  padding: 6px;
-  border: 1px solid color-mix(in oklab, var(--ink) 14%, transparent);
-  border-radius: 14px;
-  background: var(--surface);
-  box-shadow: 0 12px 32px color-mix(in oklab, var(--ink) 12%, transparent);
-  transform-origin: top right;
-}
-
-.mhome__navlink {
-  display: flex;
-  align-items: center;
-  min-height: 44px;
-  padding: 0 12px;
-  border-radius: 9px;
-  color: var(--ink);
-  font-size: 14px;
-  text-decoration: none;
-  transition: background-color var(--motion-quick) var(--ease-standard);
-}
-
-.mhome__navlink:active {
-  background: var(--press-bg);
-}
-
-.mhome__account {
-  margin-right: 0;
-  text-decoration: none;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .mhome-nav-enter-active { animation: mhome-nav-in var(--motion-medium) var(--ease-spring) both; }
-  .mhome-nav-leave-active { animation: mhome-nav-out var(--motion-fast) var(--ease-standard) both; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .mhome-nav-enter-active { animation: mhome-nav-fade-in var(--motion-quick) linear both; }
-  .mhome-nav-leave-active { animation: mhome-nav-fade-out var(--motion-quick) linear both; }
-}
-
-@keyframes mhome-nav-in {
-  from {
-    opacity: 0;
-    transform: translateY(-6px);
-  }
-}
-
-@keyframes mhome-nav-out {
-  to {
-    opacity: 0;
-    transform: translateY(-4px);
-  }
-}
-
-@keyframes mhome-nav-fade-in {
-  from { opacity: 0; }
-}
-
-@keyframes mhome-nav-fade-out {
-  to { opacity: 0; }
-}
-
 .mhome__scroll {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding-bottom: 84px;
+  padding-bottom: calc(var(--mobile-nav-height) + var(--mobile-dock-inset) + env(safe-area-inset-bottom) + 1.5rem);
   scrollbar-width: none;
 }
 
@@ -555,11 +373,10 @@ const noticeRows = computed(() => {
   padding: 0 16px;
 }
 
-/* 搜索卡按 §7.1 用块 6 的 GlassShell（medium 档）挂载：材质与 rim 由组件给，外投影按视觉稿 .gx 的 0 10px 30px 24% 留在页面上。 */
 .mhome__search {
   margin: 2px 0 0;
   border-radius: 12px;
-  box-shadow: 0 10px 30px color-mix(in oklab, var(--ink) 24%, transparent);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 8%);
   animation: mhome-rise var(--motion-medium) var(--ease-standard) both;
 }
 
@@ -1091,7 +908,6 @@ const noticeRows = computed(() => {
 }
 
 @media (width < 768px) {
-  :global(body.is-mobile-shell > div > div > header),
   :global(body.is-mobile-shell > div > div > div.text-center.text-xs),
   :global(body.is-mobile-shell > div > div > footer) {
     display: none;
@@ -1102,15 +918,8 @@ const noticeRows = computed(() => {
   .mhome__shell {
     position: static;
     display: block;
+    padding-top: 0;
     overflow: visible;
-  }
-
-  .mhome__bar {
-    display: none;
-  }
-
-  .mhome__nav {
-    display: none;
   }
 
   .mhome__scroll {

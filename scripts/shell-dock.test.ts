@@ -1,10 +1,3 @@
-/**
- * T-033 底部 dock 守门。
- *
- * 六条断言对应 tasks/T-033-dock-slim/spec.md §2 几何 / §3 动效 / §5 守门。
- * 每条都做过可红自证：把对应那处改坏（高度改 3rem、删掉 translateY(6px)、把 band 26 改成 0、
- * 去掉 mask-image、把面板 320ms 换成 280ms、把 push 签名换掉），对应用例立刻变红。
- */
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -28,104 +21,15 @@ test('底部浮钮让位：不得写死 bottom-20，评委台选手按钮按 doc
   assert.match(judgePage, /bottom-\[calc\(env\(safe-area-inset-bottom\)\+4\.625rem\)\]/)
 })
 
-test('顶栏 44px / 胶囊 52px / 地图块 114px 的几何都写在变量与组件里', () => {
-  assert.match(css, /--header-height: 2\.75rem;/)
-  assert.match(css, /--mobile-nav-height: 3\.25rem;/)
-  assert.match(css, /--mobile-dock-inset: 0\.625rem;/)
-  // md 档仍走 4.5rem（72px），桌面不受影响
-  assert.match(css, /--header-height: 4\.5rem;/)
-  assert.match(dock, /height: var\(--mobile-nav-height, 3\.25rem\);/)
-  // 114px = 8 + 40 + 6 + 52
-  assert.match(css, /--shell-dock-map-height: 6\.25rem/)
-  assert.match(dock, /height: var\(--shell-dock-map-height, 6\.25rem\)/)
-  assert.match(dock, /height: 2\.25rem/)
-  assert.match(dock, /margin-bottom: 0\.25rem/)
-})
-
-test('两态互斥且导航行零位移：M 态 bottom 少 0.5rem、padding 多 0.5rem', () => {
-  assert.match(dock, /isMapDock\.value \? 'shell-dock--map' : 'shell-dock'/)
-  assert.match(dock, /\.shell-dock-root\.shell-dock--map \{/)
-  // N 态 padding 0 + bottom inset；M 态 padding 0.5rem + bottom (inset - 0.5rem)
-  assert.match(dock, /bottom: calc\(var\(--mobile-dock-inset, 0\.625rem\) - 0\.25rem \+ env\(safe-area-inset-bottom\)\);/)
-  assert.match(dock, /padding: 0\.25rem/)
-  // 导航行高度两态一致，4 槽等分
-  assert.match(dock, /grid-template-columns: repeat\(4, minmax\(0, 1fr\)\);/)
-})
-
-test('动效时长与曲线照 spec：进入 240ms、离开 180ms 延迟 60ms、收回 260ms 延迟 80ms', () => {
-  assert.match(dock, /height 240ms cubic-bezier\(0\.22, 1, 0\.36, 1\)/)
-  assert.match(dock, /height 180ms cubic-bezier\(0\.4, 0, 1, 1\) 60ms/)
-  // 搜索行入场：跟 dock 一起长高（height/margin/transform 220ms），文字延后 100ms 才淡入，
-  // 免得 0 高度里被压扁的字先冒出来（2026-11-26 加收起动效时一并调整）。
-  assert.match(dock, /opacity 160ms linear 100ms/)
-  assert.match(dock, /transform 220ms var\(--ease-sheet\),\s*visibility 0s linear 0s;/)
-  assert.match(dock, /transform: translateY\(10px\) scale\(0\.98\);/)
-  // 用户 2026-11-23：半屏/展开不再下沉位移（dock 就是面板底栏，留在原位）
-  assert.doesNotMatch(dock, /transform: translateY\(6px\);/)
-  assert.doesNotMatch(dock, /transform: translateY\(12px\);/)
-  assert.match(dock, /transform 260ms var\(--ease-sheet\) 80ms/)
-  // 面板过渡走双相舞台纯合成层 transform，不再直接动画 height。
-  assert.match(mapPage, /class="map-sheet-stage md:contents"/)
-  assert.doesNotMatch(mapPage, /transition-\[height\]/)
-})
-
-test('R2 收窄与不透明底色：块左右各 10px 内衬、dock 底色不透明（T-033 R7）', () => {
-  assert.match(css, /--mobile-dock-inline: 0\.625rem;/)
-  // 底部口径不动：N 态 bottom 仍算 inset，M 态 padding 0.5rem 的零位移契约不受影响
-  assert.match(dock, /bottom: calc\(var\(--mobile-dock-inset, 0\.625rem\) \+ env\(safe-area-inset-bottom\)\);/)
-  assert.match(dock, /right: var\(--mobile-dock-inline, 0\.625rem\);/)
-  assert.match(dock, /left: var\(--mobile-dock-inline, 0\.625rem\);/)
-  // T-033 R4 的不透明表面结论仍适用于面板三态与 detached；2026-12-01 悬浮态改由 GlassShell 渲染液态玻璃。
-  // T-033 R7（F-44）：dock 底色改成不透明的 --surface，不再透出背后的文字与地图
-  assert.doesNotMatch(dock, /255 255 255/)
-  assert.match(dock, /background: var\(--surface\);/)
-  // R6 起 .shell-dock-primary 未选中态合法地用 transparent（描边圆），这里只锁 dock 自己的表面
-  assert.doesNotMatch(dock, /\.shell-dock-root\.shell-dock--map \{[^}]*background:\s*transparent/)
-  // 用户 2026-11-23 两次口径（m02188 / m02192）：「跟 dock 栏合为一体」「还是没有缝呀」——
-  // 底栏不再自己压一层底色 / 发丝线 / 圆角，而是完全融进面板玻璃；只保留贴底与不淡出。
-  for (const state of ['half', 'expanded']) {
-    const at = dock.indexOf(`.shell-dock-root.shell-dock--sheet-${state} {`)
-    assert.ok(at > 0, `${state} 态规则缺失`)
-    const block = dock.slice(at, at + 700)
-    // 用户 2026-11-23 最终口径：「不论什么时候都要没缝」—— 两态都不许有顶边线。
-    assert.doesNotMatch(block, /border-top: 1px solid/, `${state} 态画了顶边线（就是那道缝）`)
-    assert.doesNotMatch(block, /box-shadow: (?!none)/, `${state} 态又给 dock 加了投影，等于第二条缝`)
-    // 用户 2026-11-23：「我下面要圆角呀，不要和屏幕底部接触」—— 整块是浮起的卡片：
-    // 底部离屏 --map-float-gap + 安全区，下两角 26px 收圆。
-    // 底色必须是 transparent：表面只由 .map-glass-sheet 那一层 66% 玻璃画，两层各画一次会叠成 88%，
-    // 接缝处出现一条亮度台阶（用户 2026-11-23「四角有异常」排查出来的双层叠加）。
-    assert.match(block, /background: transparent;/, `${state} 态自己又画了一层底色，会和面板叠出亮度台阶`)
-    assert.match(block, /border-radius: 0 0 26px 26px;/, `${state} 态下两角没有 26px 圆角`)
-    assert.match(block, /bottom: calc\(var\(--map-float-gap, 0\.625rem\) \+ env\(safe-area-inset-bottom\)\);/, `${state} 态没离屏幕底部`)
-    assert.doesNotMatch(block, /opacity: 0;/, `${state} 态又把 dock 淡出了`)
-  }
-  // 展开态：卡片收成导航行高度（52 + 上下 8 = 60），搜索行整条隐去；半屏保留搜索行
-  assert.match(
-    dock,
-    /\.shell-dock-root\.shell-dock--sheet-expanded \{[\s\S]{0,200}?height: calc\(var\(--mobile-nav-height, 3\.25rem\) \+ 0\.5rem\);/,
-    '展开态没把卡片收到 60px'
-  )
-  // 选择器表在中途插了 detached（浮卡视图），窗口放宽到 200 字符仍锁「同一条规则」
-  assert.match(dock, /\.shell-dock-root\.shell-dock--sheet-expanded \.shell-dock-search,[\s\S]{0,200}?shell-dock--sheet-half \.shell-dock-search \{\s*height: 0;/)
-  // 用户 2026-11-23 19:56：「就算在半屏的时候搜索框也应该隐藏」—— 两态都收起搜索行。
-  // 用户 2026-11-26：「还有搜索框在别的面板弹出时的动画动效」—— 收法是缩高 + 下沉 + 淡出，不是硬切。
-  assert.match(dock, /\.shell-dock-root\.shell-dock--sheet-half \.shell-dock-search \{\s*height: 0;/, '半屏没收起搜索行')
-  assert.match(dock, /\.shell-dock--sheet-half \.shell-dock-search \{[\s\S]{0,400}?height 220ms var\(--ease-sheet\)/, '搜索行收起必须带高度过渡')
-  assert.match(dock, /visibility 0s linear 220ms/, 'visibility 要延迟到缩完再关，动画期间照常绘制')
-  assert.match(dock, /\.shell-dock-root\.shell-dock--sheet-half \{[\s\S]{0,400}?height: calc\(var\(--mobile-nav-height, 3\.25rem\) \+ 0\.5rem\);/, '半屏 dock 没收到导航行高度')
-  // 面板侧：两态滚动区都要收在 dock 上沿（margin，而不是只留 padding），
-  // 否则同玻璃 dock 会把文字透出来
-  assert.match(mapPage, /\[data-sheet-state='half'\] \.shell-fade-bottom--map[\s\S]{0,300}?margin-bottom: calc\(var\(--mobile-nav-height, 3\.25rem\) \+ 0\.5rem\)/)
-  assert.match(mapPage, /\[data-sheet-state='expanded'\] \.shell-fade-bottom--map[\s\S]{0,260}?margin-bottom: calc\(var\(--mobile-nav-height, 3\.25rem\) \+ 0\.5rem\)/)
-  // 面板本体的下沿由双相舞台统一定位离屏底 10px 并与 dock 同宽；下两角 26px 由面板与舞台收圆。
-  assert.match(mapPage, /\.map-workspace \.map-sheet-stage \{[\s\S]{0,220}?right: var\(--mobile-dock-inline, 0\.625rem\)/)
-  assert.match(mapPage, /\.map-workspace \.map-sheet-stage \{[\s\S]{0,220}?bottom: calc\(var\(--map-float-gap, 0\.625rem\) \+ env\(safe-area-inset-bottom\)\)/)
-  assert.match(mapPage, /\[data-sheet-state='half'\] \.map-glass-sheet,[\s\S]{0,180}?border-bottom-right-radius: 26px/)
-  assert.doesNotMatch(mapPage, /rounded-\[26px\]/)
-  // 地图页折叠态与浮卡态底栏接入主画布液态玻璃，且与 sheet 严格互斥。
-  assert.match(dock, /:data-glass-target="mapDockGlassEligible \? 'map-dock' : undefined"/)
-  assert.match(dock, /\.shell-dock-root\.shell-dock--map-glass[\s\S]{0,140}?backdrop-filter: none;/)
-  assert.match(mapPage, /push\('map-dock', panelElement\('map-dock'\), 0\.24, 2\.2, 0\.74, 0\.55, 'all', 24, 0, 0\.8\)/)
+test('地图与其他页面共用单行导航，搜索与导航互斥', () => {
+  assert.match(dock, /<GlassTabBar\s+v-show="!searching"/)
+  assert.match(dock, /@update:model-value="selectTab"/)
+  assert.match(dock, /@search="toggleSearch\(true\)"/)
+  assert.match(dock, /v-if="isMapDock && searching"/)
+  assert.match(dock, /height: var\(--mobile-nav-height\)/)
+  assert.match(dock, /env\(safe-area-inset-bottom\)/)
+  assert.match(css, /--mobile-nav-height: 3\.5rem;/)
+  assert.match(layout, /<LiquidSurface class="md:hidden"/)
 })
 
 test('搜索行定位钮：只渲染不持逻辑，aria-pressed 跟共享态、点击发 locate 命令', () => {
@@ -134,7 +38,6 @@ test('搜索行定位钮：只渲染不持逻辑，aria-pressed 跟共享态、�
   assert.match(dock, /:aria-label="dockTracking \? '停止实时定位' : '开启实时定位'"/)
   assert.match(dock, /:disabled="dockLocating"/)
   assert.match(dock, /i-lucide-locate-fixed/)
-  assert.match(dock, /\.shell-search-locate \{[^}]*width: 2rem;/)
   // dock 只发命令：locate 交给页面执行
   assert.match(dock, /kind: 'locate', seq: dockCommand\.value\.seq \+ 1/)
   assert.match(dock, /'shell-dock-tracking'/)
@@ -147,17 +50,8 @@ test('搜索行定位钮：只渲染不持逻辑，aria-pressed 跟共享态、�
   assert.match(mapPage, /watch\(locating, \(value\) => \{/)
 })
 
-test('底部内容隐化：mask-image 与 padding-bottom 同时存在（地图 124 / 其他 62）', () => {
-  assert.match(css, /-webkit-mask-image: linear-gradient\(to bottom, #000 0, #000 calc\(100% - 84px\), transparent 100%\);/)
-  assert.match(css, /mask-image: linear-gradient\(to bottom, #000 0, #000 calc\(100% - 84px\), transparent 100%\);/)
-  assert.match(css, /padding-bottom: calc\(var\(--mobile-nav-height\) \+ var\(--mobile-dock-inset\)\);/)
-  assert.match(css, /padding-bottom: 124px;/)
-  assert.match(layout, /shell-fade-bottom/)
-  assert.match(mapPage, /shell-fade-bottom--map/)
-})
-
-test('接入到位：layout 换成 ShellDock、12 处下游引用改到新变量、reduced-motion 全 0ms', () => {
-  assert.match(layout, /aria-label="移动端主导航"/)
+test('底部浮层和布局共用导航尺寸', () => {
+  assert.match(layout, /label="移动端主导航"/)
   assert.match(layout, /ShellDock/)
   // 旧通栏导航的固定类不该再出现
   assert.doesNotMatch(layout, /grid h-\[var\(--mobile-nav-height\)\] grid-cols-5/)
@@ -169,7 +63,6 @@ test('接入到位：layout 换成 ShellDock、12 处下游引用改到新变量
   for (const file of [
     'app/components/AppUpdateBanner.vue',
     'app/components/PwaUpdatePrompt.vue',
-    'app/components/PublicPageViewStats.vue',
     // PlaceDetailsPanel 手机分支已删（T-028 A1），不再引用 dock 变量
     'app/pages/chat/index.vue',
     'app/pages/feedback.vue',
@@ -178,7 +71,7 @@ test('接入到位：layout 换成 ShellDock、12 处下游引用改到新变量
     'app/components/student-rules/ZongceBonusCalculator.vue'
   ]) {
     const source = read(file)
-    const needsDock = /(AppUpdateBanner|PwaUpdatePrompt|PublicPageViewStats|feedback|guides\/\[slug\])/.test(file)
+    const needsDock = /(AppUpdateBanner|PwaUpdatePrompt|feedback|guides\/\[slug\])/.test(file)
     if (needsDock) {
       // 真正要躲开 dock 的浮层：必须同时用高度与内距两个变量，只写一个是旧写法。
       assert.match(source, /var\(--mobile-nav-height\)\s*\+\s*var\(--mobile-dock-inset\)/, file + ' 的下沉浮层必须同时用 --mobile-nav-height 与 --mobile-dock-inset')
@@ -188,54 +81,12 @@ test('接入到位：layout 换成 ShellDock、12 处下游引用改到新变量
       assert.doesNotMatch(source, /--mobile-dock-inset/, file + ' 不该依赖 dock 变量')
     }
   }
-  // prefers-reduced-motion 下全部动效 0ms
-  assert.match(dock, /@media \(prefers-reduced-motion: reduce\) \{/)
-  assert.equal((dock.match(/0ms !important/g) ?? []).length >= 4, true)
 })
 
 test('水合门：dock 的 sheet 类挂载前恒为 collapsed，SSR 与客户端首帧同态（T-033 R3）', () => {
   assert.match(dock, /const dockHydrated = ref\(false\)/)
   assert.match(dock, /dockHydrated\.value \? sheetState\.value : 'collapsed'/)
-  // class 必须走水合门；直接读 sheetState 会让客户端首帧带上 half，Vue 报 Hydration class mismatch
-  assert.match(dock, /shell-dock--sheet-\$\{dockSheetState\.value\}/)
-  assert.doesNotMatch(dock, /shell-dock--sheet-\$\{sheetState\.value\}/)
   assert.match(dock, /onMounted\(\(\) => \{\s*dockHydrated\.value = true/)
-})
-
-test('F-31 dock 不再接 WebGL 折射：玻璃只走 GlassShell，旧 WebGL 管线不进 dock（T-033 R4 / T-042 块 6）', () => {
-  assert.doesNotMatch(dock, /useMapGlassRefraction/)
-  assert.doesNotMatch(dock, /shell-dock-glass/)
-  assert.doesNotMatch(dock, /shell-dock--glass/)
-  assert.doesNotMatch(dock, /glassVisible/)
-  // T-033 R7（F-44）：表面改成不透明的 --surface，95% 白退场
-  assert.match(dock, /background: var\(--surface\);/)
-  // 页面侧也不许再把折射状态写给 dock
-  assert.doesNotMatch(mapPage, /shellDockGlass/)
-  assert.doesNotMatch(mapPage, /'shell-dock-glass'/)
-})
-
-test('液态玻璃：dock 悬浮态挂 GlassShell，填充取 --glass-fill-top→bottom 区间（T-042 块 6）', () => {
-  assert.match(dock, /import GlassShell from '~\/components\/mobile\/GlassShell\.vue'/)
-  assert.match(dock, /const dockGlassOn = computed\(\(\) => !isMapDock\.value\)/)
-  assert.match(dock, /<GlassShell\s+v-if="dockGlassOn"\s+class="dock-glass-layer"\s*\/>/)
-  assert.match(dock, /\.shell-dock-root > \.dock-glass-layer\.glass-shell \{[^}]*height: 100%;/)
-  assert.match(dock, /\.shell-dock-root\.dock-glass \{[\s\S]{0,120}?contain: none;/)
-  const top = Number.parseFloat(css.match(/--glass-fill-top:\s*([\d.]+)%/)?.[1] ?? '')
-  const bottom = Number.parseFloat(css.match(/--glass-fill-bottom:\s*([\d.]+)%/)?.[1] ?? '')
-  assert.equal(top, 74)
-  assert.equal(bottom, 54)
-  assert.ok(top > bottom, '强玻璃填充必须上深下浅')
-  assert.match(css, /--glass-fill-top: 34%;/)
-  assert.match(css, /--glass-fill-bottom: 22%;/)
-})
-
-test('液态玻璃：dock 根不写 backdrop-filter，模糊只在 GlassShell 的 CSS 兜底（T-042 块 6）', () => {
-  assert.doesNotMatch(dock, /backdrop-filter: blur\(18px\)/)
-  assert.doesNotMatch(dock, /backdrop-filter: blur\(var\(--glass-blur\)\)/)
-  const shell = read('app/components/mobile/GlassShell.vue')
-  const cssImpl = read('app/gpu/glass/css.ts')
-  assert.match(shell, /readPercent\(style, '--glass-blur', fallback\.blur\)/)
-  assert.match(cssImpl, /saturate\(\$\{saturation\}%\) brightness\(\$\{brightness\}\)/)
 })
 
 test('移动端底栏为 4 项（首页/地图/办事/生活），我的入口由顶栏右上角承接', () => {
@@ -283,29 +134,6 @@ test('面板从按钮原点放大：无 clip-path、复用全局弹簧 token、�
   assert.match(mapPage, /if \(Date\.now\(\) - sheetDragEndedAt < 240\) return/)
   assert.match(mapPage, /if \(mapSheetView\.value === 'bus'\) return/)
   assert.match(mapPage, /window\.matchMedia\?\.\('\(prefers-reduced-motion: reduce\)'\)/)
-})
-
-test('四槽底栏统一结构与滑动液态墨丸指示器：38px 图标盒 + 22px 图标 + label 常显 + 轻触反馈', () => {
-  assert.doesNotMatch(dock, /shell-dock-primary/)
-  assert.doesNotMatch(dock, /shell-dock-slot--primary/)
-  assert.doesNotMatch(dock, /46px/)
-  assert.doesNotMatch(dock, /\.shell-dock-label \{[^}]*visibility: hidden/)
-  assert.doesNotMatch(dock, /\.shell-dock-label \{[^}]*display: none/)
-  assert.equal((dock.match(/display: none/g) ?? []).length, 0)
-  assert.match(dock, /\.shell-dock--sheet-(expanded|half) \.shell-dock-search \{\s*height: 0;/)
-  assert.match(dock, /\.shell-dock-icon \{[^}]*width: 38px;[^}]*height: 38px;/)
-  assert.match(dock, /\.shell-dock-icon \{[^}]*background: transparent;/)
-  assert.match(dock, /\.shell-dock-indicator \{[\s\S]{0,360}?translate3d\(calc\(var\(--active-index, 0\) \* 100%\), 0, 0\)/)
-  assert.match(dock, /var\(--dur-spring-snappy, 320ms\) var\(--ease-spring-snappy/)
-  assert.match(dock, /\.shell-dock-indicator--hidden \{\s*opacity: 0;/)
-  assert.match(dock, /\.shell-dock-slot:active \{\s*transform: scale\(0\.95\);/)
-  assert.match(dock, /\.shell-dock-slot--active \.shell-dock-icon \{\s*color: var\(--surface\);/)
-  assert.match(dock, /\.shell-dock-slot--active \.shell-dock-label \{\s*color: var\(--ink\)/)
-  assert.equal(dock.match(/:aria-current="/g)?.length, 1)
-  assert.match(dock, /v-for="item in props\.items"/)
-  assert.doesNotMatch(dock, /v-if="item\.to === '\/map'"/)
-  assert.equal(dock.match(/class="size-\[22px\]"/g)?.length, 2)
-  assert.match(dock, /<span class="shell-dock-icon">[\s\S]{0,140}?class="size-\[22px\]"/)
 })
 
 test('F-42 之二：/login 也算「我的」，回跳登录页不丢选中（T-033 R7）', () => {
@@ -394,47 +222,6 @@ test('F-46c 展开态 dock 对键盘不可达（T-033 R8 · CR-3）', () => {
   assert.match(inertBlock, /document\.activeElement/)
   assert.match(inertBlock, /el\.closest\('\.shell-dock-root'\)/)
   assert.match(inertBlock, /\.blur\(\)/)
-})
-
-test('GPU 折射态零双绘 + 回落态均衡通透（74% 浅 / 78% 深）', () => {
-  assert.doesNotMatch(dock, /backdrop-filter: blur\(18px\)/)
-  const baseAt = mapPage.indexOf('.map-workspace .map-glass-sheet {')
-  assert.ok(baseAt > 0, '面板基础规则不存在')
-  const base = mapPage.slice(baseAt, baseAt + 320)
-  assert.match(base, /background: color-mix\(in srgb, var\(--surface\) 74%, transparent\);/)
-  assert.match(base, /backdrop-filter: blur\(14px\) saturate\(1\.15\);/)
-  const refractAt = mapPage.indexOf('.map-workspace .map-glass-sheet.map-glass-refracting {')
-  if (refractAt > 0) {
-    const refract = mapPage.slice(refractAt, refractAt + 300)
-    assert.match(refract, /background: transparent;/)
-    assert.match(refract, /backdrop-filter: none;/)
-  }
-})
-
-test('浮卡视图（叮叮车 / 附近活动）的 dock 不跟着透明：底栏回白底、只收起搜索行', () => {
-  // 用户 2026-11-24 截图：打开叮叮车面板后底栏变透明、底图透上来。叮叮车面板是独立浮卡、
-  // 不到 dock 上沿，所以只有「贴 dock 的地点面板」才配透明。
-  const block = dock.match(/\.shell-dock-root\.shell-dock--sheet-detached \{[\s\S]*?\}/)?.[0] ?? ''
-  assert.ok(block, '缺少 .shell-dock--sheet-detached 规则')
-  assert.match(block, /background: var\(--surface\);/, '叮叮车视图 dock 必须回不透明底')
-  assert.doesNotMatch(block, /background: transparent/, '透明会让底图从底栏透上来')
-  assert.match(block, /height: calc\(var\(--mobile-nav-height, 3\.25rem\) \+ 0\.5rem\)/, '只收起搜索行')
-  assert.match(block, /border-radius: 24px;/, '独立浮卡状态 dock 自己收圆角')
-  assert.match(dock, /\.shell-dock-root\.shell-dock--sheet-detached \.shell-dock-search,/, '搜索行要一起隐藏')
-  assert.match(mapPage, /view === 'bus' \|\| view === 'activity' \? 'detached' : state/, '页面必须把叮叮车与附近活动都映射成 dock 的第四态')
-})
-
-test('F-51 dock 让位量按变量相减，不写死旧几何（100 − 52 = 48px）', () => {
-  const at = dock.indexOf('function syncDockExtra()')
-  assert.ok(at > 0, '缺少 syncDockExtra')
-  const body = dock.slice(at, at + 420)
-  assert.match(body, /--mobile-dock-extra/)
-  assert.match(
-    body,
-    /calc\(var\(--shell-dock-map-height, 6\.25rem\) - var\(--mobile-nav-height, 3\.25rem\)\)/,
-    '让位量必须由两个壳层变量相减得出'
-  )
-  assert.doesNotMatch(body, /'3\.875rem'/, '旧的 62px 常量会把浮层顶高 14px')
 })
 
 test('F-52 进页面默认收起不播动效：抬起钮只认真实手势，初始 half 不跑收起相位', () => {
