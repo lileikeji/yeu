@@ -3984,13 +3984,10 @@ html.dark .map-workspace .maplibregl-ctrl-attrib a {
     border-radius: 24px;
     box-shadow: var(--map-shine);
     z-index: 1;
-    transition-property: transform, opacity;
   }
 
   .map-workspace[data-sidebar-collapsed='true'] .map-sidebar {
-    visibility: hidden;
-    transform: translateX(-100%);
-    opacity: 0;
+    display: none;
   }
 
   @media (width < 860px) {
@@ -4014,14 +4011,6 @@ html.dark .map-workspace .maplibregl-ctrl-attrib a {
   }
 
   @media (prefers-reduced-motion: no-preference) {
-    .map-workspace .map-sidebar {
-      transition-duration: 180ms;
-    }
-
-    .map-workspace[data-sidebar-collapsed='true'] .map-sidebar {
-      transition-property: transform, opacity, visibility;
-    }
-
     .map-workspace :is(.maplibregl-ctrl-bottom-left, .amap-logo, .amap-copyright) {
       transition: left 180ms ease;
     }

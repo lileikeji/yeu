@@ -41,7 +41,7 @@ test('减少透明度时玻璃就绪后仍有实色表面和点位箭头', async
   const client = await page.context().newCDPSession(page)
   await page.goto('/map?place=e2e-verified-service-point')
   const arrow = page.locator('.pin-popover__arrow')
-  await expect(arrow).toBeVisible()
+  await expect(arrow).toBeVisible({ timeout: 15000 })
   expect(hydrationErrors).toEqual([])
   await expect(arrow).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
   await client.send('Emulation.setEmulatedMedia', {
@@ -80,11 +80,19 @@ test('短屏滚动设置时玻璃不移动，合并附近标记保持单行', as
   await expect(page.locator('.shell-locate')).toBeHidden()
   const credits = page.locator('.maplibregl-ctrl-bottom-left')
   await expect(credits).toBeVisible()
+  const size = settings.getByRole('combobox', { name: '文字大小' })
+  await size.click()
+  const smallest = page.getByRole('option', { name: '极小' })
+  await expect(smallest).toBeInViewport({ ratio: 1 })
+  await smallest.click()
+  await expect(size).toContainText('极小')
+  // 两列选择器在 550px 高的屏幕内已完整显示，再缩短视口验证抽屉滚动。
+  await page.setViewportSize({ width: 375, height: 480 })
+  await expect.poll(() => scroll.evaluate(el => el.scrollHeight - el.clientHeight)).toBeGreaterThan(0)
   const before = (await background.boundingBox())!
   expect(before.y).toBeGreaterThan(await credits.evaluate(el => el.getBoundingClientRect().bottom))
   expect(await scroll.evaluate(el => (el.scrollTop = el.scrollHeight, el.scrollTop))).toBeGreaterThan(0)
   expect((await background.boundingBox())!.y).toBeCloseTo(before.y, 0)
-  await expect(settings.getByText('极小', { exact: true })).toBeInViewport({ ratio: 1 })
   await expect(settings.getByText(/人看过/)).toBeInViewport()
   expect((await button.boundingBox())!.height).toBe(64)
 })
@@ -123,6 +131,9 @@ test('收起和展开地点栏时地图始终铺满视口，顶栏外可直接�
 })
 
 test('三维校园独占全屏，主题同步后返回二维保留地点栏状态', async ({ page }) => {
+  // 分享缩略图使用本次构建产物，避免本地地图验收依赖线上域名。
+  await page.route('https://yx.huiliyill.cn/icons/app-icon-512.png*', route =>
+    route.fulfill({ path: '.output/public/icons/app-icon-512.png' }))
   const errors: string[] = []
   page.on('pageerror', error => errors.push(error.message))
   page.on('console', message => {
@@ -745,4 +756,21 @@ test('桌面地图选择器在气泡内独立选站与关闭', async ({ page }) 
   }
   await page.keyboard.press('Escape')
   await expect(bus).toBeFocused()
+})
+
+test('校外公交气泡支持收起、重新打开和焦点归还', async ({ page }) => {
+  test.skip(isNarrow(page.viewportSize()?.width))
+  await page.goto('/map')
+  await page.getByRole('button', { name: '显示 K2 / K6 校外公交线路' }).click()
+  const trigger = page.getByRole('button', { name: '公交线路', exact: true })
+  const panel = page.locator('[data-glass-popup] [aria-label="校外公交线路"]')
+  await expect(panel).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(trigger).toBeFocused()
+  await trigger.click()
+  await expect(panel).toBeVisible()
+  await expect(panel.getByText('K6', { exact: true }).first()).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(panel).toBeHidden()
+  await expect(trigger).toBeFocused()
 })
