@@ -3808,6 +3808,13 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
 </template>
 
 <style>
+/* 注册为长度后，地图适配器能直接读取跟随地点栏变化的像素值。 */
+@property --map-fit-left {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 56px;
+}
+
 .map-workspace {
   height: 100%;
   min-height: 0;
@@ -3961,6 +3968,7 @@ html.dark .map-workspace .maplibregl-ctrl-attrib a {
     --map-offset: 18rem;
     --map-center: calc(50% + var(--map-offset) / 2);
     --map-credit-left: calc(var(--map-offset) + 28px);
+    --map-fit-left: calc(var(--map-credit-left) + 40px);
     --map-bus-left: var(--map-credit-left);
   }
 

@@ -1,5 +1,11 @@
 import type { GeoPoint, MapArea, MapBus, MapBusRoute, MapMountOptions, MapPoi, MapSpeedBump, MapTransitVehicle } from './types'
 
+export function mapFitPadding(element: HTMLElement | null) {
+  const desktop = (element?.clientWidth ?? 0) >= 768
+  const left = desktop && element ? parseFloat(getComputedStyle(element).getPropertyValue('--map-fit-left')) : 56
+  return { top: desktop ? 168 : 72, right: desktop ? 88 : 56, bottom: 72, left: left || 56 }
+}
+
 export type PointPickedHandler = (point: GeoPoint) => void
 export type PoiSelectHandler = (poi: MapPoi | null) => void
 export type AreaSelectHandler = (area: MapArea | null) => void

@@ -122,6 +122,8 @@ test('收起和展开地点栏时地图始终铺满视口，顶栏外可直接�
       await next.click({ trial: true })
       const credits = page.locator('.maplibregl-ctrl-bottom-left')
       await expect.poll(async () => (await credits.boundingBox())!.x).toBe(collapsed ? 16 : (width < 1024 ? 288 : 328) + 28)
+      const inset = await canvas.evaluate(el => getComputedStyle(el).getPropertyValue('--map-fit-left'))
+      expect(inset).toBe((collapsed ? 56 : (width < 1024 ? 288 : 328) + 68) + 'px')
       const bus = (await page.getByRole('button', { name: '展开校车线路总览' }).boundingBox())!
       const mode = (await page.locator('.map-mode').boundingBox())!
       expect(bus.x + bus.width <= mode.x || bus.y >= mode.y + mode.height).toBe(true)

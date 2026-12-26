@@ -14,6 +14,7 @@ import type {
   PointPickedHandler,
   RouteSummary
 } from '../../core/provider'
+import { mapFitPadding } from '../../core/provider'
 import { YEU_CAMPUS_COORDINATE_REVIEW_BOUNDS, YEU_CAMPUS_REFERENCE_CENTER } from '../../core/campus'
 import { attachTapGesture } from '../../core/tap-gesture'
 import { buildingSvg, clusterGlyph, vehicleSvg } from './marker-icons'
@@ -420,8 +421,8 @@ export class AMapProvider implements MapProvider {
       return
     }
 
-    const top = (this.mapElement?.clientWidth ?? 0) >= 768 ? 168 : 72
-    map.setFitView(overlays, false, [top, 56, 72, 56], SINGLE_POI_ZOOM)
+    const { top, right, bottom, left } = mapFitPadding(this.mapElement)
+    map.setFitView(overlays, false, [top, right, bottom, left], SINGLE_POI_ZOOM)
     // 手机竖屏可视高度很小，setFitView 会把整片区压到 13 级左右，
     // 屋顶图标会缩成一团、也点不到；这里兜到 16 级保证能看清能点。
     if (map.getZoom() < POI_MIN_ZOOM) map.setZoomAndCenter(POI_MIN_ZOOM, map.getCenter())
