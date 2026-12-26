@@ -60,9 +60,12 @@ body :is(.header-tools, .map-rail, .campus-actions) button[aria-expanded=true],
   animation: none;
 }
 
-body :where(*) {
-  scrollbar-width: thin;
-  scrollbar-color: color-mix(in srgb, var(--ink) 23%, transparent) transparent;
+/* 标准属性会覆盖自定义滚动条，导致原生箭头重新出现。 */
+@supports not selector(::-webkit-scrollbar) {
+  body :where(*) {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, var(--ink) 23%, transparent) transparent;
+  }
 }
 
 body *::-webkit-scrollbar { width: 6px; height: 6px; }
