@@ -1,5 +1,4 @@
 <script setup lang="ts">
-const GlassTabBar = shallowRef<typeof import('@thegw/liquidglass-vue')['GlassTabBar']>()
 
 interface ShellDockItem {
   to: string
@@ -40,7 +39,6 @@ const dockCommand = useState<{ kind: 'idle' | 'raise-sheet' | 'search-submit' | 
   () => ({ kind: 'idle', seq: 0 })
 )
 
-const tabs = computed(() => props.items.map(item => ({ value: item.key, label: item.label })))
 const searching = useState('map:searching', () => false)
 
 watch(searching, (open, _, cleanup) => {
@@ -65,21 +63,6 @@ watch(searching, (open, _, cleanup) => {
 onBeforeUnmount(() => { searching.value = false })
 const input = ref<HTMLInputElement>()
 const root = ref<HTMLElement>()
-
-function selectTab(key: string): void {
-  const target = props.items.find(item => item.key === key)
-  if (target) void navigateTo(target.to)
-}
-
-// 重选当前栏目不触发更新事件。仅接受当前轨道内已聚焦的按钮，忽略拖动到其他标签的点击。
-function reselectTab(event: MouseEvent): void {
-  if (event.defaultPrevented || dockInert.value || searching.value || !props.activeKey) return
-  if (!(event.target instanceof Element) || !(event.currentTarget instanceof HTMLElement)) return
-  const track = event.target.closest('.bar-track')
-  if (!track || !event.currentTarget.contains(track)) return
-  const current = track.querySelector('button[aria-current="page"]:focus')
-  if (current && (event.target === track || current.contains(event.target))) selectTab(props.activeKey)
-}
 
 const activeSuggestion = useState('map:active-suggestion', () => -1)
 
@@ -165,11 +148,6 @@ function clearSearch(): void {
 
 onMounted(() => {
   dockHydrated.value = true
-  // 分包等待或加载失败时仍保留可操作的基础导航。
-  void import('@thegw/liquidglass-vue').then(
-    module => { GlassTabBar.value = module.GlassTabBar },
-    () => { GlassTabBar.value = undefined }
-  )
 })
 </script>
 
@@ -181,52 +159,15 @@ onMounted(() => {
     :inert="dockInert"
     :aria-hidden="dockInert ? 'true' : undefined"
   >
-    <GlassTabBar
-      v-if="GlassTabBar"
+    <ShellTabBar
       v-show="!searching"
-      inline
-      :items="tabs"
-      :model-value="activeKey ?? null"
-      :collapse-on-scroll="false"
       :label="label"
+      :items="items"
+      :active-key="activeKey"
       :live="isMapDock"
-      :tint="0.68"
       :search-label="isMapDock ? '搜索地图' : undefined"
-      @update:model-value="selectTab"
-      @click="reselectTab"
       @search="toggleSearch(true)"
-    >
-      <template #icon="{ index }">
-        <UIcon
-          :name="items[index]!.icon"
-          class="size-5"
-        />
-      </template>
-    </GlassTabBar>
-    <nav
-      v-else-if="!searching"
-      class="shell-dock-fallback"
-      :aria-label="label"
-    >
-      <button
-        v-for="item in items"
-        :key="item.key"
-        type="button"
-        :aria-current="item.key === activeKey ? 'page' : undefined"
-        @click="selectTab(item.key)"
-      >
-        {{ item.label }}
-      </button>
-      <button
-        v-if="isMapDock"
-        type="button"
-        class="bar-search"
-        aria-label="搜索地图"
-        @click="toggleSearch(true)"
-      >
-        <UIcon name="i-lucide-search" class="size-5" />
-      </button>
-    </nav>
+    />
     <div
       v-if="isMapDock && searching"
       class="shell-dock-search"
@@ -331,30 +272,12 @@ onMounted(() => {
   visibility: hidden;
 }
 
-.shell-dock-fallback,
-.shell-dock-search,
-.glass-tab-bar {
+.shell-dock-search {
   position: relative;
   display: flex;
   align-items: center;
   height: 100%;
   border-radius: 999px;
-}
-
-.shell-dock-fallback {
-  padding: 4px;
-  background: var(--surface);
-  box-shadow: 0 4px 16px rgb(0 0 0 / 12%);
-}
-
-.shell-dock-fallback button {
-  flex: 1;
-  font-size: 14px;
-}
-
-.shell-dock-fallback [aria-current] {
-  background: var(--map-highlight);
-  color: var(--map-accent);
 }
 
 .shell-dock-root--searching {
@@ -411,93 +334,7 @@ onMounted(() => {
   outline-offset: -3px;
 }
 
-/* GlassTabBar 的测量以轨道和各选项的真实边界为准。 */
-.glass-tab-bar {
-  --bar-active: var(--map-accent);
-  --bar-highlight: var(--map-highlight);
-  isolation: isolate;
-  color: var(--ink);
-  user-select: none;
-}
-
-.glass-tab-bar .bar-track {
-  position: relative;
-  display: flex;
-  flex: 1;
-  min-width: 0;
-  height: 100%;
-  padding: 4px;
-  border-radius: inherit;
-}
-
-.glass-tab-bar:not(:has(.bar-search)) .bar-track {
-  backdrop-filter: blur(14px);
-}
-
-.glass-tab-bar .bar-item {
-  flex: 1;
-  flex-direction: column;
-  touch-action: pinch-zoom;
-}
-
-.glass-tab-bar .bar-search {
-  height: 100%;
-  aspect-ratio: 1;
-}
-
-.glass-tab-bar[data-split] .bar-search {
-  margin-left: 10px;
-}
-
-.glass-tab-bar:not([data-glass-ready]) :is(.bar-track, .bar-search) {
-  background: color-mix(in srgb, var(--surface) 90%, transparent);
-  backdrop-filter: blur(14px);
-  box-shadow: 0 4px 16px rgb(0 0 0 / 12%);
-}
-
-.glass-tab-bar .bar-highlight,
-.glass-tab-bar .bar-pill {
-  position: absolute;
-  border-radius: inherit;
-  background: var(--bar-highlight);
-  color: var(--bar-active);
-  pointer-events: none;
-}
-
-.glass-tab-bar .bar-highlight {
-  inset: 0;
-}
-
-.glass-tab-bar [data-glass-animating] .bar-highlight,
-.glass-tab-bar .bar-pill {
-  opacity: 0;
-}
-
-.glass-tab-bar .bar-lens {
-  position: absolute;
-  z-index: 30;
-  pointer-events: none;
-  max-width: none;
-  width: 0;
-  height: 0;
-  opacity: 0;
-}
-
-.glass-tab-bar button[data-active],
 .shell-search-locate--on {
-  color: var(--bar-active, var(--ink));
-}
-
-.glass-tab-bar .bar-icon,
-.glass-tab-bar .bar-label {
-  position: relative;
-  display: flex;
-  pointer-events: none;
-}
-
-.glass-tab-bar .bar-label {
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 16px;
+  color: var(--map-accent);
 }
 </style>

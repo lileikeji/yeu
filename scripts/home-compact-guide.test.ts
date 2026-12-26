@@ -134,7 +134,7 @@ test('outer navigation avoids a duplicate back action while detail modules retai
 })
 
 test('desktop home mode switch stays outside the main navigation space', () => {
-  assert.match(layoutSource, /md:mr-auto md:flex/)
+  assert.match(layoutSource, /desktop-navigation hidden md:mr-auto md:block/)
   assert.match(layoutSource, /hidden shrink-0 grid-cols-2 rounded-full[^"]*md:grid/)
 })
 

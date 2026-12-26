@@ -134,14 +134,10 @@ test('两端分类保留全部入口，桌面采用横向滚动胶囊', () => {
 })
 
 test('map bus dock clears the top switcher row and keeps its own expand entry', () => {
-  // 桌面收起条与展开面板都从 top-16 起排：顶部 44px 那行留给居中的「地图 / 平面图」切换器。
-  // 否则 768–1180px 宽度下，19rem 起、20rem 宽的横条会压住切换按钮，且 z-30 让按钮点不到。
-  assert.match(busRoutePanelSource, /md:bottom-auto md:right-auto md:top-16 md:left-\[var\(--bus-left,19rem\)\]/)
-  assert.match(busRoutePanelSource, /md:top-16 md:bottom-auto md:right-auto md:left-\[var\(--bus-left,19rem\)\]/)
-  assert.doesNotMatch(busRoutePanelSource, /md:top-4/)
-  // 展开地点栏的入口固定在左上角独立容器里，不混进右下角徽章堆（侧栏收起后它是唯一入口）。
-  assert.match(pageSource, /<div class="pointer-events-none absolute left-3 top-3 z-\[var\(--z-overlay\)\] hidden md:left-4 md:top-4 md:block">[\s\S]{0,400}?展开地点栏/)
-  assert.match(pageSource, /class="justify-center pointer-events-auto size-11 shadow-sm"[\s\S]{0,80}?aria-label="展开地点栏"/)
+  assert.ok(busRoutePanelSource.includes('md:left-[var(--bus-left)] md:top-[var(--map-top)]'))
+  assert.ok(busRoutePanelSource.includes('md:top-[calc(var(--map-top)+52px)]'))
+  assert.ok(pageSource.includes('map-reopen absolute left-4 top-[var(--map-top)]'))
+  assert.match(pageSource, /--map-bus-left: 128px/)
   assert.equal(pageSource.split('aria-label="展开地点栏"').length - 1, 1)
 })
 
@@ -154,11 +150,8 @@ test('map data labels and fallback messages follow scope and data readiness', ()
   assert.match(officialPlanSource, /class="group absolute grid size-11/)
   assert.match(officialPlanSource, /class="grid size-5[\s\S]*?sm:size-7/)
   assert.doesNotMatch(pageSource, /button\[aria-label\^="平面图 "\]::before/)
-  assert.match(pageSource, /class="map-provider-badges flex flex-col items-start gap-1\.5 md:flex-col-reverse md:items-end"/)
-  assert.match(
-    pageSource,
-    /@media \(max-width: 359px\)[\s\S]*?\.map-workspace \.map-provider-badges[\s\S]*?padding-top: 3\.25rem/
-  )
+  assert.doesNotMatch(pageSource, /map-provider-badges/)
+  assert.match(pageSource, /:source-summary="resolveMobileSourceSummary\(\)"/)
   assert.match(pageSource, /z-10 grid place-items-start[^"]*pt-32[^"]*md:place-items-center/)
   assert.doesNotMatch(pageSource, /!bg-green-800 !text-white/)
   assert.match(pageSource, /class="map-mode [^"]*rounded-full/)

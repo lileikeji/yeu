@@ -1,3 +1,5 @@
+import { BUS_POSITIONS_API_PATH } from '../../shared/constants/server'
+import { THEME_PALETTE_IDS } from '../../app/utils/theme-mode'
 import { loadClientManifest } from '../../scripts/check-client-bundle-budget'
 import { expect, test } from '@playwright/test'
 
@@ -87,6 +89,151 @@ test('短屏滚动设置时玻璃不移动，合并附近标记保持单行', as
   expect((await button.boundingBox())!.height).toBe(64)
 })
 
+test('收起和展开地点栏时地图始终铺满视口，顶栏外可直接操作底图', async ({ page }) => {
+  test.skip(isNarrow(page.viewportSize()?.width))
+  await page.goto('/map')
+  const sidebar = page.locator('.map-sidebar')
+  const canvas = page.locator('.maplibregl-canvas')
+  const header = page.locator('.site-header')
+  await expect(canvas).toBeVisible()
+  for (const width of [1280, 820, 768, 1440]) {
+    await page.setViewportSize({ width, height: 800 })
+    for (const collapsed of [true, false]) {
+      const button = page.getByRole('button', { name: collapsed ? '收起地点栏' : '展开地点栏' })
+      await button.click()
+      await expect(sidebar).toBeVisible({ visible: !collapsed })
+      await expect(canvas).toBeInViewport({ ratio: 1 })
+      await expect.poll(() => canvas.boundingBox()).toEqual({ x: 0, y: 0, width, height: 800 })
+      await expect(page.locator('.map-rail')).toBeInViewport({ ratio: 1 })
+      await expect(header).toHaveCSS('position', 'fixed')
+      await expect(header).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+      expect(await page.evaluate(() => document.elementFromPoint(2, 2)?.closest('.maplibregl-map') !== null)).toBe(true)
+      const next = page.getByRole('button', { name: collapsed ? '展开地点栏' : '收起地点栏' })
+      await next.click({ trial: true })
+      const credits = page.locator('.maplibregl-ctrl-bottom-left')
+      await expect.poll(async () => (await credits.boundingBox())!.x).toBe(collapsed ? 16 : (width < 1024 ? 288 : 328) + 28)
+      const bus = (await page.getByRole('button', { name: '展开校车线路总览' }).boundingBox())!
+      const mode = (await page.locator('.map-mode').boundingBox())!
+      expect(bus.x + bus.width <= mode.x || bus.y >= mode.y + mode.height).toBe(true)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+    }
+  }
+})
+
+test('三维校园独占全屏，主题同步后返回二维保留地点栏状态', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', error => errors.push(error.message))
+  page.on('console', message => {
+    if (message.location().url.includes(BUS_POSITIONS_API_PATH) && message.text().includes('503 (Bus positions service not configured)')) {
+      test.info().annotations.push({ type: '未配置校车服务', description: message.text() })
+      return
+    }
+    if (message.type() === 'error' || /hydration.*mismatch/i.test(message.text())) errors.push(message.text())
+  })
+  const mobile = isNarrow(page.viewportSize()?.width)
+  await page.setViewportSize(mobile ? { width: 375, height: 812 } : { width: 1280, height: 800 })
+  await page.goto('/map')
+  await page.getByRole('button', { name: /3D 校园/ }).click()
+  const frame = page.frameLocator('.campus-3d-frame')
+  await expect(frame.locator('#return2d')).toBeVisible({ timeout: 20000 })
+  await expect(page.locator('.map-sidebar')).toBeHidden()
+  await expect(frame.locator('#workspace')).toHaveCSS('height', mobile ? '812px' : '800px')
+  await expect(frame.locator('#head')).toHaveCSS('position', 'fixed')
+  const header = (await page.locator('.app-header-shell').boundingBox())!
+  expect((await frame.locator('#head').boundingBox())!.y).toBeGreaterThan(header.y + header.height)
+  await expect(frame.locator('#head')).toHaveCSS('pointer-events', 'none')
+  await expect(frame.locator('#head')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  for (const id of ['return2d', 'transitLink', 'desktopDownload', 'playLaunch', 'searchOpen', 'helpBtn', 'baseInfo']) {
+    await frame.locator('#' + id).click({ trial: true })
+  }
+  await expect(page.locator('.glass-sheet-frame')).toBeHidden()
+  for (const dark of [true, false]) {
+    await page.evaluate(value => document.documentElement.classList.toggle('dark', value), dark)
+    await expect(frame.locator('html')).toHaveCSS('color-scheme', dark ? 'dark' : 'light')
+    const ink = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--ink').trim())
+    await expect.poll(() => frame.locator('html').evaluate(el => getComputedStyle(el).getPropertyValue('--ink').trim())).toBe(ink)
+    if (dark) {
+      await frame.locator('#searchOpen').click()
+      const result = frame.locator('#modal .listHit').first()
+      await expect(result).toBeVisible()
+      await expect(result).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+      await expect(result).toHaveCSS('color', await frame.locator('#modal').evaluate(el => getComputedStyle(el).color))
+      await page.keyboard.press('Escape')
+      await expect(frame.locator('#modal')).toBeHidden()
+    }
+  }
+  if (!mobile) {
+    await page.setViewportSize({ width: 820, height: 900 })
+    await expect(frame.locator('#workspace')).toHaveCSS('height', '900px')
+    await expect(frame.locator('#nav')).toBeInViewport({ ratio: 1 })
+    await page.setViewportSize({ width: 375, height: 812 })
+    await expect(frame.locator('#workspace')).toHaveCSS('height', '812px')
+    await expect(page.locator('.glass-sheet-frame')).toBeHidden()
+    await page.setViewportSize({ width: 1280, height: 800 })
+  }
+  await frame.locator('#return2d').click()
+  await expect(page.locator('.campus-3d-frame')).toBeHidden()
+  await expect(page.locator('.map-sidebar')).toBeVisible({ visible: !mobile })
+  await expect(page.locator('.maplibregl-canvas')).toBeVisible()
+  expect(errors).toEqual([])
+})
+
+test('三维剖面和室内漫游的面板、小地图与控制组互不遮挡', async ({ page }) => {
+  const mobile = isNarrow(page.viewportSize()?.width)
+  await page.setViewportSize(mobile ? { width: 375, height: 812 } : { width: 1280, height: 800 })
+  await page.goto('/map?view=3d')
+  const frame = page.frameLocator('.campus-3d-frame')
+  await expect(frame.locator('#return2d')).toBeVisible({ timeout: 20000 })
+  for (const [mode, panel] of [['section', '#floorRail'], ['room', '#roomHUD']] as const) {
+    await frame.locator('#nav [data-key="' + mode + '"]').click()
+    await expect(frame.locator(panel)).toBeVisible()
+    await expect(frame.locator('#dock')).toBeVisible()
+    const groups = frame.locator('#return2d, #campusActions, #nav, #rightHead, #upper .crumbCard, #tools, #mini, #dock, #panel, #floorRail, #roomHUD, #stick')
+    await expect.poll(() => groups.evaluateAll(elements => {
+      const boxes = elements.filter(el => el.getClientRects().length).map(el => ({
+        name: el.id || el.className, rect: el.getBoundingClientRect()
+      }))
+      return boxes.flatMap(({ name, rect: a }, i) => boxes.slice(i + 1)
+        .filter(({ rect: b }) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top)
+        .map(b => [name, b.name]))
+    })).toEqual([])
+  }
+})
+
+test('桌面玻璃轨道支持重选、方向键、回车和拖动透镜切换栏目', async ({ page }) => {
+  test.skip(isNarrow(page.viewportSize()?.width))
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.goto('/search')
+  const nav = page.getByRole('navigation', { name: '主导航', exact: true })
+  const tabs = nav.locator('.bar-item')
+  await expect(tabs).toHaveText(['首页', '地图', '办事', '生活', '热点', '我的'])
+  await expect(nav.locator('.bar-lens')).toHaveCount(1)
+  await expect(tabs.nth(1)).toHaveAttribute('aria-current', 'page')
+  await tabs.nth(1).click()
+  await expect(page).toHaveURL(/\/map$/)
+  await tabs.nth(1).press('ArrowRight')
+  await expect(tabs.nth(2)).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(/\/procedures$/)
+  await tabs.nth(2).press('Tab')
+  await expect(tabs.nth(3)).toBeFocused()
+  const from = (await tabs.nth(2).boundingBox())!
+  const to = (await tabs.nth(3).boundingBox())!
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 6 })
+  await expect(nav.locator('.bar-track')).toHaveAttribute('data-glass-preview', 'life')
+  await expect.poll(() => nav.locator('.bar-lens').evaluate(el => Number(getComputedStyle(el).opacity))).toBeGreaterThan(0)
+  await page.mouse.up()
+  await expect(page).toHaveURL(/\/guides$/)
+  await tabs.nth(4).click()
+  await expect(page).toHaveURL(/\/hot$/)
+  await tabs.first().click()
+  await expect(page).toHaveURL(/\/$/)
+  await tabs.last().click()
+  await expect(page).toHaveURL(/\/(me|login)(\?|$)/)
+})
+
 test('桌面导航、地图模式、工具栏与设置随主题变化，版权和缩放组互不遮挡', async ({ page }) => {
   test.skip(isNarrow(page.viewportSize()?.width))
   await page.goto('/map')
@@ -104,13 +251,24 @@ test('桌面导航、地图模式、工具栏与设置随主题变化，版权�
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
   }
   await page.getByRole('button', { name: '地图显示设置', exact: true }).click()
-  await page.evaluate(() => { document.documentElement.dataset.palette = 'mist' })
-  const current = page.locator('.app-header-shell nav [aria-current=page]')
-  const color = await current.evaluate(el => getComputedStyle(el).color)
-  for (const selector of ['.map-mode', '.map-sidebar', '#map-display-settings-panel']) {
-    await expect(page.locator(selector + ' [aria-pressed=true]').first()).toHaveCSS('color', color)
+  for (const width of [768, 820, 1024, 1280]) {
+    await page.setViewportSize({ width, height: 800 })
+    const panel = page.locator('#map-display-settings-panel')
+    await expect(panel).toBeVisible()
+    const mode = (await page.locator('.map-mode').boundingBox())!
+    await expect.poll(async () => (await panel.boundingBox())!.y).toBeGreaterThan(mode.y + mode.height)
+    const sidebar = (await page.locator('.map-sidebar').boundingBox())!
+    await expect.poll(async () => (await panel.boundingBox())!.x).toBeGreaterThan(sidebar.x + sidebar.width)
   }
-  await expect(page.locator('.map-rail [aria-expanded=true]')).toHaveCSS('color', color)
+  for (const palette of THEME_PALETTE_IDS) {
+    await page.evaluate(id => { document.documentElement.dataset.palette = id }, palette)
+    const current = page.locator('.app-header-shell nav [aria-current=page]')
+    const color = await current.evaluate(el => getComputedStyle(el).color)
+    for (const selector of ['.map-mode', '.map-sidebar', '#map-display-settings-panel']) {
+      await expect(page.locator(selector + ' [aria-pressed=true]').first()).toHaveCSS('color', color)
+    }
+    await expect(page.locator('.map-rail [aria-expanded=true]')).toHaveCSS('color', color)
+  }
   const client = await page.context().newCDPSession(page)
   await client.send('Emulation.setEmulatedMedia', {
     features: [{ name: 'prefers-reduced-transparency', value: 'reduce' }]
@@ -123,9 +281,19 @@ test('平板顶栏玻璃挂载后核心页面无横向溢出', async ({ page }) 
   for (const path of ['/', '/map', '/search', '/guides', '/procedures']) {
     await page.goto(path)
     await expect(page.locator('.app-header-shell .liquid-surface[data-glass-ready]')).toBeVisible()
+    if (['/', '/guides', '/procedures'].includes(path)) {
+      const content = page.locator('.mhome__shell, .mgal__shell, .mpro__shell')
+      await expect(page.locator('main')).toHaveCSS('background-color', await content.evaluate(el => getComputedStyle(el).backgroundColor))
+    }
     for (const width of [768, 820, 900, 1023]) {
       await page.setViewportSize({ width, height: 800 })
       await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth), { message: path }).toBe(width)
+      if (path !== '/map') {
+        const title = page.locator('main h1:visible').first()
+        await expect(title).toBeVisible()
+        const shell = (await page.locator('.app-header-shell').boundingBox())!
+        expect((await title.boundingBox())!.y, path).toBeGreaterThanOrEqual(shell.y + shell.height)
+      }
     }
   }
 })
@@ -364,6 +532,7 @@ test('单行导航切换路由，搜索焦点环在胶囊外层，展开后移�
 
 test('搜索页可点当前地图标签返回地图，拖动透镜可切换到办事', async ({ page }) => {
   test.skip(!isNarrow(page.viewportSize()?.width))
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
   await page.goto('/search')
   const dock = page.getByRole('navigation', { name: '移动端主导航' })
   const map = dock.getByRole('button', { name: '地图', exact: true })
@@ -377,6 +546,7 @@ test('搜索页可点当前地图标签返回地图，拖动透镜可切换到�
   await page.mouse.down()
   await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 6 })
   await expect(dock.locator('.bar-track')).toHaveAttribute('data-glass-preview', 'procedures')
+  await expect.poll(() => dock.locator('.bar-lens').evaluate(el => Number(getComputedStyle(el).opacity))).toBeGreaterThan(0)
   await page.mouse.up()
   await expect(page).toHaveURL(/\/procedures$/)
 })
@@ -410,7 +580,7 @@ test('版权、浮钮和统计不压在地图导航下', async ({ page }) => {
   expect(creditBox.height).toBeLessThanOrEqual(44)
   const active = page.locator('.map-category-scroll [aria-pressed=true]')
   const tab = page.locator('.glass-tab-bar button[aria-current=page]')
-  for (const palette of ['mist', 'cream', 'berry', 'paper']) {
+  for (const palette of THEME_PALETTE_IDS) {
     await page.evaluate(value => { document.documentElement.dataset.palette = value }, palette)
     const color = await page.evaluate(() => {
       const node = document.createElement('span')

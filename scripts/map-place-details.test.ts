@@ -90,14 +90,15 @@ test('mobile map search and controls use the compact interaction layout', () => 
   assert.match(pageSource, /class="mt-2 grid grid-cols-4 gap-1/)
   assert.match(pageSource, /class="min-h-9 min-w-0 justify-center/)
   assert.match(pageSource, /map-control-btn map-option size-10 rounded-full md:size-11/)
-  // 右侧连体工具栏 7 个按钮必须带 justify-center：UButton 的 base 只有 items-center，
+  // 右侧连体工具栏 4 个按钮必须带 justify-center：UButton 的 base 只有 items-center，
   // 方形按钮不加 justify-center 时图标会贴左侧。
-  assert.equal((pageSource.match(/class="justify-center map-control-btn map-option size-10 rounded-full md:size-11"/g) || []).length, 7)
+  assert.equal((pageSource.match(/class="justify-center map-control-btn map-option size-10 rounded-full md:size-11"/g) || []).length, 4)
   assert.ok(pageSource.includes('map-rail'))
 })
 
 test('desktop place list keeps mouse and wheel control after mobile sheet collapse', () => {
-  assert.ok(pageSource.includes("max-md:hidden md:bg-"))
+  assert.match(pageSource, /class="map-sidebar [^"]*max-md:hidden"/)
+  assert.ok(pageSource.includes(':inert="panelIsDesktop && (sidebarCollapsed || campus3dActive)"'))
   assert.match(
     pageSource,
     /mobileSheetState === 'collapsed'[\s\S]*?'hidden md:block' : 'block'/

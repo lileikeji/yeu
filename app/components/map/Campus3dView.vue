@@ -29,6 +29,25 @@ function postToFrame(payload: Record<string, unknown>): void {
   targetWindow.postMessage(payload, window.location.origin)
 }
 
+let themeObserver: MutationObserver
+
+function syncTheme(): void {
+  if (!iframeReady.value || transitActive.value) return
+  const root = document.documentElement
+  const style = getComputedStyle(root)
+  const token = (name: string) => style.getPropertyValue('--' + name).trim()
+  postToFrame({
+    type: 'campus3d:theme',
+    dark: root.classList.contains('dark'),
+    header: document.querySelector('.site-header')?.getBoundingClientRect().height ?? 0,
+    accent: token('map-accent'),
+    surface: token('surface'),
+    ink: token('ink'),
+    muted: token('muted-ink'),
+    highlight: token('map-highlight')
+  })
+}
+
 function syncCatalog(): void {
   if (!transitActive.value) postToFrame({ type: 'campus3d:catalog', ...catalog.value })
 }
@@ -42,6 +61,7 @@ function handleMessage(event: MessageEvent): void {
 
   if (data.type === 'campus3d:ready') {
     iframeReady.value = true
+    syncTheme()
     emit('ready')
     postToFrame({ type: 'campus3d:visibility', active: props.active })
     if (transitActive.value) {
@@ -73,11 +93,16 @@ watch(() => props.active, (active) => {
 watch(catalog, syncCatalog)
 
 onMounted(() => {
+  themeObserver = new MutationObserver(syncTheme)
+  themeObserver.observe(document.documentElement, { attributeFilter: ['class', 'data-palette'] })
+  window.addEventListener('resize', syncTheme)
   window.addEventListener('message', handleMessage)
   listening.value = true
 })
 
 onBeforeUnmount(() => {
+  themeObserver.disconnect()
+  window.removeEventListener('resize', syncTheme)
   window.removeEventListener('message', handleMessage)
 })
 </script>
@@ -119,7 +144,7 @@ onBeforeUnmount(() => {
   position: absolute;
   inset: 0;
   z-index: var(--z-overlay);
-  background: radial-gradient(ellipse at 50% 36%, #f8f7ec, #e1eee8 85%);
+  background: var(--surface);
 }
 
 .campus-3d-loading {

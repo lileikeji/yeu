@@ -13,8 +13,8 @@ import { expect, test } from '@playwright/test'
 const LAYOUT_PATH = 'app/layouts/default.vue'
 const layoutSource = readFileSync(LAYOUT_PATH, 'utf8')
 
-const DOCK_PATH = 'app/components/ShellDock.vue'
-const dockSource = readFileSync(DOCK_PATH, 'utf8')
+const tabsSource = readFileSync('app/components/ShellTabBar.vue', 'utf8')
+const dockSource = readFileSync('app/components/ShellDock.vue', 'utf8')
 
 function arrayBody(name: string): string {
   const match = layoutSource.match(new RegExp(`const ${name}[^=]*=\\s*\\[([\\s\\S]*?)\\n\\]`))
@@ -158,9 +158,11 @@ test('导航 key 都在 NavigationKey 联合类型内', () => {
 })
 
 test('窄屏底栏 4 列，底栏与顶栏账号入口都用 aria-current', () => {
-  expect(dockSource).toContain('<GlassTabBar')
-  expect(dockSource).toContain(':model-value="activeKey ?? null"')
-  expect(layoutSource).toContain('v-for="item in desktopNavigation"')
+  expect(tabsSource).toContain('<GlassTabBar')
+  expect(tabsSource).toContain(':model-value="activeKey ?? null"')
+  expect(dockSource).toContain('<ShellTabBar')
+  expect(layoutSource).toContain(':items="desktopNavigation"')
+  expect(layoutSource).toContain(':active-key="activeDesktopKey"')
   expect(layoutSource).toContain(':items="mobileNavigation"')
   expect(layoutSource).toContain('label="移动端主导航"')
   expect(layoutSource).toContain(':to="isAuthenticated ? \'/me\' : \'/login\'"')

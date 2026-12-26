@@ -537,12 +537,10 @@ function markerBarTop(ratio: number): string {
     </div>
   </div>
 
-  <!-- 收起态（桌面端）：320px 玻璃单行条，跟随侧边栏宽度（见 leftOffset）。
-       整条只在桌面渲染（hidden md:flex），所以不用给手机补 bottom / dock 让位值。 -->
   <button
     v-if="!isSheet && !open"
     type="button"
-    class="absolute z-30 hidden md:flex md:items-center md:gap-2 md:h-11 md:w-80 md:rounded-full md:border md:border-zinc-200 md:px-3 md:shadow-lg md:bottom-auto md:right-auto md:top-16 md:left-[var(--bus-left,19rem)] dark:md:border-zinc-700"
+    class="absolute z-30 hidden h-11 items-center gap-1 rounded-full px-2 text-[var(--ink)] shadow-lg md:left-[var(--bus-left)] md:top-[var(--map-top)] md:flex lg:gap-2 lg:px-4"
     :style="{ '--bus-left': leftOffset ?? '19rem' }"
     aria-label="展开校车线路总览"
     @click="emit('update:open', true)"
@@ -550,10 +548,9 @@ function markerBarTop(ratio: number): string {
     <LiquidSurface />
     <UIcon
       name="i-lucide-bus-front"
-      class="size-4 shrink-0 text-[var(--bus-accent)]"
+      class="size-4 shrink-0 text-[var(--map-accent)]"
     />
-    <span class="text-sm font-semibold text-zinc-900 dark:text-zinc-100">校车实时</span>
-    <span class="ml-auto text-[10px] text-zinc-400 dark:text-zinc-500">更新 {{ updatedAtText }}</span>
+    <span class="text-sm font-semibold">校车实时</span>
     <UIcon
       name="i-lucide-chevron-down"
       class="size-4 shrink-0 text-zinc-400"
@@ -563,7 +560,7 @@ function markerBarTop(ratio: number): string {
   <!-- 展开态：移动端全屏浮层；桌面端 320px 竖面板，从单行条底边向下展开 -->
   <section
     v-else-if="!isSheet"
-    class="map-bus-panel-enter absolute inset-x-3 top-2 bottom-2 z-50 flex flex-col overflow-y-auto overscroll-y-contain rounded-lg border border-zinc-200 shadow-xl dark:border-zinc-700 md:top-16 md:bottom-auto md:right-auto md:left-[var(--bus-left,19rem)] md:z-20 md:max-h-[70vh] md:w-80 md:rounded-3xl md:shadow-lg max-md:landscape:inset-x-auto max-md:landscape:right-2 max-md:landscape:w-60"
+    class="map-bus-panel-enter absolute inset-x-3 top-2 bottom-2 z-50 flex flex-col overflow-y-auto overscroll-y-contain rounded-lg border border-zinc-200 shadow-xl dark:border-zinc-700 md:top-[calc(var(--map-top)+52px)] md:bottom-auto md:right-auto md:left-[var(--bus-left,19rem)] md:z-20 md:max-h-[calc(100dvh-var(--map-top)-120px)] md:w-80 md:rounded-3xl md:shadow-lg max-md:landscape:inset-x-auto max-md:landscape:right-2 max-md:landscape:w-60"
     :style="{ '--bus-left': leftOffset ?? '19rem' }"
     aria-label="校车线路总览"
   >

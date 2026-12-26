@@ -16,7 +16,7 @@ const CODE_EXT = /\.(ts|vue|js|mjs|css|scss|sass|less)$/
 const ALL_GLASS_ALLOWLIST = [
   'app/components/IntroOverlay.vue',
   'app/components/PwaUpdatePrompt.vue',
-  'app/components/ShellDock.vue',
+  'app/components/ShellTabBar.vue',
   'app/components/admin/AdminCommandPalette.vue',
   'app/components/admin/AdminOrganizationVisualEditor.vue',
   'app/components/MapBusRoutePanel.vue',

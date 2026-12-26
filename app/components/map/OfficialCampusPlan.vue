@@ -426,7 +426,7 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <div class="pointer-events-none absolute inset-x-3 top-16 z-10 flex items-start justify-between gap-3 md:inset-x-4">
+    <div class="pointer-events-none absolute inset-x-3 top-16 z-10 flex items-start justify-between gap-3 md:left-[var(--map-credit-left)] md:right-4 md:top-[calc(var(--map-top)+56px)]">
       <UBadge
         v-if="selectedLabel"
         color="primary"

@@ -7,6 +7,7 @@ const read = (path: string): string => readFileSync(resolve(path), 'utf8')
 
 const css = read('app/assets/css/main.css')
 const dock = read('app/components/ShellDock.vue')
+const tabs = read('app/components/ShellTabBar.vue')
 const layout = read('app/layouts/default.vue')
 const mapPage = read('app/pages/map/index.vue')
 const judgePage = read('app/pages/judge/index.vue')
@@ -22,10 +23,14 @@ test('底部浮钮让位：不得写死 bottom-20，评委台选手按钮按 doc
 })
 
 test('地图与其他页面共用单行导航，搜索与导航互斥', () => {
-  assert.match(dock, /<GlassTabBar\s+v-if="GlassTabBar"\s+v-show="!searching"/)
+  assert.ok(dock.includes('<ShellTabBar'))
+  assert.ok(dock.includes('v-show="!searching"'))
+  assert.ok(layout.includes('<ShellTabBar'))
+  assert.ok(tabs.includes('<GlassTabBar'))
+  assert.ok(tabs.includes('lens="liquid"'))
   assert.match(layout, /<ShellDock\s+v-if="mobileShell"/)
-  assert.match(dock, /class="shell-dock-fallback"/)
-  assert.match(dock, /@update:model-value="selectTab"/)
+  assert.match(tabs, /class="shell-dock-fallback"/)
+  assert.match(tabs, /@update:model-value="selectTab"/)
   assert.match(dock, /@search="toggleSearch\(true\)"/)
   assert.match(dock, /v-if="isMapDock && searching"/)
   assert.match(dock, /height: var\(--mobile-nav-height\)/)
@@ -59,9 +64,9 @@ test('底部浮层和布局共用导航尺寸', () => {
   assert.doesNotMatch(layout, /grid h-\[var\(--mobile-nav-height\)\] grid-cols-5/)
   // 旧高度值（4.5625rem）全库清零
   assert.doesNotMatch(css, /4\.5625rem/)
-  // /map 地图铺到屏幕底：main.map-page 只减 header，不再减 nav/inset（否则 dock 下方留白条）
-  assert.match(css, /main\.map-page \{\n {2}height: calc\(100vh - var\(--header-height\)\)/)
-  assert.doesNotMatch(css, /calc\(100svh - var\(--header-height\) - var\(--mobile-nav-height\)/)
+  assert.match(layout, /site-header pointer-events-none fixed/)
+  assert.match(layout, /map-page h-dvh/)
+  assert.ok(layout.includes('pt-[var(--header-height)]'))
   for (const file of [
     'app/components/AppUpdateBanner.vue',
     'app/components/PwaUpdatePrompt.vue',
@@ -112,8 +117,8 @@ test('搜索胶囊避开键盘，聚焦时只显示外层圆角焦点环', () =>
   assert.ok(dock.includes("viewport.removeEventListener('resize', measure)"))
   assert.match(dock, /shell-dock-search input \{\s*outline: none/)
   assert.match(dock, /shell-dock-search:focus-within \{\s*outline: 2px solid var\(--map-accent\)/)
-  assert.ok(dock.includes("--bar-active: var(--map-accent)"))
-  assert.ok(dock.includes("--bar-highlight: var(--map-highlight)"))
+  assert.ok(tabs.includes("--bar-active: var(--map-accent)"))
+  assert.ok(tabs.includes("--bar-highlight: var(--map-highlight)"))
 })
 
 test('F-42 之二：/login 也算「我的」，回跳登录页不丢选中（T-033 R7）', () => {

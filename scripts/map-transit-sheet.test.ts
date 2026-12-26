@@ -89,7 +89,7 @@ test('桌面浮层行为不变：overlay 分支与既有限高原样', () => {
   assert.match(componentSource, /v-else-if="!open"/)
   assert.match(componentSource, /md:max-h-\[62vh\]/)
   assert.match(pageSource, /<LazyMapTransitPanel\s+v-if="transitLinesOpen/)
-  assert.match(pageSource, /:left-offset="sidebarCollapsed/)
+  assert.ok(pageSource.includes('left-offset="var(--map-credit-left)"'))
   assert.match(pageSource, /flex min-h-0 flex-1 flex-col md:hidden/)
 })
 

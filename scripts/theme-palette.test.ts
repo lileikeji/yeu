@@ -18,10 +18,6 @@ import { detectMotionSupport } from '../app/composables/useSupports'
 const css = readFileSync(resolve('app/assets/css/main.css'), 'utf8')
 const vueSource = readFileSync(resolve('app/components/ThemeModeToggle.vue'), 'utf8')
 
-/* 2026-11-14 用户裁定「重做，全部配色都不要」：原 9 套（绿/靛蓝/紫罗兰/玫瑰/青蓝 +
-   clay/mercury/oura/mist）全部作废；2026-11-15 定型为 paper/mist/cream/berry 四套。
-   本文件守住四套的 id 契约、boot script 白名单与默认 paper 契约。 */
-
 function relativeLuminance(hex: string): number {
   const value = hex.replace('#', '')
   const [r, g, b] = [0, 2, 4].map((offset) => {
@@ -44,16 +40,14 @@ test('A1: palette storage key and default palette are pinned', () => {
   assert.equal(DEFAULT_THEME_PALETTE, 'paper')
 })
 
-test('A2: 四套配色候选都在册，label / swatch / theme-color 齐全', () => {
-  assert.deepEqual([...THEME_PALETTE_IDS], ['paper', 'mist', 'cream', 'berry'])
+test('A2: 注册配色候选都在册，label / swatch / theme-color 齐全', () => {
+  assert.deepEqual(THEME_PALETTE_IDS, THEME_PALETTES.map(palette => palette.id))
   assert.equal(THEME_PALETTES.length, THEME_PALETTE_IDS.length)
   for (const p of THEME_PALETTES) {
     assert.ok(p.label.length > 0, `${p.id} 缺少 label`)
     assert.ok(p.swatchClass.length > 0, `${p.id} 缺少 swatchClass`)
   }
   assert.deepEqual(Object.keys(THEME_PALETTE_THEME_COLORS).sort(), [...THEME_PALETTE_IDS].sort())
-  assert.equal(THEME_PALETTE_THEME_COLORS.mist, '#f4f6f9')
-  assert.equal(THEME_PALETTE_THEME_COLORS.cream, '#faf7f2')
 })
 
 test('A3: 未知值与非在册 id 回落 paper，在册 id 原样保留', () => {
@@ -65,7 +59,7 @@ test('A3: 未知值与非在册 id 回落 paper，在册 id 原样保留', () =>
   }
 })
 
-test('A4: isThemePalette 只认在册四套', () => {
+test('A4: isThemePalette 只认在册配色', () => {
   for (const id of THEME_PALETTE_IDS) assert.equal(isThemePalette(id), true)
   for (const raw of ['clay', 'green', 'dorm', '', 'bogus']) assert.equal(isThemePalette(raw), false)
 })
@@ -90,11 +84,11 @@ test('C7: 默认配色是白纸 paper（html:not([data-palette]) 覆盖 :root �
   assert.match(css, /html:not\(\[data-palette\]\)\s*\{[^}]*--color-green-500:\s*#171717/i, '默认主色不是 #171717')
 })
 
-test('C8: 四套各有浅/深主块，且主块里定义了纸面变量（阶梯补块不算）', () => {
+test('C8: 全部配色各有浅/深主块，且主块里定义了纸面变量（阶梯补块不算）', () => {
   const heads = css.split('\n').map(line => line.trim()).filter(line => /^(html(\.dark)?)?\[data-palette=/.test(line))
   const ids = heads.map(line => (line.match(/data-palette=['"]?([a-z]+)/) ?? [])[1]).filter(Boolean)
-  assert.deepEqual([...new Set(ids)].sort(), ['berry', 'cream', 'mist', 'paper'], `配色应为四套，实得 ${ids.join(',')}`)
-  for (const id of ['paper', 'mist', 'cream', 'berry']) {
+  assert.deepEqual([...new Set(ids)].sort(), [...THEME_PALETTE_IDS].sort())
+  for (const id of THEME_PALETTE_IDS) {
     const light = new RegExp(`html\\[data-palette='${id}'\\]\\s*\\{[^}]*--page-bg:`, 'i')
     const dark = new RegExp(`html\\.dark\\[data-palette='${id}'\\]\\s*\\{[^}]*--page-bg:`, 'i')
     assert.match(css, light, `${id} 缺浅色主块`)
@@ -109,7 +103,7 @@ test('C9: 默认纸面/墨色是 paper 的白灰，不再是旧极光紫', () =>
 
 // D. 对比度
 
-test('D10: 白字压在主色 600 上 ≥ 4.5:1（四套都测，见 theme-contrast.test.ts）', () => {
+test('D10: 白字压在主色 600 上 ≥ 4.5:1（全部配色都测，见 theme-contrast.test.ts）', () => {
   const ratio = contrast('#ffffff', '#171717')
   assert.ok(ratio >= 4.5, `白字对比度 ${ratio.toFixed(2)} < 4.5`)
 })

@@ -155,10 +155,10 @@ function shareCurrentPage(): void {
       class="pointer-events-none fixed -left-[9999px] -top-[9999px] size-px overflow-hidden opacity-0"
     >site index</a>
     <header
-      class="site-header sticky top-0 z-40"
+      class="site-header pointer-events-none fixed inset-x-0 top-0 z-40 bg-transparent"
     >
       <div
-        class="page-shell app-header-shell relative flex items-center justify-between gap-1 md:h-[4.5rem] xl:gap-5"
+        class="page-shell app-header-shell pointer-events-auto relative flex items-center justify-between gap-1 md:h-[4.5rem] xl:gap-5"
       >
         <ClientOnly>
           <LiquidSurface :live="isMapPage" class="overflow-clip" />
@@ -191,22 +191,15 @@ function shareCurrentPage(): void {
           </span>
         </NuxtLink>
 
-        <nav
-          class="hidden items-center md:mr-auto md:flex lg:gap-1"
-          aria-label="主导航"
-        >
-          <UButton
-            v-for="item in desktopNavigation"
-            :key="item.to"
-            :to="item.to"
-            color="neutral"
-            variant="ghost"
-            :aria-current="activeDesktopKey === item.key ? 'page' : undefined"
-            class="map-option justify-center whitespace-nowrap rounded-full text-sm lg:px-3"
-          >
-            {{ item.label }}
-          </UButton>
-        </nav>
+        <div v-if="!mobileShell" class="desktop-navigation hidden md:mr-auto md:block">
+          <ShellTabBar
+            compact
+            label="主导航"
+            :items="desktopNavigation"
+            :active-key="activeDesktopKey"
+            :live="isMapPage"
+          />
+        </div>
 
         <div
           v-if="isHomePage"
@@ -339,8 +332,8 @@ function shareCurrentPage(): void {
       id="main-content"
       :class="[
         isMapPage
-          ? 'map-page min-h-0 overflow-hidden overscroll-none'
-          : 'safe-bottom shell-fade-bottom min-h-[calc(100dvh-var(--header-height))]',
+          ? 'map-page h-dvh min-h-0 overflow-hidden overscroll-none'
+          : 'safe-bottom shell-fade-bottom min-h-dvh pt-[var(--header-height)]',
         useCompactPageDensity ? 'compact-page-density' : ''
       ]"
       tabindex="-1"
@@ -471,6 +464,12 @@ function shareCurrentPage(): void {
     box-shadow: var(--map-shine);
   }
 
+  .desktop-navigation {
+    width: clamp(16.5rem, 32vw, 24rem);
+    flex-shrink: 0;
+    height: 46px;
+  }
+
   .header-tools :deep(:is(button, a)) {
     border-radius: 999px;
     color: var(--ink);
@@ -501,10 +500,6 @@ function shareCurrentPage(): void {
 @media (768px <= width < 1024px) {
   .app-header-shell {
     width: calc(100% - 24px);
-  }
-
-  .app-header-shell nav :deep(a) {
-    padding-inline: 6px;
   }
 
   .header-tools :deep(:is(button, a)) {

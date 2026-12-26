@@ -175,7 +175,7 @@ const mapElement = ref<HTMLElement | null>(null)
 const mapProvider = shallowRef<MapProvider | null>(null)
 
 function resolveMobileSourceSummary(): string {
-  const parts = [activeMapProviderId.value === 'amap' ? '高德' : '参考底图']
+  const parts = [activeMapProviderId.value === 'amap' ? '高德' : '校园范围参考底图']
   if (transitLinesOpen.value) parts.push('公交')
   if (speedBumpsVisible.value) parts.push('减速带 27')
   return parts.join(' · ')
@@ -340,6 +340,7 @@ const panelMediaQuery: MediaQueryList | null = import.meta.client
 const panelIsDesktop = ref(true)
 function syncPanelVariant(event?: MediaQueryListEvent): void {
   panelIsDesktop.value = event ? event.matches : Boolean(panelMediaQuery?.matches)
+  if (campus3dActive.value && !panelIsDesktop.value) mobileSheetState.value = 'collapsed'
 }
 onMounted(() => {
   syncPanelVariant()
@@ -2439,8 +2440,8 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
 <template>
   <div
     ref="mapWorkspaceElement"
-    class="map-workspace relative h-full min-h-0 overflow-hidden bg-[var(--surface)] overscroll-none md:grid md:grid-rows-1"
-    :class="sidebarCollapsed ? 'md:grid-cols-1' : 'md:grid-cols-[18rem_minmax(0,1fr)]'"
+    class="map-workspace relative h-full min-h-0 overflow-hidden bg-[var(--surface)] overscroll-none"
+    :data-sidebar-collapsed="sidebarCollapsed"
     :data-campus-3d="campus3dActive ? 'on' : 'off'"
     :data-sheet-state="sheetHydrated ? mobileSheetState : 'collapsed'"
     :data-sheet-view="mapSheetView"
@@ -2448,6 +2449,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
     :data-searching="dockSearching"
   >
     <MapSheet
+      v-if="!campus3dActive"
       ref="mapSheet"
       :desktop="panelIsDesktop"
       :workspace="mapWorkspaceElement"
@@ -2470,8 +2472,8 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
         />
       </template>
       <aside
-        class="map-sidebar relative flex h-full w-full min-h-0 min-w-0 flex-col overflow-hidden max-md:hidden md:bg-[var(--map-glass)] md:order-1"
-        :class="{ 'md:hidden': sidebarCollapsed }"
+        class="map-sidebar relative flex h-full w-full min-h-0 min-w-0 flex-col overflow-hidden max-md:hidden"
+        :inert="panelIsDesktop && (sidebarCollapsed || campus3dActive)"
       >
         <LiquidSurface v-if="panelIsDesktop" class="hidden md:block" />
         <template v-if="mapSheetView !== 'bus'">
@@ -3135,7 +3137,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
     </MapSheet>
 
     <section
-      class="absolute inset-0 isolate min-h-0 min-w-0 overflow-hidden bg-[var(--page-bg)] md:relative md:inset-auto md:order-2"
+      class="absolute inset-0 isolate min-h-0 min-w-0 overflow-hidden bg-[var(--page-bg)]"
       aria-label="校园地图"
       @click="handleMapSurfaceClick"
     >
@@ -3391,90 +3393,20 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
         @close="setCampus3dActive(false)"
       />
 
-      <!-- 徽章区：移动端左上角竖排不动；桌面端右下角，flex-col-reverse 使「长在下短在上」、底部对齐 -->
-      <!-- 移动端不再显示这排徽章：新浮层里的「来源条」已经报了同样三条信息（高德 / 公交 / 减速带），
-           两处并存会在 390px 宽度下压住搜索胶囊（实测徽章 top=12 与搜索框 top=61 重叠）。
-           桌面端位置与内容保持原样。 -->
-      <div
-        v-show="!campus3dActive"
-        class="pointer-events-none absolute inset-x-3 top-3 z-[var(--z-overlay)] hidden flex-col items-start md:inset-x-auto md:right-4 md:top-auto md:bottom-14 md:flex md:items-end"
+      <button
+        v-if="sidebarCollapsed && !campus3dActive"
+        type="button"
+        class="map-reopen absolute left-4 top-[var(--map-top)] z-[var(--z-overlay)] hidden h-11 items-center gap-2 rounded-full px-4 text-sm font-semibold text-[var(--ink)] md:flex"
+        aria-label="展开地点栏"
+        @click="sidebarCollapsed = false"
       >
-        <div class="map-provider-badges flex flex-col items-start gap-1.5 md:flex-col-reverse md:items-end">
-          <!-- 桌面端 DOM 顺序按实测宽度从长到短排列：reverse 后视觉上短在上、长在下 -->
-          <div
-            v-if="mapViewMode === 'geographic' && transitLinesOpen"
-            class="app-bar pointer-events-auto flex items-center gap-2.5 rounded-md border border-zinc-200/90 px-2.5 py-1.5 text-xs font-medium text-zinc-700 shadow-sm dark:border-zinc-700 dark:text-zinc-200"
-          >
-            <span class="flex items-center gap-1">
-              <i class="size-2 rounded-full bg-[#1a6cf5]" />
-              K2
-            </span>
-            <span class="flex items-center gap-1">
-              <i class="size-2 rounded-full bg-[#e8590c]" />
-              K6
-            </span>
-            <span class="text-zinc-500 dark:text-zinc-400">校外公交</span>
-          </div>
-          <UBadge
-            color="neutral"
-            variant="solid"
-            class="pointer-events-auto shadow-sm"
-          >
-            <UIcon
-              :name="mapViewMode === 'official-plan'
-                ? 'i-lucide-image'
-                : activeMapProviderId === 'amap'
-                  ? 'i-lucide-map'
-                  : 'i-lucide-flask-conical'"
-              class="mr-1 size-3.5"
-            />
-            {{ mapViewMode === 'official-plan'
-              ? '学校平面图'
-              : activeMapProviderId === 'amap'
-                ? '高德地图'
-                : '校园范围参考底图' }}
-          </UBadge>
-          <UBadge
-            v-if="mapViewMode === 'geographic' && activeMapProviderId !== 'amap'"
-            color="success"
-            variant="solid"
-            class="pointer-events-auto shadow-sm"
-          >
-            <UIcon
-              name="i-lucide-pentagon"
-              class="mr-1 size-3.5"
-            />
-            校园范围参考
-          </UBadge>
-          <div
-            v-if="mapViewMode === 'geographic' && speedBumpsVisible"
-            class="app-bar pointer-events-auto flex items-center gap-1.5 rounded-md border border-zinc-200/90 px-2.5 py-1.5 text-xs font-medium text-zinc-700 shadow-sm dark:border-zinc-700 dark:text-zinc-200"
-          >
-            <i class="h-2.5 w-4 rounded-sm border border-zinc-500 bg-[repeating-linear-gradient(135deg,#facc15_0_3px,#18181b_3px_6px)]" />
-            减速带 27
-          </div>
-        </div>
-      </div>
-
-      <!-- 展开地点栏：侧栏收起后桌面的唯一入口，固定在左上角（不放右下角徽章堆里） -->
-      <div class="pointer-events-none absolute left-3 top-3 z-[var(--z-overlay)] hidden md:left-4 md:top-4 md:block">
-        <UTooltip
-          v-if="sidebarCollapsed"
-          text="展开地点栏"
-        >
-          <UButton
-            icon="i-lucide-panel-left-open"
-            color="neutral"
-            variant="solid"
-            class="justify-center pointer-events-auto size-11 shadow-sm"
-            aria-label="展开地点栏"
-            @click="() => { sidebarCollapsed = false }"
-          />
-        </UTooltip>
-      </div>
+        <LiquidSurface />
+        <UIcon name="i-lucide-panel-left-open" class="size-4" />
+        地点栏
+      </button>
 
       <!-- 视图切换 + 右侧工具栏：保持在顶部一行（工具栏靠右） -->
-      <div class="campus-3d-switch-layer pointer-events-none absolute inset-x-3 top-3 z-[var(--z-overlay)] flex items-start justify-end gap-3 md:inset-x-4 md:top-4">
+      <div class="campus-3d-switch-layer pointer-events-none absolute inset-x-3 top-3 z-[var(--z-overlay)] flex items-start justify-end gap-3 md:inset-x-4 md:top-[var(--map-top)]">
         <div
           v-show="!campus3dActive"
           class="map-mode pointer-events-auto absolute left-1/2 top-0 hidden -translate-x-1/2 rounded-full p-1 md:flex"
@@ -3526,28 +3458,6 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
               @click="toggleTransitLines"
             />
           </UTooltip>
-          <UTooltip :text="speedBumpsVisible ? '隐藏校园减速带（27 处）' : '显示校园减速带（27 处）'">
-            <UButton
-              icon="i-lucide-triangle-alert"
-              color="neutral"
-              variant="ghost"
-              class="justify-center map-control-btn map-option size-10 rounded-full md:size-11"
-              aria-label="显示校园减速带"
-              :aria-pressed="speedBumpsVisible"
-              @click="toggleSpeedBumps"
-            />
-          </UTooltip>
-          <UTooltip :text="basemapLabelsVisible ? '底图注记：全部显示（含校内）' : '底图注记：只显示校外'">
-            <UButton
-              icon="i-lucide-type"
-              color="neutral"
-              variant="ghost"
-              class="justify-center map-control-btn map-option size-10 rounded-full md:size-11"
-              aria-label="切换底图注记显示范围"
-              :aria-pressed="basemapLabelsVisible"
-              @click="toggleBasemapLabels"
-            />
-          </UTooltip>
           <UTooltip text="地图显示设置">
             <UButton
               icon="i-lucide-layers-3"
@@ -3581,18 +3491,6 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
               @click="tracking ? toggleTracking() : locateUser()"
             />
           </UTooltip>
-          <UTooltip :text="following ? '暂停相机跟随' : '相机跟随我的位置'">
-            <UButton
-              icon="i-lucide-crosshair"
-              color="neutral"
-              variant="ghost"
-              :disabled="!tracking"
-              class="justify-center map-control-btn map-option size-10 rounded-full md:size-11"
-              aria-label="相机跟随我的位置"
-              :aria-pressed="following"
-              @click="toggleFollowing"
-            />
-          </UTooltip>
         </div>
       </div>
 
@@ -3610,12 +3508,43 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
           @set-base-style="setMapBaseStyle"
           @toggle-option="toggleDisplayOption"
           @set-label-size="setLabelSize"
-        />
+        >
+          <div class="mt-3 flex flex-wrap gap-1 text-xs">
+            <button
+              type="button"
+              class="map-option rounded-full px-2 py-3"
+              aria-label="显示校园减速带"
+              :aria-pressed="speedBumpsVisible"
+              @click="toggleSpeedBumps"
+            >
+              减速带
+            </button>
+            <button
+              type="button"
+              class="map-option rounded-full px-2 py-3"
+              aria-label="切换底图注记显示范围"
+              :aria-pressed="basemapLabelsVisible"
+              @click="toggleBasemapLabels"
+            >
+              校内注记
+            </button>
+            <button
+              type="button"
+              class="map-option rounded-full px-2 py-3 disabled:opacity-60"
+              aria-label="相机跟随我的位置"
+              :disabled="!tracking"
+              :aria-pressed="following"
+              @click="toggleFollowing"
+            >
+              相机跟随
+            </button>
+          </div>
+        </MapDisplaySettingsPanel>
       </Transition>
 
       <div
         v-if="!campus3dActive && mapViewMode === 'geographic' && routeSummary"
-        class="app-bar absolute left-1/2 z-[var(--z-overlay)] flex -translate-x-1/2 items-center gap-3 rounded-md border border-green-200 dark:border-green-800 px-4 py-3 shadow-lg md:bottom-14"
+        class="app-bar absolute left-1/2 z-[var(--z-overlay)] flex -translate-x-1/2 items-center gap-3 rounded-md border border-green-200 dark:border-green-800 px-4 py-3 shadow-lg md:bottom-16 md:left-[var(--map-center)]"
         :class="selectedPoi
           ? 'bottom-[calc(var(--mobile-nav-height)+var(--mobile-dock-inset)+env(safe-area-inset-bottom)+min(56dvh,30rem)+1rem)]'
           : 'bottom-[calc(var(--mobile-nav-height)+var(--mobile-dock-inset)+env(safe-area-inset-bottom)+5.5rem)]'"
@@ -3701,7 +3630,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
       <!-- 路口级步行指引（点路线条展开） -->
       <div
         v-if="!campus3dActive && mapViewMode === 'geographic' && routeSummary && routeStepsOpen && routeSteps.length"
-        class="app-bar absolute left-1/2 z-[var(--z-overlay)] w-72 max-w-[calc(100vw-2rem)] -translate-x-1/2 overflow-hidden rounded-md border border-green-200 dark:border-green-800 shadow-lg md:bottom-14"
+        class="app-bar absolute left-1/2 z-[var(--z-overlay)] w-72 max-w-[calc(100vw-2rem)] -translate-x-1/2 overflow-hidden rounded-md border border-green-200 dark:border-green-800 shadow-lg md:bottom-16 md:left-[var(--map-center)]"
         :class="selectedPoi
           ? 'bottom-[calc(var(--mobile-nav-height)+var(--mobile-dock-inset)+env(safe-area-inset-bottom)+min(56dvh,30rem)+3.5rem)]'
           : 'bottom-[calc(var(--mobile-nav-height)+var(--mobile-dock-inset)+env(safe-area-inset-bottom)+8rem)]'"
@@ -3807,10 +3736,10 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
 
       <section
         v-if="selectedArea && !campus3dActive"
-        class="absolute left-3 z-[var(--z-sheet)] w-[min(22rem,calc(100%-1.5rem))] rounded-lg border border-zinc-200 dark:border-zinc-800 bg-[var(--surface)] p-4 shadow-xl md:bottom-12 md:left-4"
+        class="absolute left-3 z-[var(--z-sheet)] w-[min(22rem,calc(100%-1.5rem))] rounded-lg border border-zinc-200 dark:border-zinc-800 bg-[var(--surface)] p-4 shadow-xl md:left-[var(--map-credit-left)] md:max-w-[calc(100%-var(--map-credit-left)-5rem)]"
         :class="mobileSheetState === 'collapsed' || selectedPoi
-          ? 'bottom-[calc(var(--mobile-nav-height)+var(--mobile-dock-inset)+env(safe-area-inset-bottom)+0.75rem)] md:bottom-12'
-          : 'bottom-[calc(44%+1rem)] md:bottom-12'"
+          ? 'bottom-[calc(var(--mobile-nav-height)+var(--mobile-dock-inset)+env(safe-area-inset-bottom)+0.75rem)] md:bottom-16'
+          : 'bottom-[calc(44%+1rem)] md:bottom-16'"
         aria-live="polite"
       >
         <div class="flex items-start justify-between gap-3">
@@ -3885,7 +3814,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
         :routes="busRoutes"
         :buses="busVehicles"
         :fetched-at="busFetchedAt"
-        :left-offset="sidebarCollapsed ? '1rem' : '19rem'"
+        left-offset="var(--map-bus-left)"
         :user-location="userLocation"
         @select-route="busSelectedRouteId = $event"
       />
@@ -3904,7 +3833,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
         :live-error="transitLiveError"
         :selected-direction="transitSelectedDirection"
         :location="transitMyLocation"
-        :left-offset="sidebarCollapsed ? '1rem' : '19rem'"
+        left-offset="var(--map-credit-left)"
         @focus-stop="focusTransitStop"
         @focus-vehicle="focusTransitVehicleFromPanel"
         @select-direction="changeTransitDirection"
@@ -3932,13 +3861,9 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
   bottom: 0.5rem;
 }
 
-/*
- * 缩放/指南针控件（.map-zoom-dock，挂 top-right）。
- * 桌面端下移到右侧工具栏正下方：工具栏 top-4(16px) 起、7×44px + 6×1px ≈ 310px，
- * 21rem(336px) = 16 + 310 + 10px 间隙；margin-right 1rem 让右边缘与工具栏对齐。
- */
+/* 四个工具按钮和内边距共 180px，缩放组另留 10px。 */
 .map-workspace .maplibregl-ctrl-top-right .map-zoom-dock {
-  margin-top: 21rem;
+  margin-top: calc(var(--map-top) + 190px);
   margin-right: 1rem;
   overflow: hidden;
   border-radius: 24px;
@@ -3968,17 +3893,14 @@ html.dark .map-zoom-dock .maplibregl-ctrl-icon {
   }
 }
 
-/*
- * 宽 ≥768 但视口矮：桌面规则把 dock 顶边推到 409、底边 541，
- * 视口高 < 541 时会被地图 overflow 裁掉，844×390 下 visibleRatio 实测为 0。
- * 退回「贴右上、靠工具栏左侧」：桌面工具栏 right-4(16px) + 宽 46px → 左边缘 W−62，
- * 留 8px 间隙 → dock 右边缘 W−70 → margin-right 4.375rem。
- * 34.375rem(550px) 的由来：桌面 dock 底边 541 + 9px 余量，且不会误伤 1366×768 这类桌面。
- * 与下面的窄屏兜底块媒体条件互斥（min-width 768 vs max-width 767），互不覆盖。
- */
+/* 横屏矮视口将缩放组移到工具栏左侧。 */
 @media (min-width: 768px) and (max-height: 34.375rem) {
+  .map-workspace #map-display-settings-panel {
+    right: 8rem;
+  }
+
   .map-workspace .maplibregl-ctrl-top-right .map-zoom-dock {
-    margin-top: 0.75rem;
+    margin-top: var(--map-top);
     margin-right: 4.375rem;
   }
 }
@@ -4034,23 +3956,106 @@ html.dark .map-workspace .maplibregl-ctrl-attrib a {
   gap: 4px;
 }
 
+.map-workspace .maplibregl-ctrl-bottom-left .maplibregl-ctrl {
+  margin: 0;
+  padding: 0 6px;
+  line-height: 17px;
+  font-size: 10px;
+  background: var(--map-glass);
+  backdrop-filter: blur(10px);
+  border-radius: 8px;
+}
+
+.map-workspace .maplibregl-ctrl-scale {
+  border-width: 0 1px 2px;
+  text-align: center;
+}
+
+.map-workspace .maplibregl-ctrl-bottom-left .maplibregl-ctrl-attrib {
+  box-sizing: border-box;
+  min-height: 20px;
+  padding-block: 0;
+}
+
+.map-workspace .maplibregl-ctrl-attrib-button {
+  width: 20px;
+  height: 20px;
+  background-size: 20px;
+}
+
+.map-workspace .maplibregl-ctrl-bottom-left > .maplibregl-ctrl-attrib.maplibregl-compact-show {
+  padding: 0 8px 0 22px;
+}
+
+.map-workspace .maplibregl-ctrl-attrib-inner {
+  line-height: 20px;
+}
+
 @media (min-width: 768px) {
+  .map-workspace {
+    --map-top: calc(var(--header-height) + 8px);
+    --map-offset: 18rem;
+    --map-center: calc(50% + var(--map-offset) / 2);
+    --map-credit-left: calc(var(--map-offset) + 28px);
+    --map-bus-left: var(--map-credit-left);
+  }
+
+  @media (min-width: 1024px) {
+    .map-workspace {
+      --map-offset: 20.5rem;
+    }
+  }
+
+  .map-workspace[data-sidebar-collapsed='true'] {
+    --map-center: 50%;
+    --map-credit-left: 16px;
+    --map-bus-left: 128px;
+  }
+
   .map-workspace .map-sidebar {
-    border-radius: 0 24px 24px 0;
+    position: absolute;
+    inset: var(--map-top) auto 16px 16px;
+    width: var(--map-offset);
+    height: auto;
+    border-radius: 24px;
     box-shadow: var(--map-shine);
     z-index: 1;
   }
 
-  .map-workspace :is(.map-mode, .map-rail, .map-provider-badges > *) {
+  .map-workspace[data-sidebar-collapsed='true'] .map-sidebar {
+    visibility: hidden;
+    transform: translateX(-100%);
+    opacity: 0;
+  }
+
+  .map-workspace .map-mode {
+    left: var(--map-center);
+  }
+
+  .map-workspace :is(.map-mode, .map-rail, .map-reopen) {
     background: var(--map-glass);
     backdrop-filter: blur(16px);
     box-shadow: var(--map-shine);
     color: var(--ink);
   }
 
-  .map-workspace .map-provider-badges > * {
-    border: 0;
-    border-radius: 999px;
+  .map-workspace :is(.maplibregl-ctrl-bottom-left, .amap-logo, .amap-copyright) {
+    left: var(--map-credit-left) !important;
+    bottom: 14px !important;
+  }
+
+  .map-workspace .amap-copyright {
+    left: calc(var(--map-credit-left) + 74px) !important;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .map-workspace .map-sidebar {
+      transition: transform 180ms ease, opacity 180ms ease, visibility 180ms;
+    }
+
+    .map-workspace :is(.maplibregl-ctrl-bottom-left, .amap-logo, .amap-copyright) {
+      transition: left 180ms ease;
+    }
   }
 
   .map-workspace button.map-option:focus-visible {
@@ -4071,42 +4076,16 @@ html.dark .map-workspace .maplibregl-ctrl-attrib a {
   touch-action: pan-y;
 }
 
-.map-workspace :deep(.map-float-btn),
-.map-workspace :deep(button.map-float-btn) {
-  background: var(--surface) !important;
-  background-color: var(--surface) !important;
-  color: var(--ink) !important;
-  border: 1px solid var(--line) !important;
-  box-shadow: 0 2px 12px rgb(0 0 0 / 18%) !important;
-  --ui-bg: var(--surface);
-  --ui-text: var(--ink);
-  --ui-border: var(--line);
+.map-workspace .map-float-btn {
+  color: var(--ink);
+  background: var(--map-glass);
+  backdrop-filter: blur(16px);
+  border-radius: 50%;
+  box-shadow: var(--map-shine);
 }
 
-.map-workspace :deep(.map-float-btn:hover),
-.map-workspace :deep(button.map-float-btn:hover) {
-  background: var(--surface-sunken) !important;
-  background-color: var(--surface-sunken) !important;
-}
-
-.map-workspace :deep(.map-float-btn:disabled),
-.map-workspace :deep(button.map-float-btn:disabled) {
-  background: var(--surface) !important;
-  opacity: 0.75;
-}
-
-.map-workspace :deep(.map-float-btn .iconify),
-.map-workspace :deep(.map-float-btn svg),
-.map-workspace :deep(.map-float-btn [class*="i-lucide"]) {
-  color: var(--ink) !important;
-  opacity: 1 !important;
-}
-
-/* At 320px the provider badge and centered view switch share the same row. */
-@media (max-width: 359px) {
-  .map-workspace .map-provider-badges {
-    padding-top: 3.25rem;
-  }
+.map-workspace .map-float-btn:hover {
+  background: var(--surface-sunken);
 }
 
 @media (max-width: 767px) {
@@ -4116,9 +4095,7 @@ html.dark .map-workspace .maplibregl-ctrl-attrib a {
 
   /* 地图延伸到悬浮顶栏下方，抽屉的测量范围仍从顶栏下沿开始。 */
   main.map-page:has(.map-workspace[data-campus-3d='off']) {
-    margin-top: calc(-1 * var(--header-height));
     padding-top: var(--header-height);
-    height: 100dvh;
   }
 
   .map-workspace[data-campus-3d='off'] {
@@ -4171,41 +4148,6 @@ html.dark .map-workspace .maplibregl-ctrl-attrib a {
     display: grid;
     justify-items: start;
     gap: 3px;
-  }
-
-  .map-workspace .maplibregl-ctrl-bottom-left .maplibregl-ctrl {
-    margin: 0;
-    padding: 0 6px;
-    line-height: 17px;
-    font-size: 10px;
-    background: var(--map-glass);
-    backdrop-filter: blur(10px);
-    border-radius: 8px;
-  }
-
-  .map-workspace .maplibregl-ctrl-scale {
-    border-width: 0 1px 2px;
-    text-align: center;
-  }
-
-  .map-workspace .maplibregl-ctrl-bottom-left .maplibregl-ctrl-attrib {
-    box-sizing: border-box;
-    min-height: 20px;
-    padding-block: 0;
-  }
-
-  .map-workspace .maplibregl-ctrl-attrib-button {
-    width: 20px;
-    height: 20px;
-    background-size: 20px;
-  }
-
-  .map-workspace .maplibregl-ctrl-bottom-left > .maplibregl-ctrl-attrib.maplibregl-compact-show {
-    padding: 0 8px 0 22px;
-  }
-
-  .map-workspace .maplibregl-ctrl-attrib-inner {
-    line-height: 20px;
   }
 
   .map-category-scroll,
@@ -4526,23 +4468,8 @@ html.dark .map-workspace .maplibregl-ctrl-attrib a {
   z-index: calc(var(--z-overlay) + 2);
 }
 
-@media (max-width: 767px), (pointer: coarse) and (max-height: 560px) {
-  header:has(+ main.map-page .map-workspace[data-campus-3d='on']),
-  body:has(.map-workspace[data-campus-3d='on']) .shell-dock-root,
-  .map-workspace[data-campus-3d='on'] .campus-3d-switch-layer {
-    display: none;
-  }
-
-  main.map-page:has(.map-workspace[data-campus-3d='on']) {
-    height: 100dvh;
-  }
-
-  .map-workspace[data-campus-3d='on'] {
-    grid-template-columns: 1fr;
-  }
-
-  .map-workspace[data-campus-3d='on'] .campus-3d-layer {
-    inset: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
-  }
+body:has(.map-workspace[data-campus-3d='on']) :is(.shell-dock-root, [data-sheet-opener="settings"]),
+.map-workspace[data-campus-3d='on'] :is(.map-sidebar, .campus-3d-switch-layer) {
+  display: none;
 }
 </style>

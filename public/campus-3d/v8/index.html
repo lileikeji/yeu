@@ -1142,6 +1142,17 @@ window.mountCampusV8 = ({ viewer, spots, focus, state, redraw, labels, renderSea
   back.onclick = () => notify('campus3d:close')
   document.getElementById('transitLink').hidden = !embedded
   document.getElementById('transitLink').onclick = () => notify('campus3d:transit')
+  if (embedded) window.addEventListener('message', event => {
+    if (event.origin !== location.origin || event.source !== window.parent) return
+    const msg = event.data
+    if (msg?.type !== 'campus3d:theme') return
+    const style = document.documentElement.style
+    style.colorScheme = msg.dark ? 'dark' : 'light'
+    if (Number.isFinite(msg.header)) style.setProperty('--host-top', msg.header + 'px')
+    for (const key of ['surface', 'ink', 'muted', 'accent', 'highlight']) {
+      if (typeof msg[key] === 'string' && CSS.supports('color', msg[key])) style.setProperty('--' + key, msg[key])
+    }
+  })
   if (!viewer) {
     notify('campus3d:ready')
     return
@@ -1555,6 +1566,176 @@ body:not(:is([data-mode=campus],[data-mode=ground])) #playLaunch{display:none}
 }
 @media (max-width: 374px), (min-width: 761px) and (max-width: 935px), (max-height: 540px) {
   .weatherButton span { display: none }
+}
+
+:root {
+  --surface: Canvas;
+  --ink: CanvasText;
+  --muted: color-mix(in srgb, var(--ink) 76%, var(--surface));
+  --accent: var(--ink);
+  --highlight: color-mix(in srgb, var(--accent) 12%, transparent);
+  --green: var(--accent);
+  --mint: var(--highlight);
+  --light: var(--highlight);
+  --faint: var(--muted);
+  --sub: var(--muted);
+  --line: color-mix(in srgb, var(--ink) 15%, transparent);
+  --card: color-mix(in srgb, var(--surface) 86%, transparent);
+  --shadow: inset 0 1px color-mix(in srgb, var(--surface) 64%, transparent), 0 6px 22px rgb(0 0 0 / 13%);
+  --glass-top: calc(var(--host-top, env(safe-area-inset-top)) + 8px);
+  --glass-height: 56px;
+  --controls-top: calc(var(--glass-top) + var(--glass-height) + 12px);
+  color: var(--ink);
+}
+#workspace { height: 100% }
+#head {
+  position: fixed; inset: var(--glass-top) max(16px,env(safe-area-inset-right)) auto max(16px,env(safe-area-inset-left));
+  height: var(--glass-height); padding-inline: 8px; column-gap: 6px;
+}
+#head:has(#return2d:not([hidden])) #brand { display: none }
+#head #nav { height: 40px; gap: 2px; justify-content: safe center; overflow-x:auto; scrollbar-width:none }
+#nav button.active:after { display:none }
+#workspace #upper { top: var(--controls-top); left: 16px }
+#workspace #tools { right: max(16px,env(safe-area-inset-right)) }
+#head, #modal, #workspace :is(.uiCard,.group,.modeSwitch,.toc,.toolbox,.dockBox,.panelBox,.disc,.dpad,.pin,.locationBox,.roomBox,.miniBox,.roomPin,.floorPin,.chipHint,.mapSelection) {
+  background: var(--card); color: var(--ink); border: 1px solid var(--line); border-radius: 22px;
+  backdrop-filter: blur(20px) saturate(165%); box-shadow: var(--shadow);
+}
+#workspace #panel.mapSelection .locationBox { background: transparent; border: none; box-shadow: none; backdrop-filter: none }
+#head :is(button,a,kbd), #workspace :is(.tool,.group button,.modeSwitch button,.dpad button,.plain,.primary,.muted,.squareBtn), #modal .searchPills button {
+  color: var(--ink); border-color: var(--line); border-radius: 999px; background: transparent; box-shadow: none;
+}
+#head #campusActions :is(a,button), #head #searchOpen, #workspace :is(.stats,.primary,.muted,.squareBtn), #modal :is(.field,.searchPills button) {
+  background: var(--highlight); color: var(--accent); border-radius: 999px;
+}
+#workspace :is(.stats span,.stats b,.sectionLine,.sectionLine span,.floorsList svg,p,.pin svg,.disc svg,.panelBox small,.kicker,.crumb,.buildMenu strong,.seg button,.roomRow small,.legends),
+#modal :is(p,input,small,.dialogHead h2,.plain,.helpRow,.listHit,.field svg,.listHit svg) { color: var(--ink) }
+#workspace :is(.roomBox h2,.roomBox h2 small,.roomBox .row2,.miniHead,#mini small,.crumbCard button,.evidence) { color:var(--ink) }
+#workspace :is(.crumbCard button:hover,.evidence,.miniCampus:hover) { background:var(--highlight) }
+#workspace :is(.seg,.floorsList button>b,.drawerSearch,.roomRow:is(:hover,.selected,.hilite)),
+#modal :is(.noticeBox,.drawerSearch,.sqnum,kbd,.listHit:hover,.guideTile:hover,.placeTile:hover) { background: var(--highlight); color: var(--ink) }
+#modal { max-height: calc(100dvh - var(--glass-top) - 12px); margin-block: var(--glass-top) auto }
+#modal :is(input,.listHit) { background: transparent }
+#modal input::placeholder { color: var(--muted) }
+#modal .field:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--highlight) }
+#modal .field input { outline: none }
+#workspace #upper .beginWalk { background: color-mix(in srgb,var(--accent) 12%,var(--card)); color: var(--accent) }
+#workspace #tools .weatherButton, #head #rightHead .weatherButton { background: var(--highlight); color: var(--ink); border-radius:999px }
+#head #nav button:is(.active,:hover), #workspace :is(button.active,.tool:hover,.pin.hot,.pin:hover,.roomPin.selected), #tools #moreViews[aria-expanded=true] {
+  color: var(--accent); background: color-mix(in srgb,var(--accent) 14%,var(--card)); box-shadow: inset 0 0 0 1px var(--line);
+}
+body :focus-visible { outline: 2px solid var(--accent); outline-offset: -3px }
+@media (min-width:761px) {
+  #workspace #panel { top: var(--controls-top); left: 16px; max-height: calc(100% - var(--controls-top) - 88px) }
+  #workspace #panel.campusPanel { top: calc(var(--controls-top) + 58px) }
+  #workspace #tools { top: calc(50% + var(--controls-top) / 2); transform: translateY(-50%) }
+}
+@media (max-width:760px) {
+  :root { --glass-height: 96px }
+  #head {
+    grid-template-areas: "actions tools" "nav nav"; grid-template-columns: minmax(0,1fr) auto;
+    grid-template-rows: 44px 44px; align-content:center; left: max(10px,env(safe-area-inset-left)); right: max(10px,env(safe-area-inset-right));
+  }
+  #head #brand { display:none }
+  #head #campusActions { overflow-x:auto; white-space:nowrap; scrollbar-width:none }
+  #head #campusActions button { flex-shrink:0 }
+  #head #nav { justify-content: space-evenly }
+  #head #nav button { padding-inline: 6px }
+  #workspace #upper { left: 10px }
+  #workspace #tools { right: 10px; top: calc(var(--controls-top) + 62px); transform:none }
+  #workspace #panel.campusPanel { top:auto; bottom: calc(12px + var(--safeB)); max-height: calc(100% - var(--controls-top) - 72px) }
+  #workspace #panel:not(.campusPanel) { max-height: calc(100% - var(--controls-top) - 85px) }
+  #workspace #floorRail { top: var(--controls-top); transform: none }
+}
+/* 嵌入页由宿主提供导航，空隙留给场景拖动。 */
+body:has(#return2d:not([hidden])) {
+  --edge: max(16px, env(safe-area-inset-left));
+  --right: max(16px, env(safe-area-inset-right));
+  --controls-top: var(--glass-top);
+  --next-row: calc(var(--glass-top) + 56px);
+  #head {
+    inset: var(--glass-top) var(--right) auto var(--edge);
+    height: 48px; display: block; padding: 0; background: none; border: none;
+    box-shadow: none; backdrop-filter: none; pointer-events: none;
+  }
+  #head :is(#nav,#rightHead,#campusActions > *) {
+    pointer-events: auto; background: var(--card); border: 1px solid var(--line);
+    border-radius: 999px; backdrop-filter: blur(20px) saturate(165%); box-shadow: var(--shadow);
+  }
+  #head #nav, #head #rightHead { position: absolute; top: 0; padding: 3px; height: 48px; gap: 2px }
+  #head #nav { left: 50%; transform: translateX(-50%); max-width: 40vw }
+  #head #rightHead { right: 0 }
+  #head #rightHead button { min-width:40px; height:40px; border-radius:50px }
+  #head #searchOpen { order:-1; width:40px; justify-content:center; padding:0; background:transparent }
+  #searchOpen :is(span,kbd) { display:none }
+  #head #campusActions { position:fixed; top:var(--next-row); right:var(--right); gap:6px; overflow:visible }
+  #head #campusActions :is(a,button) { padding-inline: 10px; min-height:40px; font-size:13px }
+  #head #campusActions #return2d { position:fixed; left:var(--edge); top:var(--glass-top); width:90px; height:46px }
+  #head #campusActions #desktopDownload { display:inline-flex; order:1 }
+  #head #campusActions :is(button,a):hover { background:var(--surface) }
+  #workspace #upper { left:var(--edge); gap:6px }
+  #workspace #upper:has(.beginWalk) { left:calc(var(--edge) + 98px) }
+  #workspace #upper :is(.toc,.group button) { padding-inline:9px; min-width:0 }
+  #workspace #upper:has(.crumbCard) { top:var(--next-row) }
+  #workspace #mini { top:calc(var(--next-row) + 50px); right:calc(var(--right) + 66px) }
+  @media (min-width:761px) {
+    &[data-mode=room] #stick { bottom:calc(250px + var(--safeB)) }
+  }
+  #workspace #panel { top:var(--next-row); max-height:calc(100% - var(--next-row) - 80px) }
+  #workspace #tools { top:calc(50% + var(--next-row) / 2); max-height:calc(100% - var(--next-row) - 62px) }
+  #campusWeather { top:var(--next-row); background:var(--card); color:var(--ink); border-color:var(--line); backdrop-filter:blur(20px) saturate(165%) }
+  #campusWeather :is(dt,footer,a,#weatherStatus) { color:var(--ink) }
+  #campusWeather #weatherRefresh { background:var(--highlight); color:var(--accent) }
+  #playHUD { top: var(--glass-top) }
+  @media (max-width: 1240px) {
+    #workspace #upper:has(.beginWalk) { left:var(--edge); top:var(--next-row) }
+    #workspace #panel.campusPanel { top:calc(var(--next-row) + 56px); max-height:calc(100% - var(--next-row) - 124px) }
+  }
+  @media (min-width: 761px) and (max-height: 580px) {
+    #workspace #tools { top: calc(var(--next-row) + 48px); transform: none; overflow-y: auto }
+    #workspace #panel.campusPanel { max-height: calc(100% - var(--next-row) - 68px) }
+  }
+  @media (max-width: 760px) {
+    --edge: max(10px, env(safe-area-inset-left));
+    --right: max(10px, env(safe-area-inset-right));
+    --next-row: calc(var(--glass-top) + 52px);
+    #head #campusActions { inset:auto auto calc(10px + var(--safeB)) var(--edge) }
+    &:has(#dock:not(:empty)) #head #campusActions {
+      top:var(--next-row); bottom:auto; gap:3px;
+      :is(a,button):not(#return2d) { padding-inline:6px; font-size:12px }
+    }
+    #head #campusActions #return2d { width:74px; height:44px; padding-inline:5px }
+    #head #campusActions svg { display:none }
+    #head #rightHead { height:44px; gap:0; padding:1px }
+    #head #rightHead button { display:flex; width:38px; min-width:38px; padding:0 }
+    #head #rightHead .weatherButton span { display:none }
+    #head #nav { left:auto; right:0; top:52px; transform:none; max-width:46vw; height:44px; padding:1px }
+    #head #nav button[data-key] { font-size:0; gap:0; width:42px; height:40px; padding:0 }
+    #head #nav button[data-key] svg { display:block; width:18px; height:18px }
+    #workspace #upper:has(.beginWalk) { gap:5px }
+    #workspace #upper .toc[data-act=index] { position:absolute; left:80px; top:-52px; white-space:nowrap; min-height:44px; padding-inline:8px }
+    #workspace #upper .group { padding:1px }
+    #workspace #upper .group button { width:41px; min-height:40px; padding:0 }
+    #workspace #upper .beginWalk { width:44px; min-height:44px; padding:0 }
+    #workspace #upper .beginWalk span { display:none }
+    #workspace #panel.campusPanel { top:auto; bottom:calc(60px + var(--safeB)); max-height:calc(100% - var(--next-row) - 120px) }
+    #workspace #tools { top:calc(var(--next-row) + 58px); right:var(--right) }
+    #workspace #panel:not(.campusPanel) { top:auto }
+    #workspace #floorRail { top:calc(var(--next-row) + 54px); max-width:calc(100% - 84px) }
+    #workspace #upper:has(.crumbCard) { top:calc(var(--next-row) + 52px); max-width:calc(100% - 78px) }
+    #workspace #mini { top:calc(var(--next-row) + 115px); left:var(--edge) }
+  }
+  @media (max-width:359px) {
+    #workspace #upper .toc[data-act=index] { font-size:0; width:44px; gap:0 }
+    #workspace #upper .group button { width:35px }
+    #head #nav button[data-key] { width:38px }
+  }
+}
+@media (prefers-reduced-transparency:reduce) {
+  :root { --card: var(--surface) }
+}
+@media (prefers-reduced-motion:reduce) {
+  #head *, #workspace :not(canvas), #modal * { transition: none !important; animation: none !important }
 }
 </style></head>
 <body>
