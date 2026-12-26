@@ -345,7 +345,7 @@ export function useMapBusPositions(options: {
 
   async function refresh(): Promise<void> {
     if (stopped) return
-    const current = generation
+    const current = ++generation
     try {
       const data = await plainFetch<BusPositionsResponse>(BUS_POSITIONS_API_PATH)
       if (stopped || current !== generation) return
@@ -373,7 +373,7 @@ export function useMapBusPositions(options: {
       if (timer !== null) globalThis.clearInterval(timer)
       if (motionTimer !== null) globalThis.clearInterval(motionTimer)
     })
-  }, { immediate: true }))
+  }, { immediate: true, flush: 'sync' }))
 
   onBeforeUnmount(() => {
     renders.clear()

@@ -1711,7 +1711,7 @@ const {
   focusTransitStop,
   focusTransitVehicleFromPanel,
   startTransitLive,
-  stopTransitLive,
+  disposeTransit,
   closeVehicleDetails
 } = useMapTransit({
   paused: computed(() => campus3dActive.value || pageHidden.value),
@@ -1818,7 +1818,7 @@ watch(mapProvider, (provider, previous) => {
 })
 
 onBeforeUnmount(() => {
-  stopTransitLive()
+  disposeTransit()
   cancelMapRouteSync()
   cancelNativeSearch()
   clearWalkingRoute()
@@ -2063,13 +2063,13 @@ watch([mobileSheetState, mapSheetView, transitDrawerOpen, displaySettingsOpen], 
 })
 
 function openTransitSheet(): void {
-  if (!transitLinesOpen.value) toggleTransitLines()
+  if (!transitLinesOpen.value) void toggleTransitLines()
+  else if (!transitLive.value) void startTransitLive()
   // 手机上面板内已经有 transit 视图；原浮层是 absolute z-50，留着会把地图整块盖住。
   if (!panelIsDesktop.value) transitPanelOpen.value = false
   mapSheetView.value = 'transit'
   mobileSheetState.value = 'half'
   transitDrawerOpen.value = false
-  if (transitLinesOpen.value && !transitLive.value) startTransitLive()
   pushSheetHistoryLayer()
 }
 
