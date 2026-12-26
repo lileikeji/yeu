@@ -223,16 +223,18 @@ onMounted(() => {
 <template>
   <NoticeListShell v-model="listOpen" :mobile="mobile" :title="modalTitle" :description="modalDescription">
     <template #trigger>
-      <UIcon name="i-lucide-bell" class="size-5" />
-    <span
-      v-if="unreadCount"
-      class="absolute right-0.5 top-0.5 grid min-h-4 min-w-4 place-items-center rounded-full bg-amber-600 px-1 text-[10px] font-bold leading-4 text-white ring-2 ring-white"
-      :aria-label="`${unreadCount} 条未读公告`"
-    >{{ unreadCount > 99 ? '99+' : unreadCount }}</span>
+      <span class="relative grid size-10 place-items-center">
+        <UIcon name="i-lucide-bell" class="size-5" />
+        <span
+          v-if="unreadCount"
+          class="absolute right-0 top-0 grid min-h-4 min-w-4 place-items-center rounded-full bg-amber-600 px-1 text-[10px] font-bold leading-4 text-white ring-2 ring-white"
+          :aria-label="`${unreadCount} 条未读公告`"
+        >{{ unreadCount > 99 ? '99+' : unreadCount }}</span>
+      </span>
     </template>
       <div
         v-if="notices.length || activities.length"
-        class="max-h-[min(72dvh,42rem)] space-y-2 overflow-y-auto overscroll-y-contain px-4 pb-4 pr-1 sm:px-5 sm:pb-5"
+        class="max-h-[min(72dvh,42rem)] space-y-2 overflow-x-hidden overflow-y-auto overscroll-y-contain px-4 pb-4 pr-1 sm:px-5 sm:pb-5"
       >
         <section
           v-if="activities.length"
