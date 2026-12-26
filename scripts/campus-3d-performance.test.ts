@@ -104,6 +104,11 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
     'assets/road29.texture': '36e3aa0b9a39a8eccd1d8ed5d8499a80d2d6fac59adfb2aa56faabf39b83aac1',
     'assets/street43.bin': 'e7cae963cccb891a71bf5d432298b655c0ad0cf28a2ec7e3e2d62e24d87d62a2',
     'assets/survey28.texture': 'ffe121951847bbb1c8634980ed0ecce3949d2258ac439a01c6b0445472376fda',
+    'landmarks/jilong_hall.glb.gz': '35e2cbc28bdd93f02c04c5769867b0a3f515b28769ff5b24ce945bffb3ba6b59',
+    'landmarks/library.glb.gz': '971135e05b679d8697573f0edcfff044b6942f28da657fd25f7da055f9578662',
+    'landmarks/puzhao_auditorium.glb.gz': '3d927afe77241d6003a6c51f669f287de1059066000fcc60d5f61e5d43aae039',
+    'landmarks/puzhao_bridge.glb.gz': '47e4de3d6aaaf40ef4cbfa5c64e24a42fb24ee5457195059c539267be578e9b5',
+    'landmarks/rainbow_bridge.glb.gz': 'b4b6dd26344cecbcdf5a4cb5a9fa9ece14f246c6f7c30a19690b917931a425b7',
     'south/lights.json': '2d4a57319854471a6c115356cfc450aa16d5a5e9596f2c8f4af49c9ecfc25ec8',
     'south/south.glb.gz': '4cd8a8373bf6aa25da22ba80502f2c3ba22b3d0f41d81da1cfb46d1a8374ee17'
   }
@@ -114,8 +119,8 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
   }
   // 两个入口的机器可读清单均需覆盖发布脚本中的全部对象。
   for (const entry of [page, readFileSync(root + 'south/south.js', 'utf8')]) {
-    const release = entry.match(/\/\* campus-objects v8r56 (\[.*?\]) \*\//)
-    assert.ok(release, '缺少 v8r56 对象清单')
+    const release = entry.match(/\/\* campus-objects v8r57 (\[.*?\]) \*\//)
+    assert.ok(release, '缺少 v8r57 对象清单')
     assert.deepEqual(JSON.parse(release[1]!), Object.keys(hashes))
   }
   for (const script of ['scripts/optimize-campus-v8.mjs', 'scripts/warm-cdn.sh']) {
@@ -126,14 +131,14 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
 
 test('第 55 轮航拍、湖面、路网和南门使用同一不可变资源目录', () => {
   for (const folder of ['assets', 'south']) {
-    assert.ok(page.includes(`https://cdn.huiliyill.cn/campus-3d/v8r56/${folder}/`))
+    assert.ok(page.includes(`https://cdn.huiliyill.cn/campus-3d/v8r57/${folder}/`))
   }
-  assert.ok(page.includes('./south/south.js?v=v8r56'))
+  assert.ok(page.includes('./south/south.js?v=v8r57'))
   assert.ok(page.includes("['outside','landscape','grade','street43','aerial55','lake55'].map(loadPack)"))
   assert.ok(page.includes('new Pr("aerial55",aerial)'))
   const aerial = inflateSync(readFileSync(root + 'assets/aerial55.bin'))
   assert.equal(JSON.parse(aerial.subarray(4, 4 + aerial.readUInt32LE()).toString()).uses.length, 43)
-  assert.ok(readFileSync(root + 'south/south.js', 'utf8').includes('v8r56'))
+  assert.ok(readFileSync(root + 'south/south.js', 'utf8').includes('v8r57'))
   assert.ok(page.includes('new Pr("street43",street)'))
   const street = inflateSync(readFileSync(root + 'assets/street43.bin'))
   const header = JSON.parse(street.subarray(4, 4 + street.readUInt32LE()).toString())

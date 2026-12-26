@@ -12,7 +12,7 @@ let html = readFileSync(join(input, 'index.html'), 'utf8').replaceAll('\r\n', '\
 const south = readFileSync(join(input, 'south/south.js'), 'utf8').replaceAll('\r\n', '\n')
 
 if (existsSync(join(input, 'assets/street43.bin'))) {
-  const version = 'v8r56'
+  const version = 'v8r57'
   const objects = [
     'assets/aerial55.bin',
     'assets/atlas.texture',
@@ -26,6 +26,11 @@ if (existsSync(join(input, 'assets/street43.bin'))) {
     'assets/road29.texture',
     'assets/street43.bin',
     'assets/survey28.texture',
+    'landmarks/jilong_hall.glb.gz',
+    'landmarks/library.glb.gz',
+    'landmarks/puzhao_auditorium.glb.gz',
+    'landmarks/puzhao_bridge.glb.gz',
+    'landmarks/rainbow_bridge.glb.gz',
     'south/lights.json',
     'south/south.glb.gz'
   ]
