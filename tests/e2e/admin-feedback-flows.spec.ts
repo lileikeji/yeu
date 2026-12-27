@@ -144,6 +144,17 @@ test.beforeEach(async ({ page, baseURL }) => {
   await page.route(url => /^https?:$/.test(url.protocol) && url.origin !== origin, route => route.abort())
 })
 
+test('后台地点拾取器保留原生缩放和指北控件', async ({ page }) => {
+  test.skip(page.viewportSize()!.width < 768)
+  await loginAdmin(page, '/admin')
+  await page.getByRole('link', { name: '新增地点', exact: true }).click()
+  const picker = page.getByLabel('地点坐标拾取地图')
+  await expect(picker.locator('.maplibregl-canvas')).toBeVisible()
+  for (const control of ['zoom-in', 'zoom-out', 'compass']) {
+    await expect(picker.locator('.maplibregl-ctrl-' + control)).toBeVisible()
+  }
+})
+
 test('管理员可登录、编辑、发布、公开检索并下线受控内容', async ({ page }, testInfo) => {
   const fixture = E2E_DRAFT_CONTENT.find(item => item.project === testInfo.project.name)
   if (!fixture) throw new Error(`缺少 ${testInfo.project.name} 的 E2E 内容夹具`)

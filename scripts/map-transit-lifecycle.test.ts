@@ -23,7 +23,7 @@ const { createApp } = createRenderer({
 })
 
 const lines = { fetchedAt: '2026-01-01', lines: [
-  { id: '1', line: 'K2', from: '校门', to: '车站', stops: [], polyline: [] }
+  { id: '1', line: 'K2', from: '校门', to: '车站', stops: [], polyline: [] as number[][] }
 ] }
 function snapshot(second: number) {
   const vehicle = { plate: 'K2-1', point: [118.6, 25 + second / 1000], nextStation: '站' + second }
@@ -82,6 +82,41 @@ function mountTransit(t: TestContext) {
   })
   return { transit, unmount, paused, route, requests, buses, departures, flyToPoint, setTransitVehicles, pending, scheduled }
 }
+
+test('首包等待期间切后台，恢复后只打开并聚焦一次，后续恢复不抢镜头', async t => {
+  const { transit, paused, route, flyToPoint } = mountTransit(t)
+  const opening = transit.toggleTransitLines()
+  paused.value = true
+  route.resolve({ ...lines, lines: [{ ...lines.lines[0]!, polyline: [[118.5, 25], [118.7, 25]] }] })
+  await opening
+  assert.equal(transit.transitPanelOpen.value, false)
+  assert.equal(flyToPoint.mock.callCount(), 0)
+  paused.value = false
+  await nextTick()
+  assert.equal(transit.transitPanelOpen.value, true)
+  assert.equal(flyToPoint.mock.callCount(), 1)
+  assert.equal(flyToPoint.mock.calls[0]!.arguments[1], 12)
+  transit.transitPanelOpen.value = false
+  paused.value = true
+  paused.value = false
+  await nextTick()
+  assert.equal(transit.transitPanelOpen.value, false)
+  assert.equal(flyToPoint.mock.callCount(), 1)
+})
+
+test('首包等待期间切入三维收起面板，返回二维仅恢复线路', async t => {
+  const { transit, paused, route, flyToPoint } = mountTransit(t)
+  const opening = transit.toggleTransitLines()
+  paused.value = true
+  transit.closeTransitPanel()
+  route.resolve({ ...lines, lines: [{ ...lines.lines[0]!, polyline: [[118.5, 25]] }] })
+  await opening
+  paused.value = false
+  await nextTick()
+  assert.equal(transit.transitFetchedAt.value, lines.fetchedAt)
+  assert.equal(transit.transitPanelOpen.value, false)
+  assert.equal(flyToPoint.mock.callCount(), 0)
+})
 
 test('线路首包在页面卸载后到达，不能打开图层或重启定时器', async t => {
   const { transit, unmount, route, scheduled, pending } = mountTransit(t)

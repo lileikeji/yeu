@@ -425,7 +425,7 @@ function setCampus3dActive(next: boolean): void {
     campus3dMounted.value = true
     campus3dActive.value = true
     busPanelOpen.value = false
-    transitPanelOpen.value = false
+    closeTransitPanel()
     displaySettingsOpen.value = false
     mobileSheetState.value = 'collapsed'
     return
@@ -1707,6 +1707,7 @@ const {
   toggleBasemapLabels,
   toggleSpeedBumps,
   toggleTransitLines,
+  closeTransitPanel,
   changeTransitLine,
   changeTransitDirection,
   focusTransitStop,
@@ -2125,15 +2126,19 @@ function handleSheetPopState(): void {
 
 function handleSheetKeydown(event: KeyboardEvent): void {
   // 别的控件（手动起点弹层、显示设置、输入法组词）先吃掉 Esc 时不再连带收面板。
-  if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return
-  if (manualStartOpen.value || displaySettingsOpen.value) return
+  if (event.key === 'Escape' && !event.isComposing) handleSheetCancel(event)
+}
+
+function handleSheetCancel(event: Event): void {
+  if (manualStartOpen.value || displaySettingsOpen.value || event.defaultPrevented) return
   // 点位浮窗优先吃掉 Esc：否则面板会被抬回半屏，卡片随 watcher 直接消失且焦点丢在 body。
   if (pinSelection.value) {
     event.preventDefault()
     dismissPinPopover()
     return
   }
-  handleSheetBack()
+  const action = handleSheetBack()
+  if (action === 'close-drawer' || action === 'to-sections') event.preventDefault()
 }
 
 // 离开地图页时把守卫层标记作废：SPA 删不掉已压入的历史条目，但可以让它退化成一条普通记录，
@@ -2449,6 +2454,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
       :state="mobileSheetState"
       :place-id="selectedPoi?.id"
       @closed="restoreSheetFocus"
+      @cancel="handleSheetCancel"
       @close="closeMapSheet"
       @snap="mobileSheetState = $event"
     >
@@ -3112,6 +3118,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
       >
         <div
           ref="mapElement"
+          data-show-navigation-control="false"
           tabindex="-1"
           class="h-full w-full outline-none"
         />

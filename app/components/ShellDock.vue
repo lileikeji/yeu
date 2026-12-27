@@ -318,7 +318,7 @@ onMounted(() => {
   font-weight: 600;
 }
 
-.shell-dock-root button {
+.shell-dock-root :is(button, .shell-dock-fallback a) {
   position: relative;
   display: flex;
   align-items: center;
@@ -329,7 +329,7 @@ onMounted(() => {
   cursor: pointer;
 }
 
-.shell-dock-root button:focus-visible {
+.shell-dock-root :is(button, .shell-dock-fallback a):focus-visible {
   outline: 2px solid currentColor;
   outline-offset: -3px;
 }

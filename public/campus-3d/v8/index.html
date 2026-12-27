@@ -2,6 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
+<script>if(window.parent!==window && new URLSearchParams(location.search).get('embed')==='1') document.documentElement.setAttribute('data-embed','')</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#103f37">
 <meta name="color-scheme" content="light">
@@ -1125,7 +1126,7 @@ function mountCampusWeather(viewer, state, tools, T) {
 }
 
 window.mountCampusV8 = ({ viewer, spots, focus, state, redraw, labels, renderSearch, close, mouse, touch, icon, toast }) => {
-  const embedded = window.parent !== window && new URLSearchParams(location.search).get('embed') === '1'
+  const embedded = document.documentElement.hasAttribute('data-embed')
   const notify = (type, payload) => {
     if (embedded) window.parent.postMessage({ type, ...payload }, location.origin)
   }
@@ -1426,9 +1427,11 @@ window.mountCampusV8 = ({ viewer, spots, focus, state, redraw, labels, renderSea
   hudObserver.observe(dialog, { attributeFilter: ['open'] })
   syncHud()
 
+  let reportedNight = null
   function syncNight() {
     const evening = Boolean(state.evening)
-    if (document.body.hasAttribute('data-night') === evening) return
+    if (reportedNight === evening) return
+    reportedNight = evening
     document.body.toggleAttribute('data-night', evening)
     notify('campus3d:night', { evening })
   }

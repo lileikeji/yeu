@@ -203,6 +203,44 @@ test('浅色宿主直入三维夜景时，更多按钮首次展开前已有深�
   }
 })
 
+test('独立三维校园保留原始顶栏与画布布局', async ({ page }) => {
+  test.skip(isNarrow(page.viewportSize()?.width))
+  const errors: string[] = []
+  page.on('pageerror', error => errors.push(error.message))
+  await page.goto('/campus-3d/v8/')
+  await expect(page.locator('#head')).toHaveCSS('position', 'relative')
+  await expect(page.locator('#brand')).toBeVisible()
+  await expect(page.locator('#return2d')).toBeHidden()
+  await expect(page.locator('.pin').first()).toBeAttached({ timeout: 20000 })
+  const head = (await page.locator('#head').boundingBox())!
+  expect((await page.locator('#workspace').boundingBox())!.y).toBeGreaterThanOrEqual(head.y + head.height)
+  expect(errors).toEqual([])
+})
+
+test('从夜景进入叮叮车再返回白天，宿主同步新场景的初始昼夜', async ({ page }) => {
+  test.skip(isNarrow(page.viewportSize()?.width))
+  test.slow()
+  await page.route('https://api.open-meteo.com/v1/forecast**', route => route.abort())
+  await page.goto('/map?view=3d')
+  const frame = page.frameLocator('.campus-3d-frame')
+  const more = page.getByRole('button', { name: '校园更多操作' })
+  await expect(more).toBeVisible({ timeout: 20000 })
+  if (!await frame.locator('body[data-night]').count()) {
+    await frame.locator('#tools [data-act=evening]').evaluate(el => (el as HTMLButtonElement).click())
+  }
+  await expect(page.locator('.campus-actions')).toHaveClass(/night/)
+  await more.click()
+  await page.getByRole('menuitem', { name: '叮叮车' }).click()
+  // 叮叮车模型独立部署。从实际载入的同源子窗口发送就绪和返回消息，重建精细校园。
+  await frame.locator('#ride').evaluate(() => {
+    window.parent.postMessage({ type: 'campus3d:ready' }, location.origin)
+    window.parent.postMessage({ type: 'campus3d:campus' }, location.origin)
+  })
+  await expect(more).toBeVisible({ timeout: 20000 })
+  await expect(frame.locator('body')).not.toHaveAttribute('data-night')
+  await expect(page.locator('.campus-actions')).not.toHaveClass(/night/)
+})
+
 test('地点详情滚动时标题与玻璃外框固定', async ({ page }) => {
   test.skip(isNarrow(page.viewportSize()?.width))
   await page.goto('/map')
@@ -527,6 +565,7 @@ test('桌面导航、地图模式、工具栏与设置随主题变化，版权�
   await page.goto('/map')
   await expect(page.locator('.shell-dock-root')).toHaveCount(0)
   await expect(page.locator('.map-zoom-dock')).toBeVisible()
+  await expect(page.locator('.maplibregl-ctrl-zoom-in, .maplibregl-ctrl-compass')).toHaveCount(0)
   for (const [width, height] of [[1280, 800], [1440, 900]] as const) {
     await page.setViewportSize({ width, height })
     const [header, sidebar, scale, rail, zoom] = await Promise.all(
@@ -666,7 +705,6 @@ test('设置面板先消费浏览器返回并将焦点归还顶栏', async ({ pa
 
 test('搜索框键盘遍历建议并回车选中，版权距视口底部 8px', async ({ page }) => {
   test.skip(!isNarrow(page.viewportSize()?.width))
-  await page.clock.install()
   await page.goto('/map')
   await page.getByRole('button', { name: '搜索地图' }).click()
   const input = page.getByRole('combobox', { name: '搜索地点' })
@@ -680,16 +718,31 @@ test('搜索框键盘遍历建议并回车选中，版权距视口底部 8px', a
   const credits = page.locator('.maplibregl-ctrl-bottom-left')
   await expect(credits).toBeVisible()
   await expect.poll(() => credits.evaluate(el => Math.round(innerHeight - el.getBoundingClientRect().bottom))).toBe(8)
-  // 输入与键盘选择期间暂停计时，慢设备也能在防抖前选中首项。
-  await page.clock.pauseAt(new Date(Date.now() + 1000))
+  // 刷新同一条地点记录的名称，等待建议实际重绘而非只等防抖计时器。
+  await input.fill('E2E')
+  await expect(options.first()).toContainText('E2E')
+  await input.press('ArrowDown')
+  await expect(input).toHaveAttribute('aria-activedescendant', 'map-suggestion-0')
+  await page.context().route(url => url.pathname === '/api/public/places', async route => {
+    const response = await route.fetch()
+    const json = await response.json()
+    const place = json.items.find((item: { id: string }) => item.id === 'e2e-published-place')
+    place.name = 'E2E 更新服务点'
+    await route.fulfill({ json })
+  })
+  await page.evaluate(async () => {
+    type App = { $nuxt: { callHook(name: string, keys: string[]): Promise<void> } }
+    const root = document.getElementById('__nuxt') as HTMLElement & { __vue_app__: App }
+    await root.__vue_app__.$nuxt.callHook('app:data:refresh', ['public-places-all'])
+  })
+  await expect(options.first()).toHaveText('E2E 更新服务点')
+  await expect(input).toHaveAttribute('aria-activedescendant', 'map-suggestion-0')
+  await expect(options.first()).toHaveAttribute('aria-selected', 'true')
+  await expect(input).toBeFocused()
   await input.fill('图书馆')
   await expect(options.first()).toContainText('图书馆')
   await expect(input).not.toHaveAttribute('aria-activedescendant')
   await input.press('ArrowDown')
-  await expect(input).toHaveAttribute('aria-activedescendant', 'map-suggestion-0')
-  // 跨过原生搜索的 320ms 防抖，刷新同一组建议不能丢失键盘选中态。
-  await page.clock.resume()
-  await page.waitForTimeout(450)
   await expect(input).toHaveAttribute('aria-activedescendant', 'map-suggestion-0')
   await expect(options.first()).toHaveAttribute('aria-selected', 'true')
   await expect(input).toBeFocused()
@@ -724,11 +777,13 @@ test('玻璃分包阻断时桌面导航和移动抽屉依然可用', async ({ pa
   await expect(page).toHaveURL(/\/procedures$/)
   await page.setViewportSize({ width: 375, height: 812 })
   const fallback = page.locator('.shell-dock-fallback')
-  await expect(fallback.getByRole('button')).toHaveCount(4)
+  await expect(fallback.getByRole('link')).toHaveCount(4)
   const failed = page.waitForEvent('requestfailed', request => request.url().endsWith('/' + chunk))
   release()
   await failed
-  await fallback.getByRole('button', { name: '地图' }).click()
+  const mapLink = fallback.getByRole('link', { name: '地图' })
+  await expect(mapLink).toHaveAttribute('href', '/map')
+  await mapLink.click()
   await expect(page).toHaveURL(/\/map$/)
   const overview = page.getByRole('button', { name: '展开我的地图' })
   const dialog = page.locator('.map-sheet-fallback')
@@ -750,6 +805,9 @@ test('玻璃分包阻断时桌面导航和移动抽屉依然可用', async ({ pa
   await overview.click()
   await page.getByRole('button', { name: '查看校外公交实时查询' }).click()
   await checkDialog(400)
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveAttribute('data-view', 'sections')
+  await checkDialog(352)
   await dialog.getByRole('button', { name: '关闭', exact: true }).click()
   await expect(overview).toBeFocused()
   const settings = page.getByRole('button', { name: '打开地图显示设置' })

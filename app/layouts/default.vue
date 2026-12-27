@@ -260,7 +260,7 @@ watch(isMapPage, (onMap) => {
             class="justify-center min-h-10 min-w-10 md:min-h-11 md:min-w-11"
             :class="isHomePage ? 'hidden md:inline-flex' : 'inline-flex'"
           />
-          <div v-if="!mobileShell || isHomePage" class="header-menu" :class="{ 'max-md:hidden': !mobileShell }">
+          <div v-if="!mobileShell || !isMapPage" class="header-menu" :class="{ 'max-md:hidden': !mobileShell }">
             <GlassMenu v-if="GlassMenu" mode="dropdown" :items="menuItems" align="end" @select="selectAction">
               <template #trigger>
                 <UIcon :name="mobileShell ? 'i-lucide-menu' : 'i-lucide-ellipsis'" />
@@ -545,11 +545,6 @@ watch(isMapPage, (onMap) => {
   line-height: 1;
 }
 
-.header-account-btn[aria-current='page'] .header-account-avatar {
-  background: color-mix(in srgb, var(--surface) 18%, transparent);
-  color: var(--surface);
-}
-
 .header-account-dot {
   position: absolute;
   right: -1px;
@@ -559,10 +554,6 @@ watch(isMapPage, (onMap) => {
   border-radius: 999px;
   background: var(--color-success-500);
   box-shadow: 0 0 0 2px var(--surface);
-}
-
-.header-account-btn[aria-current='page'] .header-account-dot {
-  box-shadow: 0 0 0 2px var(--ink);
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -769,7 +769,7 @@ test('AMap provider clusters 76 points, keeps names visible, plans walking route
     provider.fitToPois()
     assert.equal(map.fitCalls.at(-1)?.overlays.length, 77)
     assert.equal(map.fitCalls.at(-1)?.maxZoom, 17)
-    assert.deepEqual(map.fitCalls.at(-1)?.avoid, [168, 88, 72, 396])
+    assert.deepEqual(map.fitCalls.at(-1)?.avoid, [168, 72, 396, 88])
     assert.equal(provider.flyToPoi('poi-2'), true)
     assert.deepEqual(map.zoomCalls.at(-1), {
       zoom: 18,

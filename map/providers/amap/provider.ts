@@ -422,7 +422,7 @@ export class AMapProvider implements MapProvider {
     }
 
     const { top, right, bottom, left } = mapFitPadding(this.mapElement)
-    map.setFitView(overlays, false, [top, right, bottom, left], SINGLE_POI_ZOOM)
+    map.setFitView(overlays, false, [top, bottom, left, right], SINGLE_POI_ZOOM)
     // 手机竖屏可视高度很小，setFitView 会把整片区压到 13 级左右，
     // 屋顶图标会缩成一团、也点不到；这里兜到 16 级保证能看清能点。
     if (map.getZoom() < POI_MIN_ZOOM) map.setZoomAndCenter(POI_MIN_ZOOM, map.getCenter())

@@ -10,6 +10,7 @@ const props = defineProps<{
   placeId?: string
 }>()
 const emit = defineEmits<{
+  cancel: [event: Event]
   close: []
   closed: []
   snap: [state: MobileSheetState]
@@ -93,6 +94,7 @@ watch(content, (el, previous, cleanup) => {
     :data-view="settings ? 'settings' : view"
     :aria-label="title"
     :style="{ height: snap * viewport + 'px' }"
+    @cancel="!settings && emit('cancel', $event)"
     @close="emit('close')"
   >
     <div class="glass-sheet-frame">

@@ -116,6 +116,7 @@ export function useMapTransit(options: UseMapTransitOptions) {
   /** 只显示某个方向（空串 = 双向都画）。 */
   const transitSelectedDirection = ref<string>('')
   let disposed = false
+  let pendingOpen = false
   let epoch = 0
   let requestSeq = 0
   let appliedSeq = 0
@@ -141,29 +142,30 @@ export function useMapTransit(options: UseMapTransitOptions) {
     }))
   }
 
+  function closeTransitPanel(): void {
+    pendingOpen = false
+    transitPanelOpen.value = false
+  }
+
   async function toggleTransitLines(): Promise<void> {
     if (disposed || options.paused.value) return
     if (transitLinesOpen.value) {
       transitLinesOpen.value = false
-      transitPanelOpen.value = false
       mapProvider.value?.setTransitRoutes?.([])
       stopTransitLive()
       mapProvider.value?.fitToPois()
       return
     }
+    pendingOpen = true
     transitLinesOpen.value = true
-    const current = epoch
     await startTransitLive()
-    if (!transitActive() || current !== epoch) return
-    transitPanelOpen.value = true
-    focusTransitRoutes(visibleTransitRoutes.value)
   }
 
   /** 手机竖屏时两个面板都是全屏浮层，开一个就收另一个。 */
   function keepPanelsExclusive(next: 'bus' | 'transit'): void {
     if (typeof window === 'undefined' || window.innerWidth >= 768) return
     if (next === 'transit') busPanelOpen.value = false
-    else transitPanelOpen.value = false
+    else closeTransitPanel()
   }
 
   watch(transitPanelOpen, (open) => {
@@ -460,6 +462,7 @@ export function useMapTransit(options: UseMapTransitOptions) {
         transitFetchedAt.value = data.fetchedAt
       } catch {
         if (!transitActive() || current !== epoch) return
+        pendingOpen = false
         transitLinesOpen.value = false
         options.notify({ title: '公交线路加载失败', description: '可重试，或看交通指南线路图', color: 'error' })
         return
@@ -468,6 +471,11 @@ export function useMapTransit(options: UseMapTransitOptions) {
       }
     }
     if (!transitLiveTimer) mapProvider.value?.setTransitRoutes?.(visibleTransitRoutes.value)
+    if (pendingOpen) {
+      pendingOpen = false
+      transitPanelOpen.value = true
+      focusTransitRoutes(visibleTransitRoutes.value)
+    }
     void loadTransitDepartures()
     ensureAgeTimer()
     void refreshTransitLive()
@@ -495,6 +503,7 @@ export function useMapTransit(options: UseMapTransitOptions) {
   }, { flush: 'sync' })
 
   function stopTransitLive(): void {
+    closeTransitPanel()
     pauseTransitTimers()
     transitVehicleFocus.value = null
     mapProvider.value?.setTransitVehicles?.([])
@@ -567,6 +576,7 @@ export function useMapTransit(options: UseMapTransitOptions) {
     toggleBasemapLabels,
     toggleSpeedBumps,
     toggleTransitLines,
+    closeTransitPanel,
     changeTransitLine,
     changeTransitDirection,
     distanceLabel,

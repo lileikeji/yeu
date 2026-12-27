@@ -1,4 +1,5 @@
-:root {
+:where(html[data-embed]) {
+&:root {
   --surface: Canvas;
   --ink: CanvasText;
   --muted: color-mix(in srgb, var(--ink) 76%, var(--surface));
@@ -27,7 +28,6 @@
 #nav button.active:after { display:none }
 #workspace #upper { top: var(--controls-top); left: 16px }
 #workspace #tools { right: max(16px,env(safe-area-inset-right)) }
-body:has(#return2d[hidden]) #workspace :is(.pin,.roomPin,.floorPin),
 #head, #modal, #workspace :is(.uiCard,.group,.modeSwitch,.toc,.toolbox,.dockBox,.panelBox,.disc,.dpad,.locationBox,.roomBox,.miniBox,.chipHint,.mapSelection) {
   background: var(--card); color: var(--ink); border: 1px solid var(--line); border-radius: 22px;
   backdrop-filter: blur(20px) saturate(165%); box-shadow: var(--shadow);
@@ -62,7 +62,7 @@ body :focus-visible { outline: 2px solid var(--accent); outline-offset: -3px }
   #workspace #tools { top: calc(50% + var(--controls-top) / 2); transform: translateY(-50%) }
 }
 @media (max-width:760px) {
-  :root { --glass-height: 96px }
+  &:root { --glass-height: 96px }
   #head {
     grid-template-areas: "actions tools" "nav nav"; grid-template-columns: minmax(0,1fr) auto;
     grid-template-rows: 44px 44px; align-content:center; left: max(10px,env(safe-area-inset-left)); right: max(10px,env(safe-area-inset-right));
@@ -308,11 +308,12 @@ body:has(#return2d:not([hidden])) {
   }
 }
 @media (prefers-reduced-transparency:reduce) {
-  :root, body:has(#return2d:not([hidden])) { --card: var(--surface) }
+  &:root, body:has(#return2d:not([hidden])) { --card: var(--surface) }
   body:has(#return2d:not([hidden])) :is(#head,#workspace,#modal,#campusWeather,#head *,#workspace *) {
     backdrop-filter:none !important;
   }
 }
 @media (prefers-reduced-motion:reduce) {
   #head *, #workspace :not(canvas), #modal * { transition: none !important; animation: none !important }
+}
 }

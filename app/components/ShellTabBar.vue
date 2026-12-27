@@ -33,6 +33,12 @@ async function selectTab(key: string) {
   }
 }
 
+function selectFallback(event: MouseEvent, key: string): void {
+  if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+  event.preventDefault()
+  void selectTab(key)
+}
+
 // 重选当前栏目不触发更新事件。仅接受当前轨道内已聚焦的按钮，忽略拖动到其他标签的点击。
 function reselectTab(event: MouseEvent): void {
   if (event.defaultPrevented || pendingKey.value || !props.activeKey) return
@@ -76,16 +82,16 @@ function reselectTab(event: MouseEvent): void {
     class="shell-dock-fallback"
     :aria-label="label"
   >
-    <button
+    <NuxtLink
       v-for="item in items"
       :key="item.key"
-      type="button"
+      :to="item.to"
       :aria-current="item.key === (pendingKey ?? activeKey) ? 'page' : undefined"
-      @click="selectTab(item.key)"
+      @click.capture="selectFallback($event, item.key)"
     >
       <UIcon v-if="!compact" :name="item.icon" class="size-5" />
       {{ item.label }}
-    </button>
+    </NuxtLink>
     <button
       v-if="searchLabel"
       type="button"
@@ -114,7 +120,7 @@ function reselectTab(event: MouseEvent): void {
   box-shadow: 0 4px 16px rgb(var(--shadow-rgb) / 12%);
 }
 
-.shell-dock-fallback button {
+.shell-dock-fallback :is(a, button) {
   flex: 1;
   flex-direction: column;
   font-size: 11px;
@@ -220,7 +226,7 @@ function reselectTab(event: MouseEvent): void {
   aspect-ratio: 1;
 }
 
-.desktop-navigation :is(.bar-item, .shell-dock-fallback button) {
+.desktop-navigation :is(.bar-item, .shell-dock-fallback a) {
   position: relative;
   display: grid;
   place-items: center;
@@ -229,11 +235,11 @@ function reselectTab(event: MouseEvent): void {
   cursor: pointer;
 }
 
-.desktop-navigation :is(.bar-label, .shell-dock-fallback button) {
+.desktop-navigation :is(.bar-label, .shell-dock-fallback a) {
   font-size: 14px;
 }
 
-.desktop-navigation button:focus-visible {
+.desktop-navigation :is(a, button):focus-visible {
   outline: 2px solid var(--map-accent);
   outline-offset: -2px;
 }

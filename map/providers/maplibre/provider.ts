@@ -288,6 +288,9 @@ export class MapLibrePreviewProvider implements MapProvider {
     this.errorEventAttached = true
     map.addControl(new maplibre.AttributionControl({ compact: true }), 'bottom-left')
     map.addControl(new maplibre.ScaleControl({ unit: 'metric' }), 'bottom-left')
+    if (options.showNavigationControl ?? element.dataset.showNavigationControl !== 'false') {
+      map.addControl(new maplibre.NavigationControl(), 'top-right')
+    }
 
     await this.waitForLoad(map)
 

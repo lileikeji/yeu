@@ -194,6 +194,31 @@ test('桌面三岛独立悬浮，跨路由主导航保持居中', async ({ page 
   }
 })
 
+test('窄屏非首页保留分享入口，地图仍使用紧凑工具栏', async ({ page }) => {
+  test.skip(page.viewportSize()!.width >= 768)
+  for (const width of [375, 700]) {
+    await page.setViewportSize({ width, height: 812 })
+    for (const path of ['/feedback', '/map']) {
+      await page.goto(path)
+      const header = page.locator('.app-header-shell')
+      if (path === '/feedback') {
+        const menu = header.getByRole('button', { name: '打开菜单' })
+        await expect(menu).toHaveAttribute('data-glass-host', '')
+        await menu.click()
+        await expect(page.getByRole('menuitem', { name: '分享当前页面' })).toBeVisible()
+        await page.keyboard.press('Escape')
+      } else {
+        await expect(header.getByLabel('打开地图显示设置')).toBeVisible()
+      }
+      expect(await header.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0)
+      const brand = (await header.locator('.brand-island').boundingBox())!
+      const tools = (await header.locator('.header-tools').boundingBox())!
+      expect(brand.x + brand.width).toBeLessThanOrEqual(tools.x)
+      expect(Math.abs(brand.y + brand.height / 2 - tools.y - tools.height / 2)).toBeLessThan(1)
+    }
+  }
+})
+
 test('首页操作菜单可键盘关闭并切换模式', async ({ page }) => {
   const mobile = page.viewportSize()!.width < 768
   if (mobile) await page.setViewportSize({ width: 375, height: 812 })

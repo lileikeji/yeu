@@ -132,7 +132,7 @@ export interface AMapMap {
   getBounds(): AMapBounds
   /** 高德 2.0 的 center 同时接受 LngLat 实例与 [lng, lat] 元组。 */
   setZoomAndCenter(zoom: number, center: AMapPosition | AMapLngLat): void
-  setFitView(overlays?: AMapOverlay[], immediately?: boolean, avoid?: number[], maxZoom?: number): void
+  setFitView(overlays?: AMapOverlay[], immediately?: boolean, avoid?: [top: number, bottom: number, left: number, right: number], maxZoom?: number): void
 }
 
 export interface AMapPlacePoi {
