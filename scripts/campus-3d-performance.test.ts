@@ -119,6 +119,7 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
     'landmarks/campus_crosswalks.glb.gz': 'ac2e7e3efe248c00daef6edbb77c754d14ae5fa6d9b4795b703ca4b3e0fa936c',
     'landmarks/campus_gate.glb.gz': '1eeb0fc93f75cf4871480748ae03683c72f043200159c88cd448196d5e6061d1',
     'landmarks/campus_parking_fleet.glb.gz': '2fa85eb8bb116caf639b6b90009601b32f922593ffb820f4e9eeddc67eed445e',
+    'landmarks/campus_street_furniture.glb.gz': 'e1c5e7dd54052f0767db5afa1e8a5f466e220454833d6edc65b4e1e2bf32bfc5',
     'landmarks/ceremonial_garden.glb.gz': 'c2e901e071ce9929fff48f4a6365f5fa9aa9f395d466cade21b857bf7f9d4717',
     'landmarks/changan_hall.glb.gz': 'bfb1d76c61ff4302fcce0bf0281eeb55871bd88f23b5a3203b37e1089c53506b',
     'landmarks/changchun_hall.glb.gz': 'a93238fec642dc5869748c9293b7a8a4e1e891c1056577ab9bc29b210e587132',
@@ -250,13 +251,13 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
     'south/lights.json': '2d4a57319854471a6c115356cfc450aa16d5a5e9596f2c8f4af49c9ecfc25ec8',
     'south/south.glb.gz': '4cd8a8373bf6aa25da22ba80502f2c3ba22b3d0f41d81da1cfb46d1a8374ee17'
   }
-  assert.equal(Object.keys(hashes).length, 157)
+  assert.equal(Object.keys(hashes).length, 158)
   const south = readFileSync(root + 'south/south.js', 'utf8')
   const specs = runInNewContext(south.split('const landmarkSpecs=')[1]!.split('\n  ]')[0] + ']') as { id: string, file: string }[]
-  assert.equal(specs.length, 289)
-  assert.equal(new Set(specs.map(s => s.id)).size, 289)
+  assert.equal(specs.length, 290)
+  assert.equal(new Set(specs.map(s => s.id)).size, 290)
   const packages = Object.keys(hashes).filter(name => name.startsWith('landmarks/'))
-  assert.equal(packages.length, 143)
+  assert.equal(packages.length, 144)
   assert.deepEqual([...new Set(specs.map(s => 'landmarks/' + s.file))].sort(), packages)
   for (const [file, hash] of Object.entries(hashes)) {
     const data = readFileSync(root + file)
@@ -265,8 +266,8 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
   }
   // 两个入口的机器可读清单均需覆盖发布脚本中的全部对象。
   for (const entry of [page, south]) {
-    const release = entry.match(/\/\* campus-objects v8r71 (\[.*?\]) \*\//)
-    assert.ok(release, '缺少 v8r71 对象清单')
+    const release = entry.match(/\/\* campus-objects v8r72 (\[.*?\]) \*\//)
+    assert.ok(release, '缺少 v8r72 对象清单')
     assert.deepEqual(JSON.parse(release[1]!), Object.keys(hashes))
   }
   for (const script of ['scripts/optimize-campus-v8.mjs', 'scripts/warm-cdn.sh']) {
@@ -277,14 +278,14 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
 
 test('第 55 轮航拍、湖面、路网和南门使用同一不可变资源目录', () => {
   for (const folder of ['assets', 'south']) {
-    assert.ok(page.includes(`https://cdn.huiliyill.cn/campus-3d/v8r71/${folder}/`))
+    assert.ok(page.includes(`https://cdn.huiliyill.cn/campus-3d/v8r72/${folder}/`))
   }
-  assert.ok(page.includes('./south/south.js?v=v8r71'))
+  assert.ok(page.includes('./south/south.js?v=v8r72'))
   assert.ok(page.includes("['outside','landscape','grade','street43','aerial55','lake55'].map(loadPack)"))
   assert.ok(page.includes('new Pr("aerial55",aerial)'))
   const aerial = inflateSync(readFileSync(root + 'assets/aerial55.bin'))
   assert.equal(JSON.parse(aerial.subarray(4, 4 + aerial.readUInt32LE()).toString()).uses.length, 43)
-  assert.ok(readFileSync(root + 'south/south.js', 'utf8').includes('v8r71'))
+  assert.ok(readFileSync(root + 'south/south.js', 'utf8').includes('v8r72'))
   assert.ok(page.includes('new Pr("street43",street)'))
   const street = inflateSync(readFileSync(root + 'assets/street43.bin'))
   const header = JSON.parse(street.subarray(4, 4 + street.readUInt32LE()).toString())

@@ -78,6 +78,7 @@ list_static() {
     landmarks/campus_crosswalks.glb.gz
     landmarks/campus_gate.glb.gz
     landmarks/campus_parking_fleet.glb.gz
+    landmarks/campus_street_furniture.glb.gz
     landmarks/ceremonial_garden.glb.gz
     landmarks/changan_hall.glb.gz
     landmarks/changchun_hall.glb.gz
@@ -210,9 +211,9 @@ list_static() {
     south/south.glb.gz
   )
   cdn="$(grep -oE 'https://cdn\.huiliyill\.cn/campus-3d/v8r[0-9]+' "$dir/index.html" | sort -u)"
-  [[ "$cdn" == 'https://cdn.huiliyill.cn/campus-3d/v8r71' ]] || { echo '校园资源版本与 v8r71 不匹配' >&2; return 1; }
+  [[ "$cdn" == 'https://cdn.huiliyill.cn/campus-3d/v8r72' ]] || { echo '校园资源版本与 v8r72 不匹配' >&2; return 1; }
   for file in "${objects[@]}"; do
-    [[ -s "$dir/$file" ]] || { echo "缺少 v8r71 分包 $file" >&2; return 1; }
+    [[ -s "$dir/$file" ]] || { echo "缺少 v8r72 分包 $file" >&2; return 1; }
     printf '%s/%s\n' "$cdn" "$file"
   done
   printf '%s/south/south.js?v=%s\n' "$dir" "${cdn##*/}"
