@@ -26,6 +26,7 @@ const ALL_GLASS_ALLOWLIST = [
   'app/components/map/Sheet.vue',
   'app/components/panorama/BaiduCampusViewer.vue',
   'app/components/student-rules/ZongceBonusCalculator.vue',
+  'app/gpu/glass/css.ts',
   'app/layouts/admin.vue',
   'app/pages/admin/audit/index.vue',
   'app/pages/admin/knowledge/graph.vue',
@@ -150,11 +151,11 @@ test('应用层不自行创建 WebGL2 折射上下文', () => {
   assert.deepEqual(result.webgl2, [])
 })
 
-test('只有地图画布插件需要比较 WebGL2 上下文类型', () => {
+test('仅地图画布插件与旧玻璃选路模块可比较 WebGL2 上下文类型', () => {
   const sources = new Map<string, string>()
   for (const file of sourceRoots()) sources.set(rel(file), readFileSync(file, 'utf8'))
   const hits = scanWebgl2Comparisons(sources)
-  const allowed = new Set(['app/plugins/map-glass-canvas.client.ts'])
+  const allowed = new Set(['app/gpu/glass/intent.ts', 'app/gpu/glass/rollout.ts', 'app/plugins/map-glass-canvas.client.ts'])
   assert.deepEqual([...new Set(hits.map(hit => hit.file))].filter(file => !allowed.has(file)), [])
 })
 
