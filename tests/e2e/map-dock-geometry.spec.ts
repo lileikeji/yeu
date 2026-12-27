@@ -783,6 +783,16 @@ test('玻璃分包阻断时桌面导航和移动抽屉依然可用', async ({ pa
   await failed
   const mapLink = fallback.getByRole('link', { name: '地图' })
   await expect(mapLink).toHaveAttribute('href', '/map')
+  for (const modifier of ['Control', 'Meta'] as const) {
+    const prevented = page.evaluate(() => new Promise<boolean>(resolve => {
+      window.addEventListener('click', event => {
+        resolve(event.defaultPrevented)
+        event.preventDefault()
+      }, { once: true })
+    }))
+    await mapLink.click({ modifiers: [modifier] })
+    expect(await prevented).toBe(false)
+  }
   await mapLink.click()
   await expect(page).toHaveURL(/\/map$/)
   const overview = page.getByRole('button', { name: '展开我的地图' })

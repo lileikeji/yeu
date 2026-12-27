@@ -131,6 +131,8 @@ function syncVisibility() {
 onMounted(() => document.addEventListener('visibilitychange', syncVisibility))
 onBeforeUnmount(() => document.removeEventListener('visibilitychange', syncVisibility))
 const campus3dMounted = ref(campus3dActive.value)
+type MapSheetView = 'sections' | 'all' | 'activity' | 'bus' | 'transit' | 'results'
+const mapSheetView = ref<MapSheetView>('sections')
 // 手机端一进来先把地点栏收起来：半屏面板会把地图压到两百多像素，
 // 楼栋图标全在面板底下，点了当然没反应。收起来后地图全屏可点，列表往上拖就有。
 // SSR 拿不到 window，先按桌面给 half；挂载后再在手机端收起（见 onMounted），
@@ -1716,6 +1718,8 @@ const {
   disposeTransit,
   closeVehicleDetails
 } = useMapTransit({
+  mapSheetView,
+  mobileSheetState,
   paused: computed(() => campus3dActive.value || pageHidden.value),
   mapProvider,
   userLocation,
@@ -1835,9 +1839,7 @@ onBeforeUnmount(() => {
 })
 
 // ── P-002/impl/04：抽屉首屏 = 收藏 / 最近去过 / 分类；98 个地点列表降级为「全部地点」二级视图 ──
-type MapSheetView = 'sections' | 'all' | 'activity' | 'bus' | 'transit' | 'results'
 const mapSheet = useTemplateRef('mapSheet')
-const mapSheetView = ref<MapSheetView>('sections')
 const dockSearching = useState('map:searching', () => false)
 const suggestions = computed(() => (nativeSearchResults.value.length ? nativeSearchResults.value : filteredPois.value).slice(0, 5))
 
@@ -2067,8 +2069,6 @@ watch([mobileSheetState, mapSheetView, transitDrawerOpen, displaySettingsOpen], 
 function openTransitSheet(): void {
   if (!transitLinesOpen.value) void toggleTransitLines()
   else if (!transitLive.value) void startTransitLive()
-  // 手机上面板内已经有 transit 视图；原浮层是 absolute z-50，留着会把地图整块盖住。
-  if (!panelIsDesktop.value) transitPanelOpen.value = false
   mapSheetView.value = 'transit'
   mobileSheetState.value = 'half'
   transitDrawerOpen.value = false

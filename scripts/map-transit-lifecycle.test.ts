@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { registerHooks } from 'node:module'
+import type { MapSheetBackView, MobileSheetState } from '../app/utils/map-presentation'
 import type { MapProvider } from '../map/core/provider'
 
 // 与应用使用同一份运行时，避免依赖包管理器提升传递依赖。
@@ -34,11 +35,14 @@ function snapshot(second: number) {
 
 function mountTransit(t: TestContext) {
   const paused = ref(false)
+  const mapSheetView = ref<MapSheetBackView>('sections')
+  const mobileSheetState = ref<MobileSheetState>('collapsed')
   const route = Promise.withResolvers<typeof lines>()
   const requests: ReturnType<typeof Promise.withResolvers<ReturnType<typeof snapshot>>>[] = []
   const departures = t.mock.fn(() => new Promise(() => {}))
   const buses: ReturnType<typeof Promise.withResolvers<unknown>>[] = []
   const flyToPoint = t.mock.fn()
+  const setTransitRoutes = t.mock.fn()
   const setTransitVehicles = t.mock.fn()
   const scheduled = t.mock.method(globalThis, 'setInterval')
   const cleared = t.mock.method(globalThis, 'clearInterval')
@@ -65,7 +69,8 @@ function mountTransit(t: TestContext) {
     setup() {
       transit = useMapTransit({
         paused, userLocation: ref(null), notify: t.mock.fn(),
-        mapProvider: shallowRef({ flyToPoint, setTransitVehicles, fitToPois() {}, setBusRoutes() {}, setBuses() {} } as unknown as MapProvider)
+        mapSheetView, mobileSheetState,
+        mapProvider: shallowRef({ flyToPoint, setTransitRoutes, setTransitVehicles, fitToPois() {}, setBusRoutes() {}, setBuses() {} } as unknown as MapProvider)
       })
       return () => null
     }
@@ -80,7 +85,32 @@ function mountTransit(t: TestContext) {
     unmount()
     for (const timer of pending()) clearInterval(timer.result)
   })
-  return { transit, unmount, paused, route, requests, buses, departures, flyToPoint, setTransitVehicles, pending, scheduled }
+  return {
+    transit, unmount, paused, route, requests, buses, departures, flyToPoint, setTransitVehicles, pending, scheduled,
+    mapSheetView, mobileSheetState, setTransitRoutes
+  }
+}
+
+for (const action of ['退回分区', '收起抽屉', '桌面关闭浮层']) {
+  test('公交首包等待期间' + action + '，只绘制线路，不重开面板或移动镜头', async t => {
+    const { transit, route, flyToPoint, setTransitRoutes, mapSheetView, mobileSheetState } = mountTransit(t)
+    const opening = transit.toggleTransitLines()
+    if (action === '桌面关闭浮层') {
+      transit.transitPanelOpen.value = false
+    } else {
+      mapSheetView.value = 'transit'
+      mobileSheetState.value = 'half'
+      await nextTick()
+      if (action === '退回分区') mapSheetView.value = 'sections'
+      else mobileSheetState.value = 'collapsed'
+    }
+    route.resolve({ ...lines, lines: [{ ...lines.lines[0]!, polyline: [[118.5, 25]] }] })
+    await opening
+    assert.equal(transit.transitLinesOpen.value, true)
+    assert.equal(setTransitRoutes.mock.calls.at(-1)?.arguments[0][0].id, 'transit-1')
+    assert.equal(transit.transitPanelOpen.value, false)
+    assert.equal(flyToPoint.mock.callCount(), 0)
+  })
 }
 
 test('首包等待期间切后台，恢复后只打开并聚焦一次，后续恢复不抢镜头', async t => {

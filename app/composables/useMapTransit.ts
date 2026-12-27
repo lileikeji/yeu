@@ -6,6 +6,7 @@ import type {
   ApiBusLinesResponse,
   ApiBusLiveResponse
 } from '~~/shared/types/server'
+import type { MapSheetBackView, MobileSheetState } from '../utils/map-presentation'
 import type { Ref } from 'vue'
 import { computed, onBeforeUnmount, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { CAMPUS_SPEED_BUMPS } from '~~/shared/utils/campus-speed-bumps'
@@ -22,6 +23,8 @@ interface UseMapTransitOptions {
   mapProvider: Ref<MapProvider | null>
   userLocation: Ref<GeoPoint | null>
   paused: Ref<boolean>
+  mapSheetView: Ref<MapSheetBackView>
+  mobileSheetState: Ref<MobileSheetState>
   notify: (notice: MapTransitNotice) => void
   /**
    * 跟车期间的镜头是否还允许移动。页面在面板抬起时返回 false，
@@ -48,7 +51,12 @@ export function useMapTransit(options: UseMapTransitOptions) {
 
   // 校外公交（K2/K6）：默认打开，静态快照，独立图层，不跟校车轮询重绘，也不影响校内校车线路
   const transitLinesOpen = ref(false)
-  const transitPanelOpen = ref(false)
+  // 首包到达前面板仍不可见，写入 false 也必须取消待打开状态。
+  const panelState = ref<'closed' | 'pending' | 'open'>('closed')
+  const transitPanelOpen = computed({
+    get: () => panelState.value === 'open',
+    set: (open: boolean) => { panelState.value = open ? 'open' : 'closed' }
+  })
   const transitLoading = ref(false)
   const transitRoutes = shallowRef<MapBusRoute[]>([])
   const transitDirections = shallowRef<ApiBusLineDirection[]>([])
@@ -116,7 +124,6 @@ export function useMapTransit(options: UseMapTransitOptions) {
   /** 只显示某个方向（空串 = 双向都画）。 */
   const transitSelectedDirection = ref<string>('')
   let disposed = false
-  let pendingOpen = false
   let epoch = 0
   let requestSeq = 0
   let appliedSeq = 0
@@ -143,7 +150,6 @@ export function useMapTransit(options: UseMapTransitOptions) {
   }
 
   function closeTransitPanel(): void {
-    pendingOpen = false
     transitPanelOpen.value = false
   }
 
@@ -156,7 +162,7 @@ export function useMapTransit(options: UseMapTransitOptions) {
       mapProvider.value?.fitToPois()
       return
     }
-    pendingOpen = true
+    panelState.value = 'pending'
     transitLinesOpen.value = true
     await startTransitLive()
   }
@@ -167,6 +173,12 @@ export function useMapTransit(options: UseMapTransitOptions) {
     if (next === 'transit') busPanelOpen.value = false
     else closeTransitPanel()
   }
+
+  watch(
+    () => options.mapSheetView.value === 'transit' && options.mobileSheetState.value !== 'collapsed',
+    active => { if (!active) closeTransitPanel() },
+    { flush: 'sync' }
+  )
 
   watch(transitPanelOpen, (open) => {
     if (open) keepPanelsExclusive('transit')
@@ -462,7 +474,7 @@ export function useMapTransit(options: UseMapTransitOptions) {
         transitFetchedAt.value = data.fetchedAt
       } catch {
         if (!transitActive() || current !== epoch) return
-        pendingOpen = false
+        closeTransitPanel()
         transitLinesOpen.value = false
         options.notify({ title: '公交线路加载失败', description: '可重试，或看交通指南线路图', color: 'error' })
         return
@@ -471,8 +483,7 @@ export function useMapTransit(options: UseMapTransitOptions) {
       }
     }
     if (!transitLiveTimer) mapProvider.value?.setTransitRoutes?.(visibleTransitRoutes.value)
-    if (pendingOpen) {
-      pendingOpen = false
+    if (panelState.value === 'pending') {
       transitPanelOpen.value = true
       focusTransitRoutes(visibleTransitRoutes.value)
     }
