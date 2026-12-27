@@ -718,7 +718,7 @@ test('玻璃分包阻断时桌面导航和移动抽屉依然可用', async ({ pa
   await expect(page.getByRole('heading').first()).toBeVisible()
   await expect.poll(() => requested).toBe(true)
   await expect(page.locator('.brand-island div.liquid-surface')).toHaveCount(1)
-  await expect(page.locator('div.liquid-surface:is([live],[blur],[tint])')).toHaveCount(0)
+  await expect(page.locator('div.liquid-surface:is([live],[blur],[tint],[surface],[optics],[except])')).toHaveCount(0)
   await expect(page.locator('.shell-dock-root')).toHaveCount(0)
   await page.getByRole('navigation', { name: '主导航', exact: true }).getByText('办事').click()
   await expect(page).toHaveURL(/\/procedures$/)
@@ -917,6 +917,31 @@ test('版权、浮钮和统计不压在地图导航下', async ({ page }) => {
   await page.keyboard.press('Escape')
   await expect(style).toBeFocused()
   expect(await settings.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0)
+})
+
+test('每块玻璃采样时只跳过自己的直属容器，避免重复绘制图标', async ({ page }) => {
+  test.skip(isNarrow(page.viewportSize()?.width))
+  await page.addInitScript(() => {
+    // 记录采样器实际命中的选择器，保留浏览器原生匹配结果。
+    const matches = Element.prototype.matches
+    Element.prototype.matches = function (selector) {
+      const hit = matches.call(this, selector)
+      if (hit && selector.includes('[data-surface-id=') && !this.hasAttribute('data-sampled-except')) {
+        this.setAttribute('data-sampled-except', selector)
+      }
+      return hit
+    }
+  })
+  await page.goto('/map')
+  const hosts = page.locator('.brand-island, .header-tools, .map-mode, .map-rail, .map-zoom-dock')
+  await expect(hosts.locator(':scope > .liquid-surface[data-glass-ready]')).toHaveCount(5)
+  for (const host of await hosts.all()) {
+    const id = await host.locator(':scope > .liquid-surface').getAttribute('data-surface-id')
+    expect(id).toMatch(/^[\w-]+$/)
+    const selector = `:has(> [data-surface-id="${id}"])`
+    await expect(host).toHaveAttribute('data-sampled-except', selector)
+    await expect(page.locator(selector)).toHaveCount(1)
+  }
 })
 
 test('真实 WebGL2 上下文只给高德和 MapLibre 地图保留绘制缓冲', async ({ page }) => {

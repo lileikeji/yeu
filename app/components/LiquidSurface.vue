@@ -2,6 +2,9 @@
 defineProps<{ live?: boolean }>()
 
 const GlassCard = useGlassControl('GlassCard')
+const surfaceId = useId().replace(/[^\w-]/g, '_')
+// 前景与玻璃层是兄弟节点，采样时跳过当前容器，避免把图标和文字折射到自身背后。
+const except = `:has(> [data-surface-id="${surfaceId}"])`
 </script>
 
 <template>
@@ -9,7 +12,8 @@ const GlassCard = useGlassControl('GlassCard')
     :is="GlassCard ?? 'div'"
     aria-hidden="true"
     class="liquid-surface"
-    v-bind="GlassCard ? { live, surface: 'liquid', tint: 0.85, blur: 3, optics: { dark: { tint: 0.82 } } } : {}"
+    :data-surface-id="surfaceId"
+    v-bind="GlassCard ? { live, except, surface: 'liquid', tint: 0.85, blur: 3, optics: { dark: { tint: 0.82 } } } : {}"
   />
 </template>
 
