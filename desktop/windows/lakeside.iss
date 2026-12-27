@@ -5,8 +5,8 @@
 [Setup]
 AppId={{0CD84E27-C759-4403-984D-33EB91A0D78B}
 AppName=湖畔 · 仰恩
-AppVersion=0.25
-AppVerName=湖畔 · 仰恩 0.25
+AppVersion=0.26
+AppVerName=湖畔 · 仰恩 0.26
 AppPublisher=YEU Lakeside
 AppSupportURL=https://github.com/lileikeji/yeu/issues
 DefaultDirName={localappdata}\Programs\YEU Lakeside
@@ -21,12 +21,12 @@ MinVersion=10.0
 UninstallDisplayIcon={app}\YEU-Lakeside.exe
 SetupIconFile={#Stage}\Lake.ico
 OutputDir={#Stage}\output
-OutputBaseFilename=YEU-Lakeside-0.25-Setup
+OutputBaseFilename=YEU-Lakeside-0.26-Setup
 Compression=lzma2/fast
 SolidCompression=yes
 WizardStyle=modern
 WizardSizePercent=115
-VersionInfoVersion=0.25.0.0
+VersionInfoVersion=0.26.0.0
 
 [LangOptions]
 LanguageName=简体中文
