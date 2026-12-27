@@ -92,11 +92,13 @@ list_static() {
     landmarks/east_canteen.glb.gz
     landmarks/faculty_tower.glb.gz
     landmarks/gate_15.glb.gz
+    landmarks/girls_dorm_gatehouse.glb.gz
     landmarks/gonghe_hall.glb.gz
     landmarks/hechang_north.glb.gz
     landmarks/info_center.glb.gz
     landmarks/jilong_hall.glb.gz
     landmarks/lakeside_annex.glb.gz
+    landmarks/lakeside_semicircle_plaza.glb.gz
     landmarks/lakeside_theater.glb.gz
     landmarks/library.glb.gz
     landmarks/nanyang_hall.glb.gz
@@ -128,6 +130,7 @@ list_static() {
     landmarks/puzhao_courtyard.glb.gz
     landmarks/rainbow_bridge.glb.gz
     landmarks/river_pavilion.glb.gz
+    landmarks/roadshow_hall.glb.gz
     landmarks/school_blue_annex.glb.gz
     landmarks/school_blue_gym.glb.gz
     landmarks/school_court_gallery.glb.gz
@@ -149,7 +152,9 @@ list_static() {
     landmarks/security_office.glb.gz
     landmarks/shunan_hall.glb.gz
     landmarks/south_bank_dorm.glb.gz
+    landmarks/south_gate_turnstile.glb.gz
     landmarks/south_rear_5f.glb.gz
+    landmarks/south_stadium_bench_board.glb.gz
     landmarks/south_street_6f.glb.gz
     landmarks/south_street_7f.glb.gz
     landmarks/sports_center.glb.gz
@@ -157,6 +162,7 @@ list_static() {
     landmarks/staff_turnover_dorm.glb.gz
     landmarks/west_bay_a.glb.gz
     landmarks/west_bay_c.glb.gz
+    landmarks/west_bay_causeway.glb.gz
     landmarks/west_canteen.glb.gz
     landmarks/west_strip_157.glb.gz
     landmarks/west_strip_61.glb.gz
@@ -167,13 +173,14 @@ list_static() {
     landmarks/yongan_hall.glb.gz
     landmarks/yongfu_hall.glb.gz
     landmarks/zechuan_center.glb.gz
+    landmarks/zechuan_lake_pavilion.glb.gz
     south/lights.json
     south/south.glb.gz
   )
   cdn="$(grep -oE 'https://cdn\.huiliyill\.cn/campus-3d/v8r[0-9]+' "$dir/index.html" | sort -u)"
-  [[ "$cdn" == 'https://cdn.huiliyill.cn/campus-3d/v8r66' ]] || { echo '校园资源版本与 v8r66 不匹配' >&2; return 1; }
+  [[ "$cdn" == 'https://cdn.huiliyill.cn/campus-3d/v8r67' ]] || { echo '校园资源版本与 v8r67 不匹配' >&2; return 1; }
   for file in "${objects[@]}"; do
-    [[ -s "$dir/$file" ]] || { echo "缺少 v8r66 分包 $file" >&2; return 1; }
+    [[ -s "$dir/$file" ]] || { echo "缺少 v8r67 分包 $file" >&2; return 1; }
     printf '%s/%s\n' "$cdn" "$file"
   done
   printf '%s/south/south.js?v=%s\n' "$dir" "${cdn##*/}"

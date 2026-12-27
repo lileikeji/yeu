@@ -12,7 +12,7 @@ let html = readFileSync(join(input, 'index.html'), 'utf8').replaceAll('\r\n', '\
 const south = readFileSync(join(input, 'south/south.js'), 'utf8').replaceAll('\r\n', '\n')
 
 if (existsSync(join(input, 'assets/street43.bin'))) {
-  const version = 'v8r66'
+  const version = 'v8r67'
   const objects = [
     'assets/aerial55.bin',
     'assets/atlas.texture',
@@ -55,11 +55,13 @@ if (existsSync(join(input, 'assets/street43.bin'))) {
     'landmarks/east_canteen.glb.gz',
     'landmarks/faculty_tower.glb.gz',
     'landmarks/gate_15.glb.gz',
+    'landmarks/girls_dorm_gatehouse.glb.gz',
     'landmarks/gonghe_hall.glb.gz',
     'landmarks/hechang_north.glb.gz',
     'landmarks/info_center.glb.gz',
     'landmarks/jilong_hall.glb.gz',
     'landmarks/lakeside_annex.glb.gz',
+    'landmarks/lakeside_semicircle_plaza.glb.gz',
     'landmarks/lakeside_theater.glb.gz',
     'landmarks/library.glb.gz',
     'landmarks/nanyang_hall.glb.gz',
@@ -91,6 +93,7 @@ if (existsSync(join(input, 'assets/street43.bin'))) {
     'landmarks/puzhao_courtyard.glb.gz',
     'landmarks/rainbow_bridge.glb.gz',
     'landmarks/river_pavilion.glb.gz',
+    'landmarks/roadshow_hall.glb.gz',
     'landmarks/school_blue_annex.glb.gz',
     'landmarks/school_blue_gym.glb.gz',
     'landmarks/school_court_gallery.glb.gz',
@@ -112,7 +115,9 @@ if (existsSync(join(input, 'assets/street43.bin'))) {
     'landmarks/security_office.glb.gz',
     'landmarks/shunan_hall.glb.gz',
     'landmarks/south_bank_dorm.glb.gz',
+    'landmarks/south_gate_turnstile.glb.gz',
     'landmarks/south_rear_5f.glb.gz',
+    'landmarks/south_stadium_bench_board.glb.gz',
     'landmarks/south_street_6f.glb.gz',
     'landmarks/south_street_7f.glb.gz',
     'landmarks/sports_center.glb.gz',
@@ -120,6 +125,7 @@ if (existsSync(join(input, 'assets/street43.bin'))) {
     'landmarks/staff_turnover_dorm.glb.gz',
     'landmarks/west_bay_a.glb.gz',
     'landmarks/west_bay_c.glb.gz',
+    'landmarks/west_bay_causeway.glb.gz',
     'landmarks/west_canteen.glb.gz',
     'landmarks/west_strip_157.glb.gz',
     'landmarks/west_strip_61.glb.gz',
@@ -130,6 +136,7 @@ if (existsSync(join(input, 'assets/street43.bin'))) {
     'landmarks/yongan_hall.glb.gz',
     'landmarks/yongfu_hall.glb.gz',
     'landmarks/zechuan_center.glb.gz',
+    'landmarks/zechuan_lake_pavilion.glb.gz',
     'south/lights.json',
     'south/south.glb.gz'
   ]
