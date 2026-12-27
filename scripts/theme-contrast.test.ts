@@ -12,7 +12,8 @@ const CSS = readFileSync(new URL('../app/assets/css/main.css', import.meta.url),
 
 test('嵌入校园按宿主色板切换夜景，浮层不保留独立色值', () => {
   const page = readFileSync(new URL('../public/campus-3d/v8/index.html', import.meta.url), 'utf8')
-  const embedded = page.slice(page.indexOf('/* 嵌入页由宿主'), page.indexOf('@media (prefers-reduced-transparency:reduce)', page.indexOf('/* 嵌入页由宿主')))
+  assert.ok(page.includes('<link rel="stylesheet" href="./embed.css">'))
+  const embedded = readFileSync(new URL('../public/campus-3d/v8/embed.css', import.meta.url), 'utf8')
   assert.ok(embedded.includes('var(--night-surface, Canvas)'))
   assert.doesNotMatch(embedded, /#[0-9a-f]{6,8}\b/i)
   assert.doesNotMatch(CSS, /\.glass-native[^{}]*\{[^}]*color:\s*#/i)
