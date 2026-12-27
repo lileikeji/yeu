@@ -87,9 +87,11 @@ export interface MapUserLocation {
   accuracyMeters?: number
 }
 
+export type MapProviderMountOptions = MapMountOptions & { showNavigationControl?: boolean }
+
 export interface MapProvider {
   readonly id: MapProviderId
-  mount(element: HTMLElement, options?: MapMountOptions): Promise<void>
+  mount(element: HTMLElement, options?: MapProviderMountOptions): Promise<void>
   setPois(pois: MapPoi[]): void
   setAreas(areas: MapArea[]): void
   setDisplayOptions(options: MapDisplayOptions): void

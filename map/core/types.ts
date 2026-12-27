@@ -116,5 +116,4 @@ export interface MapBus {
 export interface MapMountOptions {
   center?: GeoPoint
   zoom?: number
-  showNavigationControl?: boolean
 }

@@ -18,6 +18,7 @@ import type {
   MapCamera,
   MapCameraTarget,
   MapProvider,
+  MapProviderMountOptions,
   MapUserLocation,
   PoiSelectHandler,
   PointPickedHandler,
@@ -29,7 +30,7 @@ import {
   YEU_CAMPUS_REFERENCE_BOUNDS,
   YEU_CAMPUS_REFERENCE_CENTER
 } from '../../core/campus'
-import type { GeoPoint, MapArea, MapBus, MapBusRoute, MapBusStop, MapMountOptions, MapPoi, MapTransitVehicle } from '../../core/types'
+import type { GeoPoint, MapArea, MapBus, MapBusRoute, MapBusStop, MapPoi, MapTransitVehicle } from '../../core/types'
 import { gcj02ToWgs84 } from '~~/shared/utils/coordinate-convert'
 import {
   createMarkerImage,
@@ -235,7 +236,7 @@ export class MapLibrePreviewProvider implements MapProvider {
     this.offline = options.offline === true
   }
 
-  async mount(element: HTMLElement, options: MapMountOptions = {}): Promise<void> {
+  async mount(element: HTMLElement, options: MapProviderMountOptions = {}): Promise<void> {
     if (typeof window === 'undefined' || typeof document === 'undefined') {
       throw new Error('MapLibrePreviewProvider can only be mounted in a browser')
     }
