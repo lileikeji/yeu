@@ -105,6 +105,10 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
     'assets/street43.bin': 'e7cae963cccb891a71bf5d432298b655c0ad0cf28a2ec7e3e2d62e24d87d62a2',
     'assets/survey28.texture': 'ffe121951847bbb1c8634980ed0ecce3949d2258ac439a01c6b0445472376fda',
     'landmarks/admin_center.glb.gz': 'f0b7c7d00fc29e686163ef596357bd2c52cae7399810eb6e6cf7874e0cd25cca',
+    'landmarks/basketball_compact.glb.gz': '91723ca099f879fce179830edd2733d617957900e5eeb68ee9169df6843dd42e',
+    'landmarks/basketball_school.glb.gz': 'd537733ad8b709eb1ec2232a97f3b3bf86b27c114d0724fa8ebe140ed2f5ea41',
+    'landmarks/basketball_slate.glb.gz': 'ba549a58e2dd9c6fd27eae8ff858ca17f74b0c30ae0089a03cb14cd6e4fa2c1b',
+    'landmarks/basketball_south.glb.gz': '378989d0803f80d56d142ae379889ccad91b6ee9b7ef8cbdadf51b5365fc0e7f',
     'landmarks/bay_dorm_east.glb.gz': 'fd5d62b5d78adefdc96e0f8b411aa151bd477b2e3d993b1baf798c6cdb940227',
     'landmarks/bike_shed_106.glb.gz': '6117e70ef893aeaffb978c3ca759c30fe2a003bc6d3289d2604281f1d4cdd346',
     'landmarks/bike_shed_67.glb.gz': '3fe58b11f5800792daa1f451e792952eb6c087b2fb20f04baa0ad7c35b8122ad',
@@ -132,6 +136,7 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
     'landmarks/east_block_veranda.glb.gz': '7226403ec011fc69656d8e187ea17920c3a2b96974a672f70a150d7f568ee35f',
     'landmarks/east_canteen.glb.gz': '7c8be6285cb813d46de3c91269a05f8afb85dea4e2a0dc05c34d6435cb71952f',
     'landmarks/faculty_tower.glb.gz': '881dd9bc2b3f46f9b3dc75b785322fa374b397e38c76a0c34ae9abcda7a3ddba',
+    'landmarks/football_seven.glb.gz': '432af975eec41980d5fa1980d3bc6febe2efdd1baecc4fc05083d504142377be',
     'landmarks/gate_15.glb.gz': '0e436f81aed03e784956673e5c7a78968e7d309ad32d74b42b674b7fea9f6259',
     'landmarks/girls_dorm_gatehouse.glb.gz': '4811feb2e412497e286ec40c53f62e48fbc216ce6f03181aeaa169f191c5af51',
     'landmarks/gonghe_hall.glb.gz': '578e308ab632d99e08405d1bf02f57c567d3202d026397dba7d0283d2367bf39',
@@ -176,6 +181,7 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
     'landmarks/school_blue_gym.glb.gz': '7d7d67ca3af56cbd58d3dc14eb837edf15c774ea4c55e65d608a032805793d59',
     'landmarks/school_court_gallery.glb.gz': '21e1c7f965be4ea8de1dec45fe6a30d4f41718ef6e6821fc88f33d69d5d492d2',
     'landmarks/school_court_wing.glb.gz': '635bf6f0d57e71873865e63043372e4f6cb039c45e7541a81d71b74013b3c9bc',
+    'landmarks/school_fence.glb.gz': '21bb751d3afcd22f8fdcb33384ee3a5f2089856ba25a6c11298a1013af2071f3',
     'landmarks/school_lake_42.glb.gz': '3efc1cce1706b1d20d3ceae39cc1ab91034f3703e1b12f1013662c7d66e9c747',
     'landmarks/school_lake_48.glb.gz': '173a3422072655e5f2a0bb42f46ede4f51d9ee7bebab3ac77d62c3c03eaa9402',
     'landmarks/school_lake_56.glb.gz': '123facfb207b29d42cf962d4b77895b7cc41ebccb387bb1be0547b661b999155',
@@ -225,8 +231,8 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
   }
   // 两个入口的机器可读清单均需覆盖发布脚本中的全部对象。
   for (const entry of [page, readFileSync(root + 'south/south.js', 'utf8')]) {
-    const release = entry.match(/\/\* campus-objects v8r67 (\[.*?\]) \*\//)
-    assert.ok(release, '缺少 v8r67 对象清单')
+    const release = entry.match(/\/\* campus-objects v8r68 (\[.*?\]) \*\//)
+    assert.ok(release, '缺少 v8r68 对象清单')
     assert.deepEqual(JSON.parse(release[1]!), Object.keys(hashes))
   }
   for (const script of ['scripts/optimize-campus-v8.mjs', 'scripts/warm-cdn.sh']) {
@@ -237,14 +243,14 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
 
 test('第 55 轮航拍、湖面、路网和南门使用同一不可变资源目录', () => {
   for (const folder of ['assets', 'south']) {
-    assert.ok(page.includes(`https://cdn.huiliyill.cn/campus-3d/v8r67/${folder}/`))
+    assert.ok(page.includes(`https://cdn.huiliyill.cn/campus-3d/v8r68/${folder}/`))
   }
-  assert.ok(page.includes('./south/south.js?v=v8r67'))
+  assert.ok(page.includes('./south/south.js?v=v8r68'))
   assert.ok(page.includes("['outside','landscape','grade','street43','aerial55','lake55'].map(loadPack)"))
   assert.ok(page.includes('new Pr("aerial55",aerial)'))
   const aerial = inflateSync(readFileSync(root + 'assets/aerial55.bin'))
   assert.equal(JSON.parse(aerial.subarray(4, 4 + aerial.readUInt32LE()).toString()).uses.length, 43)
-  assert.ok(readFileSync(root + 'south/south.js', 'utf8').includes('v8r67'))
+  assert.ok(readFileSync(root + 'south/south.js', 'utf8').includes('v8r68'))
   assert.ok(page.includes('new Pr("street43",street)'))
   const street = inflateSync(readFileSync(root + 'assets/street43.bin'))
   const header = JSON.parse(street.subarray(4, 4 + street.readUInt32LE()).toString())

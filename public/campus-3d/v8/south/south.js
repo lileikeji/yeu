@@ -1,10 +1,10 @@
-/* campus-objects v8r67 ["assets/aerial55.bin","assets/atlas.texture","assets/fold29.texture","assets/grade.bin","assets/interior.bin","assets/lake55.bin","assets/landscape.bin","assets/outside.bin","assets/radar.webp","assets/road29.texture","assets/street43.bin","assets/survey28.texture","landmarks/admin_center.glb.gz","landmarks/bay_dorm_east.glb.gz","landmarks/bike_shed_106.glb.gz","landmarks/bike_shed_67.glb.gz","landmarks/bike_shed_75.glb.gz","landmarks/bike_shed_82.glb.gz","landmarks/bike_shed_90.glb.gz","landmarks/bike_shed_98.glb.gz","landmarks/campus_gate.glb.gz","landmarks/changan_hall.glb.gz","landmarks/changchun_hall.glb.gz","landmarks/dorm_bay.glb.gz","landmarks/dorm_new_68.glb.gz","landmarks/dorm_new_70.glb.gz","landmarks/dorm_old_court_43.glb.gz","landmarks/dorm_old_court_52.glb.gz","landmarks/dorm_old_court_slope.glb.gz","landmarks/dorm_old_river.glb.gz","landmarks/east_beam_bridge.glb.gz","landmarks/east_block_court.glb.gz","landmarks/east_block_gable.glb.gz","landmarks/east_block_garden.glb.gz","landmarks/east_block_ridge.glb.gz","landmarks/east_block_tall.glb.gz","landmarks/east_block_terrace.glb.gz","landmarks/east_block_veranda.glb.gz","landmarks/east_canteen.glb.gz","landmarks/faculty_tower.glb.gz","landmarks/gate_15.glb.gz","landmarks/girls_dorm_gatehouse.glb.gz","landmarks/gonghe_hall.glb.gz","landmarks/hechang_north.glb.gz","landmarks/info_center.glb.gz","landmarks/jilong_hall.glb.gz","landmarks/lakeside_annex.glb.gz","landmarks/lakeside_semicircle_plaza.glb.gz","landmarks/lakeside_theater.glb.gz","landmarks/library.glb.gz","landmarks/nanyang_hall.glb.gz","landmarks/new_street_26_2f.glb.gz","landmarks/new_street_37_2f.glb.gz","landmarks/new_street_49_2f.glb.gz","landmarks/new_street_50_4f.glb.gz","landmarks/new_street_56_2f.glb.gz","landmarks/new_street_60_2f.glb.gz","landmarks/new_street_70_2f.glb.gz","landmarks/new_street_70_3f.glb.gz","landmarks/new_street_70_4f.glb.gz","landmarks/north_canteen.glb.gz","landmarks/old_admin.glb.gz","landmarks/old_dorm_east.glb.gz","landmarks/old_dorm_waterside.glb.gz","landmarks/old_faculty_tower.glb.gz","landmarks/old_hechang_trefoil.glb.gz","landmarks/old_library.glb.gz","landmarks/old_street_1_1.glb.gz","landmarks/old_street_1_2.glb.gz","landmarks/old_street_2_1.glb.gz","landmarks/old_street_3_1.glb.gz","landmarks/old_street_4_1.glb.gz","landmarks/old_street_4_2.glb.gz","landmarks/old_street_south.glb.gz","landmarks/puzhao_auditorium.glb.gz","landmarks/puzhao_bridge.glb.gz","landmarks/puzhao_courtyard.glb.gz","landmarks/rainbow_bridge.glb.gz","landmarks/river_pavilion.glb.gz","landmarks/roadshow_hall.glb.gz","landmarks/school_blue_annex.glb.gz","landmarks/school_blue_gym.glb.gz","landmarks/school_court_gallery.glb.gz","landmarks/school_court_wing.glb.gz","landmarks/school_lake_42.glb.gz","landmarks/school_lake_48.glb.gz","landmarks/school_lake_56.glb.gz","landmarks/school_lake_white.glb.gz","landmarks/school_red_roof.glb.gz","landmarks/school_red_sidehall.glb.gz","landmarks/school_south_court_east.glb.gz","landmarks/school_south_court_gallery.glb.gz","landmarks/school_south_court_west.glb.gz","landmarks/school_trefoil_hall.glb.gz","landmarks/school_twin_long.glb.gz","landmarks/school_twin_north.glb.gz","landmarks/school_twin_short.glb.gz","landmarks/school_twin_south.glb.gz","landmarks/security_office.glb.gz","landmarks/shunan_hall.glb.gz","landmarks/south_bank_dorm.glb.gz","landmarks/south_gate_turnstile.glb.gz","landmarks/south_rear_5f.glb.gz","landmarks/south_stadium_bench_board.glb.gz","landmarks/south_street_6f.glb.gz","landmarks/south_street_7f.glb.gz","landmarks/sports_center.glb.gz","landmarks/stadium_stands.glb.gz","landmarks/staff_turnover_dorm.glb.gz","landmarks/west_bay_a.glb.gz","landmarks/west_bay_c.glb.gz","landmarks/west_bay_causeway.glb.gz","landmarks/west_canteen.glb.gz","landmarks/west_strip_157.glb.gz","landmarks/west_strip_61.glb.gz","landmarks/west_strip_80.glb.gz","landmarks/west_strip_86.glb.gz","landmarks/xiangxian_hall.glb.gz","landmarks/yangen_pavilion.glb.gz","landmarks/yongan_hall.glb.gz","landmarks/yongfu_hall.glb.gz","landmarks/zechuan_center.glb.gz","landmarks/zechuan_lake_pavilion.glb.gz","south/lights.json","south/south.glb.gz"] */
+/* campus-objects v8r68 ["assets/aerial55.bin","assets/atlas.texture","assets/fold29.texture","assets/grade.bin","assets/interior.bin","assets/lake55.bin","assets/landscape.bin","assets/outside.bin","assets/radar.webp","assets/road29.texture","assets/street43.bin","assets/survey28.texture","landmarks/admin_center.glb.gz","landmarks/basketball_compact.glb.gz","landmarks/basketball_school.glb.gz","landmarks/basketball_slate.glb.gz","landmarks/basketball_south.glb.gz","landmarks/bay_dorm_east.glb.gz","landmarks/bike_shed_106.glb.gz","landmarks/bike_shed_67.glb.gz","landmarks/bike_shed_75.glb.gz","landmarks/bike_shed_82.glb.gz","landmarks/bike_shed_90.glb.gz","landmarks/bike_shed_98.glb.gz","landmarks/campus_gate.glb.gz","landmarks/changan_hall.glb.gz","landmarks/changchun_hall.glb.gz","landmarks/dorm_bay.glb.gz","landmarks/dorm_new_68.glb.gz","landmarks/dorm_new_70.glb.gz","landmarks/dorm_old_court_43.glb.gz","landmarks/dorm_old_court_52.glb.gz","landmarks/dorm_old_court_slope.glb.gz","landmarks/dorm_old_river.glb.gz","landmarks/east_beam_bridge.glb.gz","landmarks/east_block_court.glb.gz","landmarks/east_block_gable.glb.gz","landmarks/east_block_garden.glb.gz","landmarks/east_block_ridge.glb.gz","landmarks/east_block_tall.glb.gz","landmarks/east_block_terrace.glb.gz","landmarks/east_block_veranda.glb.gz","landmarks/east_canteen.glb.gz","landmarks/faculty_tower.glb.gz","landmarks/football_seven.glb.gz","landmarks/gate_15.glb.gz","landmarks/girls_dorm_gatehouse.glb.gz","landmarks/gonghe_hall.glb.gz","landmarks/hechang_north.glb.gz","landmarks/info_center.glb.gz","landmarks/jilong_hall.glb.gz","landmarks/lakeside_annex.glb.gz","landmarks/lakeside_semicircle_plaza.glb.gz","landmarks/lakeside_theater.glb.gz","landmarks/library.glb.gz","landmarks/nanyang_hall.glb.gz","landmarks/new_street_26_2f.glb.gz","landmarks/new_street_37_2f.glb.gz","landmarks/new_street_49_2f.glb.gz","landmarks/new_street_50_4f.glb.gz","landmarks/new_street_56_2f.glb.gz","landmarks/new_street_60_2f.glb.gz","landmarks/new_street_70_2f.glb.gz","landmarks/new_street_70_3f.glb.gz","landmarks/new_street_70_4f.glb.gz","landmarks/north_canteen.glb.gz","landmarks/old_admin.glb.gz","landmarks/old_dorm_east.glb.gz","landmarks/old_dorm_waterside.glb.gz","landmarks/old_faculty_tower.glb.gz","landmarks/old_hechang_trefoil.glb.gz","landmarks/old_library.glb.gz","landmarks/old_street_1_1.glb.gz","landmarks/old_street_1_2.glb.gz","landmarks/old_street_2_1.glb.gz","landmarks/old_street_3_1.glb.gz","landmarks/old_street_4_1.glb.gz","landmarks/old_street_4_2.glb.gz","landmarks/old_street_south.glb.gz","landmarks/puzhao_auditorium.glb.gz","landmarks/puzhao_bridge.glb.gz","landmarks/puzhao_courtyard.glb.gz","landmarks/rainbow_bridge.glb.gz","landmarks/river_pavilion.glb.gz","landmarks/roadshow_hall.glb.gz","landmarks/school_blue_annex.glb.gz","landmarks/school_blue_gym.glb.gz","landmarks/school_court_gallery.glb.gz","landmarks/school_court_wing.glb.gz","landmarks/school_fence.glb.gz","landmarks/school_lake_42.glb.gz","landmarks/school_lake_48.glb.gz","landmarks/school_lake_56.glb.gz","landmarks/school_lake_white.glb.gz","landmarks/school_red_roof.glb.gz","landmarks/school_red_sidehall.glb.gz","landmarks/school_south_court_east.glb.gz","landmarks/school_south_court_gallery.glb.gz","landmarks/school_south_court_west.glb.gz","landmarks/school_trefoil_hall.glb.gz","landmarks/school_twin_long.glb.gz","landmarks/school_twin_north.glb.gz","landmarks/school_twin_short.glb.gz","landmarks/school_twin_south.glb.gz","landmarks/security_office.glb.gz","landmarks/shunan_hall.glb.gz","landmarks/south_bank_dorm.glb.gz","landmarks/south_gate_turnstile.glb.gz","landmarks/south_rear_5f.glb.gz","landmarks/south_stadium_bench_board.glb.gz","landmarks/south_street_6f.glb.gz","landmarks/south_street_7f.glb.gz","landmarks/sports_center.glb.gz","landmarks/stadium_stands.glb.gz","landmarks/staff_turnover_dorm.glb.gz","landmarks/west_bay_a.glb.gz","landmarks/west_bay_c.glb.gz","landmarks/west_bay_causeway.glb.gz","landmarks/west_canteen.glb.gz","landmarks/west_strip_157.glb.gz","landmarks/west_strip_61.glb.gz","landmarks/west_strip_80.glb.gz","landmarks/west_strip_86.glb.gz","landmarks/xiangxian_hall.glb.gz","landmarks/yangen_pavilion.glb.gz","landmarks/yongan_hall.glb.gz","landmarks/yongfu_hall.glb.gz","landmarks/zechuan_center.glb.gz","landmarks/zechuan_lake_pavilion.glb.gz","south/lights.json","south/south.glb.gz"] */
 // 南门与 Blender 写实地标包只含本地嵌入贴图、非交错顶点、三角面和 TRS 节点。格式由导出门禁校验。
 window.installCampusSouth = async h => {
   const T=window.__THREE__
   const base=window.CAMPUS_3D_ASSET_BASE
   const lmBase=base.replace(/south\/?$/,'landmarks/')
-  h.canvas.dataset.southVersion='v8r67'
+  h.canvas.dataset.southVersion='v8r68'
   const fetchGlb=async url=>{
     const response=await fetch(url)
     if(!response.ok)throw Error(url+' '+response.status)
@@ -652,7 +652,86 @@ window.installCampusSouth = async h => {
     {id:'south_stadium_bench_board',file:'south_stadium_bench_board.glb.gz',pos:[2079.104374,-834.043361,0],yaw:34,owner:'stadium_1485',maxDist:1900,
      hideLabels:['体育场 · 替补席 / 计分屏']},
     {id:'west_bay_causeway',file:'west_bay_causeway.glb.gz',pos:[286,-823.5,0],yaw:0,owner:'causeway_1889',maxDist:2400,
-     hideLabels:['西湾 · 窄堤石栏与基础']}
+     hideLabels:['西湾 · 窄堤石栏与基础']},
+    // R68 新增 39 处全校专业写实运动球场与夜间灯光球场体系（西区 6 片 + 南岸 12 片 + 生活区 9 片篮球场 + 2 片七人制足球场 + 对岸附校 8 片篮球场与 2 组围网，突破 256 处）
+    {id:'west_basketball_01',file:'basketball_slate.glb.gz',pos:[635.990845,-747.884521,0],yaw:38,owner:'sport_o123',maxDist:1450,
+     hideLabels:['02  西区篮球场']},
+    {id:'west_basketball_02',file:'basketball_slate.glb.gz',pos:[660.419189,-728.799072,0],yaw:38,owner:'sport_o124',maxDist:1450,
+     hideLabels:['02  西区篮球场.001']},
+    {id:'west_basketball_03',file:'basketball_slate.glb.gz',pos:[624.785828,-733.542725,0],yaw:38,owner:'sport_o125',maxDist:1450,
+     hideLabels:['02  西区篮球场.002']},
+    {id:'west_basketball_04',file:'basketball_slate.glb.gz',pos:[649.214172,-714.457275,0],yaw:38,owner:'sport_o126',maxDist:1450,
+     hideLabels:['02  西区篮球场.003']},
+    {id:'west_basketball_05',file:'basketball_slate.glb.gz',pos:[613.580811,-719.200928,0],yaw:38,owner:'sport_o127',maxDist:1450,
+     hideLabels:['02  西区篮球场.004']},
+    {id:'west_basketball_06',file:'basketball_slate.glb.gz',pos:[638.009155,-700.115479,0],yaw:38,owner:'sport_o128',maxDist:1450,
+     hideLabels:['02  西区篮球场.005']},
+    {id:'south_basketball_01',file:'basketball_south.glb.gz',pos:[2160.522461,-787.284668,0],yaw:48.000001,owner:'sport_o129',maxDist:1450,
+     hideLabels:['02  南岸球场']},
+    {id:'south_basketball_02',file:'basketball_south.glb.gz',pos:[2181.265625,-764.247192,0],yaw:48.000001,owner:'sport_o130',maxDist:1450,
+     hideLabels:['02  南岸球场.001']},
+    {id:'south_basketball_03',file:'basketball_south.glb.gz',pos:[2202.008545,-741.209717,0],yaw:48.000001,owner:'sport_o131',maxDist:1450,
+     hideLabels:['02  南岸球场.002']},
+    {id:'south_basketball_04',file:'basketball_south.glb.gz',pos:[2147.012207,-775.119873,0],yaw:48.000001,owner:'sport_o132',maxDist:1450,
+     hideLabels:['02  南岸球场.003']},
+    {id:'south_basketball_05',file:'basketball_south.glb.gz',pos:[2167.755127,-752.082397,0],yaw:48.000001,owner:'sport_o133',maxDist:1450,
+     hideLabels:['02  南岸球场.004']},
+    {id:'south_basketball_06',file:'basketball_south.glb.gz',pos:[2188.498291,-729.044922,0],yaw:48.000001,owner:'sport_o134',maxDist:1450,
+     hideLabels:['02  南岸球场.005']},
+    {id:'south_basketball_07',file:'basketball_south.glb.gz',pos:[2133.501709,-762.955078,0],yaw:48.000001,owner:'sport_o135',maxDist:1450,
+     hideLabels:['02  南岸球场.006']},
+    {id:'south_basketball_08',file:'basketball_south.glb.gz',pos:[2154.244873,-739.917603,0],yaw:48.000001,owner:'sport_o136',maxDist:1450,
+     hideLabels:['02  南岸球场.007']},
+    {id:'south_basketball_09',file:'basketball_south.glb.gz',pos:[2174.987793,-716.880127,0],yaw:48.000001,owner:'sport_o137',maxDist:1450,
+     hideLabels:['02  南岸球场.008']},
+    {id:'south_basketball_10',file:'basketball_south.glb.gz',pos:[2119.991455,-750.790283,0],yaw:48.000001,owner:'sport_o138',maxDist:1450,
+     hideLabels:['02  南岸球场.009']},
+    {id:'south_basketball_11',file:'basketball_south.glb.gz',pos:[2140.734375,-727.752808,0],yaw:48.000001,owner:'sport_o139',maxDist:1450,
+     hideLabels:['02  南岸球场.010']},
+    {id:'south_basketball_12',file:'basketball_south.glb.gz',pos:[2161.477539,-704.715332,0],yaw:48.000001,owner:'sport_o140',maxDist:1450,
+     hideLabels:['02  南岸球场.011']},
+    {id:'south_football_01',file:'football_seven.glb.gz',pos:[1835.100952,-771.935547,0],yaw:35,owner:'sport_o141',maxDist:2100,
+     hideLabels:['33  七人制足球场']},
+    {id:'south_football_02',file:'football_seven.glb.gz',pos:[1894.899048,-730.064453,0],yaw:35,owner:'sport_o142',maxDist:2100,
+     hideLabels:['33  七人制足球场.001']},
+    {id:'student_basketball_01',file:'basketball_slate.glb.gz',pos:[222.82738,-220.63998,0.125],yaw:-127,owner:'sport_o239',maxDist:1450,
+     hideLabels:['02  学生生活区球场']},
+    {id:'student_basketball_02',file:'basketball_slate.glb.gz',pos:[239.91818,-233.51882,0.125],yaw:-127,owner:'sport_o240',maxDist:1450,
+     hideLabels:['02  学生生活区球场.001']},
+    {id:'student_basketball_03',file:'basketball_slate.glb.gz',pos:[257.24857,-246.57821,0.125],yaw:-127,owner:'sport_o241',maxDist:1450,
+     hideLabels:['02  学生生活区球场.002']},
+    {id:'student_basketball_04',file:'basketball_slate.glb.gz',pos:[274.61889,-259.66768,0.125],yaw:-127,owner:'sport_o242',maxDist:1450,
+     hideLabels:['02  学生生活区球场.003']},
+    {id:'student_basketball_05',file:'basketball_slate.glb.gz',pos:[291.98921,-272.75716,0.125],yaw:-127,owner:'sport_o243',maxDist:1450,
+     hideLabels:['02  学生生活区球场.004']},
+    {id:'student_basketball_06',file:'basketball_compact.glb.gz',pos:[355.00155,-320.24037,0],yaw:-127,owner:'sport_o244',maxDist:1450,
+     hideLabels:['02  学生生活区球场.005']},
+    {id:'student_basketball_07',file:'basketball_compact.glb.gz',pos:[367.5002,-329.65877,0],yaw:-127,owner:'sport_o245',maxDist:1450,
+     hideLabels:['02  学生生活区球场']},
+    {id:'student_basketball_08',file:'basketball_compact.glb.gz',pos:[379.99885,-339.07718,0],yaw:-127,owner:'sport_o246',maxDist:1450,
+     hideLabels:['02  学生生活区球场.001']},
+    {id:'student_basketball_09',file:'basketball_compact.glb.gz',pos:[392.49749,-348.49558,0],yaw:-127,owner:'sport_o247',maxDist:1450,
+     hideLabels:['02  学生生活区球场.002']},
+    {id:'school_basketball_01',file:'basketball_school.glb.gz',pos:[872.353,-1295.049,0],yaw:23,owner:'sport_l1837',maxDist:1500,
+     hideLabels:['附校 · 南侧篮球场 01']},
+    {id:'school_basketball_02',file:'basketball_school.glb.gz',pos:[880.167,-1313.459,0],yaw:23,owner:'sport_l1838',maxDist:1500,
+     hideLabels:['附校 · 南侧篮球场 02']},
+    {id:'school_basketball_03',file:'basketball_school.glb.gz',pos:[887.982,-1331.869,0],yaw:23,owner:'sport_l1839',maxDist:1500,
+     hideLabels:['附校 · 南侧篮球场 03']},
+    {id:'school_basketball_04',file:'basketball_school.glb.gz',pos:[895.797,-1350.279,0],yaw:23,owner:'sport_l1840',maxDist:1500,
+     hideLabels:['附校 · 南侧篮球场 04']},
+    {id:'school_fence_01',file:'school_fence.glb.gz',pos:[884.075,-1322.664,0],yaw:23,owner:'sport_l1841',maxDist:1600,
+     hideLabels:['附校 · 篮球场围网 1']},
+    {id:'school_basketball_05',file:'basketball_school.glb.gz',pos:[976.37,-1250.896,0],yaw:23,owner:'sport_l1842',maxDist:1500,
+     hideLabels:['附校 · 南侧篮球场 05']},
+    {id:'school_basketball_06',file:'basketball_school.glb.gz',pos:[984.184,-1269.307,0],yaw:23,owner:'sport_l1843',maxDist:1500,
+     hideLabels:['附校 · 南侧篮球场 06']},
+    {id:'school_basketball_07',file:'basketball_school.glb.gz',pos:[991.999,-1287.717,0],yaw:23,owner:'sport_l1844',maxDist:1500,
+     hideLabels:['附校 · 南侧篮球场 07']},
+    {id:'school_basketball_08',file:'basketball_school.glb.gz',pos:[999.814,-1306.127,0],yaw:23,owner:'sport_l1845',maxDist:1500,
+     hideLabels:['附校 · 南侧篮球场 08']},
+    {id:'school_fence_02',file:'school_fence.glb.gz',pos:[988.092,-1278.512,0],yaw:23,owner:'sport_l1846',maxDist:1600,
+     hideLabels:['附校 · 篮球场围网 2']}
   ]
 
   // city-sandbox 动态生态：3 群共 28 只视距自适应滑翔白鹭 + 2 艘仰恩湖实景画舫游船（纯 BufferGeometry + ShaderMaterial，零依赖）
@@ -834,7 +913,7 @@ window.installCampusSouth = async h => {
     return glbCache.get(file)
   }
 
-  // 异步并行挂载全部 217 处 Blender 5.3 写实 PBR 地标（不阻塞南门与首屏）
+  // 异步并行挂载全部 256 处 Blender 5.3 写实 PBR 地标（不阻塞南门与首屏）
   Promise.all(landmarkSpecs.map(async spec=>{
     try{
       const gbin=await loadCachedGlb(spec.file)

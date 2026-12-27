@@ -12,7 +12,7 @@ let html = readFileSync(join(input, 'index.html'), 'utf8').replaceAll('\r\n', '\
 const south = readFileSync(join(input, 'south/south.js'), 'utf8').replaceAll('\r\n', '\n')
 
 if (existsSync(join(input, 'assets/street43.bin'))) {
-  const version = 'v8r67'
+  const version = 'v8r68'
   const objects = [
     'assets/aerial55.bin',
     'assets/atlas.texture',
@@ -27,6 +27,10 @@ if (existsSync(join(input, 'assets/street43.bin'))) {
     'assets/street43.bin',
     'assets/survey28.texture',
     'landmarks/admin_center.glb.gz',
+    'landmarks/basketball_compact.glb.gz',
+    'landmarks/basketball_school.glb.gz',
+    'landmarks/basketball_slate.glb.gz',
+    'landmarks/basketball_south.glb.gz',
     'landmarks/bay_dorm_east.glb.gz',
     'landmarks/bike_shed_106.glb.gz',
     'landmarks/bike_shed_67.glb.gz',
@@ -54,6 +58,7 @@ if (existsSync(join(input, 'assets/street43.bin'))) {
     'landmarks/east_block_veranda.glb.gz',
     'landmarks/east_canteen.glb.gz',
     'landmarks/faculty_tower.glb.gz',
+    'landmarks/football_seven.glb.gz',
     'landmarks/gate_15.glb.gz',
     'landmarks/girls_dorm_gatehouse.glb.gz',
     'landmarks/gonghe_hall.glb.gz',
@@ -98,6 +103,7 @@ if (existsSync(join(input, 'assets/street43.bin'))) {
     'landmarks/school_blue_gym.glb.gz',
     'landmarks/school_court_gallery.glb.gz',
     'landmarks/school_court_wing.glb.gz',
+    'landmarks/school_fence.glb.gz',
     'landmarks/school_lake_42.glb.gz',
     'landmarks/school_lake_48.glb.gz',
     'landmarks/school_lake_56.glb.gz',
