@@ -76,6 +76,7 @@ list_static() {
     landmarks/bike_shed_90.glb.gz
     landmarks/bike_shed_98.glb.gz
     landmarks/campus_gate.glb.gz
+    landmarks/ceremonial_garden.glb.gz
     landmarks/changan_hall.glb.gz
     landmarks/changchun_hall.glb.gz
     landmarks/dorm_bay.glb.gz
@@ -134,6 +135,7 @@ list_static() {
     landmarks/puzhao_bridge.glb.gz
     landmarks/puzhao_courtyard.glb.gz
     landmarks/rainbow_bridge.glb.gz
+    landmarks/residence_coaches.glb.gz
     landmarks/river_pavilion.glb.gz
     landmarks/roadshow_hall.glb.gz
     landmarks/school_blue_annex.glb.gz
@@ -141,6 +143,7 @@ list_static() {
     landmarks/school_court_gallery.glb.gz
     landmarks/school_court_wing.glb.gz
     landmarks/school_fence.glb.gz
+    landmarks/school_grove.glb.gz
     landmarks/school_lake_42.glb.gz
     landmarks/school_lake_48.glb.gz
     landmarks/school_lake_56.glb.gz
@@ -180,13 +183,14 @@ list_static() {
     landmarks/yongfu_hall.glb.gz
     landmarks/zechuan_center.glb.gz
     landmarks/zechuan_lake_pavilion.glb.gz
+    landmarks/zechuan_overlook.glb.gz
     south/lights.json
     south/south.glb.gz
   )
   cdn="$(grep -oE 'https://cdn\.huiliyill\.cn/campus-3d/v8r[0-9]+' "$dir/index.html" | sort -u)"
-  [[ "$cdn" == 'https://cdn.huiliyill.cn/campus-3d/v8r68' ]] || { echo '校园资源版本与 v8r68 不匹配' >&2; return 1; }
+  [[ "$cdn" == 'https://cdn.huiliyill.cn/campus-3d/v8r69' ]] || { echo '校园资源版本与 v8r69 不匹配' >&2; return 1; }
   for file in "${objects[@]}"; do
-    [[ -s "$dir/$file" ]] || { echo "缺少 v8r68 分包 $file" >&2; return 1; }
+    [[ -s "$dir/$file" ]] || { echo "缺少 v8r69 分包 $file" >&2; return 1; }
     printf '%s/%s\n' "$cdn" "$file"
   done
   printf '%s/south/south.js?v=%s\n' "$dir" "${cdn##*/}"
