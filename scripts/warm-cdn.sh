@@ -75,6 +75,13 @@ list_static() {
     landmarks/dorm_old_court_52.glb.gz
     landmarks/dorm_old_court_slope.glb.gz
     landmarks/dorm_old_river.glb.gz
+    landmarks/east_block_court.glb.gz
+    landmarks/east_block_gable.glb.gz
+    landmarks/east_block_garden.glb.gz
+    landmarks/east_block_ridge.glb.gz
+    landmarks/east_block_tall.glb.gz
+    landmarks/east_block_terrace.glb.gz
+    landmarks/east_block_veranda.glb.gz
     landmarks/east_canteen.glb.gz
     landmarks/faculty_tower.glb.gz
     landmarks/gate_15.glb.gz
@@ -135,12 +142,19 @@ list_static() {
     landmarks/security_office.glb.gz
     landmarks/shunan_hall.glb.gz
     landmarks/south_bank_dorm.glb.gz
+    landmarks/south_rear_5f.glb.gz
+    landmarks/south_street_6f.glb.gz
+    landmarks/south_street_7f.glb.gz
     landmarks/sports_center.glb.gz
     landmarks/stadium_stands.glb.gz
     landmarks/staff_turnover_dorm.glb.gz
     landmarks/west_bay_a.glb.gz
     landmarks/west_bay_c.glb.gz
     landmarks/west_canteen.glb.gz
+    landmarks/west_strip_157.glb.gz
+    landmarks/west_strip_61.glb.gz
+    landmarks/west_strip_80.glb.gz
+    landmarks/west_strip_86.glb.gz
     landmarks/xiangxian_hall.glb.gz
     landmarks/yangen_pavilion.glb.gz
     landmarks/yongan_hall.glb.gz
@@ -150,9 +164,9 @@ list_static() {
     south/south.glb.gz
   )
   cdn="$(grep -oE 'https://cdn\.huiliyill\.cn/campus-3d/v8r[0-9]+' "$dir/index.html" | sort -u)"
-  [[ "$cdn" == 'https://cdn.huiliyill.cn/campus-3d/v8r64' ]] || { echo '校园资源版本与 v8r64 不匹配' >&2; return 1; }
+  [[ "$cdn" == 'https://cdn.huiliyill.cn/campus-3d/v8r65' ]] || { echo '校园资源版本与 v8r65 不匹配' >&2; return 1; }
   for file in "${objects[@]}"; do
-    [[ -s "$dir/$file" ]] || { echo "缺少 v8r64 分包 $file" >&2; return 1; }
+    [[ -s "$dir/$file" ]] || { echo "缺少 v8r65 分包 $file" >&2; return 1; }
     printf '%s/%s\n' "$cdn" "$file"
   done
   printf '%s/south/south.js?v=%s\n' "$dir" "${cdn##*/}"
