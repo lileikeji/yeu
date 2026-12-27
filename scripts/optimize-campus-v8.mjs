@@ -12,7 +12,7 @@ let html = readFileSync(join(input, 'index.html'), 'utf8').replaceAll('\r\n', '\
 const south = readFileSync(join(input, 'south/south.js'), 'utf8').replaceAll('\r\n', '\n')
 
 if (existsSync(join(input, 'assets/street43.bin'))) {
-  const version = 'v8r61'
+  const version = 'v8r62'
   const objects = [
     'assets/aerial55.bin',
     'assets/atlas.texture',
@@ -27,6 +27,7 @@ if (existsSync(join(input, 'assets/street43.bin'))) {
     'assets/street43.bin',
     'assets/survey28.texture',
     'landmarks/admin_center.glb.gz',
+    'landmarks/bay_dorm_east.glb.gz',
     'landmarks/campus_gate.glb.gz',
     'landmarks/changan_hall.glb.gz',
     'landmarks/changchun_hall.glb.gz',
@@ -47,17 +48,27 @@ if (existsSync(join(input, 'assets/street43.bin'))) {
     'landmarks/lakeside_theater.glb.gz',
     'landmarks/library.glb.gz',
     'landmarks/nanyang_hall.glb.gz',
+    'landmarks/new_street_50_4f.glb.gz',
+    'landmarks/new_street_70_2f.glb.gz',
+    'landmarks/new_street_70_3f.glb.gz',
+    'landmarks/new_street_70_4f.glb.gz',
     'landmarks/north_canteen.glb.gz',
     'landmarks/old_admin.glb.gz',
+    'landmarks/old_dorm_east.glb.gz',
+    'landmarks/old_faculty_tower.glb.gz',
     'landmarks/old_library.glb.gz',
+    'landmarks/old_street_south.glb.gz',
     'landmarks/puzhao_auditorium.glb.gz',
     'landmarks/puzhao_bridge.glb.gz',
     'landmarks/puzhao_courtyard.glb.gz',
     'landmarks/rainbow_bridge.glb.gz',
     'landmarks/river_pavilion.glb.gz',
     'landmarks/security_office.glb.gz',
+    'landmarks/shunan_hall.glb.gz',
+    'landmarks/south_bank_dorm.glb.gz',
     'landmarks/sports_center.glb.gz',
     'landmarks/stadium_stands.glb.gz',
+    'landmarks/staff_turnover_dorm.glb.gz',
     'landmarks/west_canteen.glb.gz',
     'landmarks/xiangxian_hall.glb.gz',
     'landmarks/yangen_pavilion.glb.gz',
