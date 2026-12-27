@@ -12,7 +12,7 @@ let html = readFileSync(join(input, 'index.html'), 'utf8').replaceAll('\r\n', '\
 const south = readFileSync(join(input, 'south/south.js'), 'utf8').replaceAll('\r\n', '\n')
 
 if (existsSync(join(input, 'assets/street43.bin'))) {
-  const version = 'v8r63'
+  const version = 'v8r64'
   const objects = [
     'assets/aerial55.bin',
     'assets/atlas.texture',
@@ -40,6 +40,7 @@ if (existsSync(join(input, 'assets/street43.bin'))) {
     'landmarks/dorm_old_river.glb.gz',
     'landmarks/east_canteen.glb.gz',
     'landmarks/faculty_tower.glb.gz',
+    'landmarks/gate_15.glb.gz',
     'landmarks/gonghe_hall.glb.gz',
     'landmarks/hechang_north.glb.gz',
     'landmarks/info_center.glb.gz',
@@ -62,6 +63,7 @@ if (existsSync(join(input, 'assets/street43.bin'))) {
     'landmarks/old_dorm_east.glb.gz',
     'landmarks/old_dorm_waterside.glb.gz',
     'landmarks/old_faculty_tower.glb.gz',
+    'landmarks/old_hechang_trefoil.glb.gz',
     'landmarks/old_library.glb.gz',
     'landmarks/old_street_1_1.glb.gz',
     'landmarks/old_street_1_2.glb.gz',
@@ -75,6 +77,8 @@ if (existsSync(join(input, 'assets/street43.bin'))) {
     'landmarks/puzhao_courtyard.glb.gz',
     'landmarks/rainbow_bridge.glb.gz',
     'landmarks/river_pavilion.glb.gz',
+    'landmarks/school_blue_annex.glb.gz',
+    'landmarks/school_blue_gym.glb.gz',
     'landmarks/school_court_gallery.glb.gz',
     'landmarks/school_court_wing.glb.gz',
     'landmarks/school_lake_42.glb.gz',
@@ -82,15 +86,28 @@ if (existsSync(join(input, 'assets/street43.bin'))) {
     'landmarks/school_lake_56.glb.gz',
     'landmarks/school_lake_white.glb.gz',
     'landmarks/school_red_roof.glb.gz',
+    'landmarks/school_red_sidehall.glb.gz',
+    'landmarks/school_south_court_east.glb.gz',
+    'landmarks/school_south_court_gallery.glb.gz',
+    'landmarks/school_south_court_west.glb.gz',
+    'landmarks/school_trefoil_hall.glb.gz',
+    'landmarks/school_twin_long.glb.gz',
+    'landmarks/school_twin_north.glb.gz',
+    'landmarks/school_twin_short.glb.gz',
+    'landmarks/school_twin_south.glb.gz',
     'landmarks/security_office.glb.gz',
     'landmarks/shunan_hall.glb.gz',
     'landmarks/south_bank_dorm.glb.gz',
     'landmarks/sports_center.glb.gz',
     'landmarks/stadium_stands.glb.gz',
     'landmarks/staff_turnover_dorm.glb.gz',
+    'landmarks/west_bay_a.glb.gz',
+    'landmarks/west_bay_c.glb.gz',
     'landmarks/west_canteen.glb.gz',
     'landmarks/xiangxian_hall.glb.gz',
     'landmarks/yangen_pavilion.glb.gz',
+    'landmarks/yongan_hall.glb.gz',
+    'landmarks/yongfu_hall.glb.gz',
     'landmarks/zechuan_center.glb.gz',
     'south/lights.json',
     'south/south.glb.gz'
