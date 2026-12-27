@@ -1,10 +1,10 @@
-/* campus-objects v8r59 ["assets/aerial55.bin","assets/atlas.texture","assets/fold29.texture","assets/grade.bin","assets/interior.bin","assets/lake55.bin","assets/landscape.bin","assets/outside.bin","assets/radar.webp","assets/road29.texture","assets/street43.bin","assets/survey28.texture","landmarks/admin_center.glb.gz","landmarks/campus_gate.glb.gz","landmarks/east_canteen.glb.gz","landmarks/gonghe_hall.glb.gz","landmarks/jilong_hall.glb.gz","landmarks/lakeside_annex.glb.gz","landmarks/lakeside_theater.glb.gz","landmarks/library.glb.gz","landmarks/north_canteen.glb.gz","landmarks/old_library.glb.gz","landmarks/puzhao_auditorium.glb.gz","landmarks/puzhao_bridge.glb.gz","landmarks/rainbow_bridge.glb.gz","landmarks/sports_center.glb.gz","landmarks/xiangxian_hall.glb.gz","landmarks/yangen_pavilion.glb.gz","landmarks/zechuan_center.glb.gz","south/lights.json","south/south.glb.gz"] */
+/* campus-objects v8r60 ["assets/aerial55.bin","assets/atlas.texture","assets/fold29.texture","assets/grade.bin","assets/interior.bin","assets/lake55.bin","assets/landscape.bin","assets/outside.bin","assets/radar.webp","assets/road29.texture","assets/street43.bin","assets/survey28.texture","landmarks/admin_center.glb.gz","landmarks/campus_gate.glb.gz","landmarks/changan_hall.glb.gz","landmarks/changchun_hall.glb.gz","landmarks/east_canteen.glb.gz","landmarks/faculty_tower.glb.gz","landmarks/gonghe_hall.glb.gz","landmarks/info_center.glb.gz","landmarks/jilong_hall.glb.gz","landmarks/lakeside_annex.glb.gz","landmarks/lakeside_theater.glb.gz","landmarks/library.glb.gz","landmarks/nanyang_hall.glb.gz","landmarks/north_canteen.glb.gz","landmarks/old_admin.glb.gz","landmarks/old_library.glb.gz","landmarks/puzhao_auditorium.glb.gz","landmarks/puzhao_bridge.glb.gz","landmarks/rainbow_bridge.glb.gz","landmarks/river_pavilion.glb.gz","landmarks/security_office.glb.gz","landmarks/sports_center.glb.gz","landmarks/west_canteen.glb.gz","landmarks/xiangxian_hall.glb.gz","landmarks/yangen_pavilion.glb.gz","landmarks/zechuan_center.glb.gz","south/lights.json","south/south.glb.gz"] */
 // 南门与 Blender 写实地标包只含本地嵌入贴图、非交错顶点、三角面和 TRS 节点。格式由导出门禁校验。
 window.installCampusSouth = async h => {
   const T=window.__THREE__
   const base=window.CAMPUS_3D_ASSET_BASE
   const lmBase=base.replace(/south\/?$/,'landmarks/')
-  h.canvas.dataset.southVersion='v8r59'
+  h.canvas.dataset.southVersion='v8r60'
   const fetchGlb=async url=>{
     const response=await fetch(url)
     if(!response.ok)throw Error(url+' '+response.status)
@@ -250,7 +250,32 @@ window.installCampusSouth = async h => {
     {id:'gate_16',file:'campus_gate.glb.gz',pos:[420.054771,-376.148226,0],yaw:47,owner:'gate16',maxDist:1400,
      hideLabels:['44  十六号门']},
     {id:'gate_13',file:'campus_gate.glb.gz',pos:[1069,-117,0],yaw:9,owner:'gate13',maxDist:1400,
-     hideLabels:['46  十三号门']}
+     hideLabels:['46  十三号门']},
+    // R60 新增 12 处核心写实地标（旧区核心红砖名楼群 + 70m 教工高层天际线 + 新区生活门户与湖畔八角亭）
+    {id:'nanyang_hall',file:'nanyang_hall.glb.gz',pos:[1609.5,-648,16],yaw:-5.44,owner:'ny',maxDist:1600,
+     hideLabels:['19  南洋楼']},
+    {id:'changan_hall',file:'changan_hall.glb.gz',pos:[1686.19,-514.77,16],yaw:-61,owner:'changan',maxDist:1600,
+     hideLabels:['21  长安楼']},
+    {id:'changchun_hall',file:'changchun_hall.glb.gz',pos:[1695.69,-547.84,16],yaw:-70,owner:'changchun',maxDist:1600,
+     hideLabels:['22  长春楼 · 水平窗带与架空前楼']},
+    {id:'old_admin',file:'old_admin.glb.gz',pos:[1706.22,-591.18,16],yaw:-68,owner:'admin1',maxDist:1600,
+     hideLabels:['23  旧区行政楼 · 三组叠檐']},
+    {id:'faculty_tower_1',file:'faculty_tower.glb.gz',pos:[643,-278,10],yaw:11,owner:'ft1',maxDist:2100,
+     hideLabels:['11  教工宿舍  ·  1号']},
+    {id:'faculty_tower_2',file:'faculty_tower.glb.gz',pos:[704,-265,10],yaw:11,owner:'ft2',maxDist:2100,
+     hideLabels:['11  教工宿舍  ·  2号']},
+    {id:'faculty_tower_3',file:'faculty_tower.glb.gz',pos:[765,-252,10],yaw:11,owner:'ft3',maxDist:2100,
+     hideLabels:['11  教工宿舍  ·  3号']},
+    {id:'faculty_tower_4',file:'faculty_tower.glb.gz',pos:[826,-239,10],yaw:11,owner:'ft4',maxDist:2100,
+     hideLabels:['11  教工宿舍  ·  4号']},
+    {id:'west_canteen',file:'west_canteen.glb.gz',pos:[459.83,-341.64,0],yaw:49,owner:'canteen_w',maxDist:1500,
+     hideLabels:['05  西苑餐厅']},
+    {id:'security_office',file:'security_office.glb.gz',pos:[440.79,-358.6,0],yaw:48,owner:'sec',maxDist:1500,
+     hideLabels:['04  治安保卫处']},
+    {id:'info_center',file:'info_center.glb.gz',pos:[1270,-516,7.42],yaw:39,owner:'info_back',maxDist:1600,
+     hideLabels:['16  网络信息中心  ·  后厅']},
+    {id:'river_pavilion',file:'river_pavilion.glb.gz',pos:[2030,-574,0],yaw:10,owner:'pav_river',maxDist:1400,
+     hideLabels:['廊亭.002']}
   ]
 
   // city-sandbox 动态生态：3 群共 28 只视距自适应滑翔白鹭 + 2 艘仰恩湖实景画舫游船（纯 BufferGeometry + ShaderMaterial，零依赖）
