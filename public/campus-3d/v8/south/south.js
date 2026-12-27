@@ -1,10 +1,10 @@
-/* campus-objects v8r62 ["assets/aerial55.bin","assets/atlas.texture","assets/fold29.texture","assets/grade.bin","assets/interior.bin","assets/lake55.bin","assets/landscape.bin","assets/outside.bin","assets/radar.webp","assets/road29.texture","assets/street43.bin","assets/survey28.texture","landmarks/admin_center.glb.gz","landmarks/bay_dorm_east.glb.gz","landmarks/campus_gate.glb.gz","landmarks/changan_hall.glb.gz","landmarks/changchun_hall.glb.gz","landmarks/dorm_bay.glb.gz","landmarks/dorm_new_68.glb.gz","landmarks/dorm_new_70.glb.gz","landmarks/dorm_old_court_43.glb.gz","landmarks/dorm_old_court_52.glb.gz","landmarks/dorm_old_court_slope.glb.gz","landmarks/dorm_old_river.glb.gz","landmarks/east_canteen.glb.gz","landmarks/faculty_tower.glb.gz","landmarks/gonghe_hall.glb.gz","landmarks/hechang_north.glb.gz","landmarks/info_center.glb.gz","landmarks/jilong_hall.glb.gz","landmarks/lakeside_annex.glb.gz","landmarks/lakeside_theater.glb.gz","landmarks/library.glb.gz","landmarks/nanyang_hall.glb.gz","landmarks/new_street_50_4f.glb.gz","landmarks/new_street_70_2f.glb.gz","landmarks/new_street_70_3f.glb.gz","landmarks/new_street_70_4f.glb.gz","landmarks/north_canteen.glb.gz","landmarks/old_admin.glb.gz","landmarks/old_dorm_east.glb.gz","landmarks/old_faculty_tower.glb.gz","landmarks/old_library.glb.gz","landmarks/old_street_south.glb.gz","landmarks/puzhao_auditorium.glb.gz","landmarks/puzhao_bridge.glb.gz","landmarks/puzhao_courtyard.glb.gz","landmarks/rainbow_bridge.glb.gz","landmarks/river_pavilion.glb.gz","landmarks/security_office.glb.gz","landmarks/shunan_hall.glb.gz","landmarks/south_bank_dorm.glb.gz","landmarks/sports_center.glb.gz","landmarks/stadium_stands.glb.gz","landmarks/staff_turnover_dorm.glb.gz","landmarks/west_canteen.glb.gz","landmarks/xiangxian_hall.glb.gz","landmarks/yangen_pavilion.glb.gz","landmarks/zechuan_center.glb.gz","south/lights.json","south/south.glb.gz"] */
+/* campus-objects v8r63 ["assets/aerial55.bin","assets/atlas.texture","assets/fold29.texture","assets/grade.bin","assets/interior.bin","assets/lake55.bin","assets/landscape.bin","assets/outside.bin","assets/radar.webp","assets/road29.texture","assets/street43.bin","assets/survey28.texture","landmarks/admin_center.glb.gz","landmarks/bay_dorm_east.glb.gz","landmarks/campus_gate.glb.gz","landmarks/changan_hall.glb.gz","landmarks/changchun_hall.glb.gz","landmarks/dorm_bay.glb.gz","landmarks/dorm_new_68.glb.gz","landmarks/dorm_new_70.glb.gz","landmarks/dorm_old_court_43.glb.gz","landmarks/dorm_old_court_52.glb.gz","landmarks/dorm_old_court_slope.glb.gz","landmarks/dorm_old_river.glb.gz","landmarks/east_canteen.glb.gz","landmarks/faculty_tower.glb.gz","landmarks/gonghe_hall.glb.gz","landmarks/hechang_north.glb.gz","landmarks/info_center.glb.gz","landmarks/jilong_hall.glb.gz","landmarks/lakeside_annex.glb.gz","landmarks/lakeside_theater.glb.gz","landmarks/library.glb.gz","landmarks/nanyang_hall.glb.gz","landmarks/new_street_26_2f.glb.gz","landmarks/new_street_37_2f.glb.gz","landmarks/new_street_49_2f.glb.gz","landmarks/new_street_50_4f.glb.gz","landmarks/new_street_56_2f.glb.gz","landmarks/new_street_60_2f.glb.gz","landmarks/new_street_70_2f.glb.gz","landmarks/new_street_70_3f.glb.gz","landmarks/new_street_70_4f.glb.gz","landmarks/north_canteen.glb.gz","landmarks/old_admin.glb.gz","landmarks/old_dorm_east.glb.gz","landmarks/old_dorm_waterside.glb.gz","landmarks/old_faculty_tower.glb.gz","landmarks/old_library.glb.gz","landmarks/old_street_1_1.glb.gz","landmarks/old_street_1_2.glb.gz","landmarks/old_street_2_1.glb.gz","landmarks/old_street_3_1.glb.gz","landmarks/old_street_4_1.glb.gz","landmarks/old_street_4_2.glb.gz","landmarks/old_street_south.glb.gz","landmarks/puzhao_auditorium.glb.gz","landmarks/puzhao_bridge.glb.gz","landmarks/puzhao_courtyard.glb.gz","landmarks/rainbow_bridge.glb.gz","landmarks/river_pavilion.glb.gz","landmarks/school_court_gallery.glb.gz","landmarks/school_court_wing.glb.gz","landmarks/school_lake_42.glb.gz","landmarks/school_lake_48.glb.gz","landmarks/school_lake_56.glb.gz","landmarks/school_lake_white.glb.gz","landmarks/school_red_roof.glb.gz","landmarks/security_office.glb.gz","landmarks/shunan_hall.glb.gz","landmarks/south_bank_dorm.glb.gz","landmarks/sports_center.glb.gz","landmarks/stadium_stands.glb.gz","landmarks/staff_turnover_dorm.glb.gz","landmarks/west_canteen.glb.gz","landmarks/xiangxian_hall.glb.gz","landmarks/yangen_pavilion.glb.gz","landmarks/zechuan_center.glb.gz","south/lights.json","south/south.glb.gz"] */
 // 南门与 Blender 写实地标包只含本地嵌入贴图、非交错顶点、三角面和 TRS 节点。格式由导出门禁校验。
 window.installCampusSouth = async h => {
   const T=window.__THREE__
   const base=window.CAMPUS_3D_ASSET_BASE
   const lmBase=base.replace(/south\/?$/,'landmarks/')
-  h.canvas.dataset.southVersion='v8r62'
+  h.canvas.dataset.southVersion='v8r63'
   const fetchGlb=async url=>{
     const response=await fetch(url)
     if(!response.ok)throw Error(url+' '+response.status)
@@ -403,7 +403,86 @@ window.installCampusSouth = async h => {
     {id:'new_street_o216',file:'new_street_50_4f.glb.gz',pos:[437.61609,-138.136363,0],yaw:147.1,owner:'nst_216',maxDist:1550,
      hideLabels:['新区商业街 3-5 北排']},
     {id:'new_street_o217',file:'new_street_50_4f.glb.gz',pos:[430.565692,-149.034634,0],yaw:-32.9,owner:'nst_217',maxDist:1550,
-     hideLabels:['新区商业街 3-5 南排']}
+     hideLabels:['新区商业街 3-5 南排']},
+    // R63 新增 39 处写实 PBR 精模（旧区临水楼 + 旧区商业街 6 栋 + 新区商业街 4 区 10 排实现 40 排全写实 + 对岸附校临湖楼群/红瓦楼/湖湾白楼/三庭院 22 栋）
+    {id:'old_dorm_waterside',file:'old_dorm_waterside.glb.gz',pos:[2088.5,-490.5,0],yaw:15.255118,owner:'old_dw',maxDist:1800,
+     hideLabels:['旧区宿舍  ·  临水楼']},
+    {id:'old_street_o158',file:'old_street_1_1.glb.gz',pos:[1538.559937,-842.405884,0],yaw:10,owner:'ost_158',maxDist:1600,
+     hideLabels:['旧区商业街 1-1']},
+    {id:'old_street_o159',file:'old_street_1_2.glb.gz',pos:[1532.308716,-806.95282,0],yaw:10,owner:'ost_159',maxDist:1600,
+     hideLabels:['旧区商业街 1-2']},
+    {id:'old_street_o160',file:'old_street_2_1.glb.gz',pos:[1578.937134,-835.286316,0],yaw:10,owner:'ost_160',maxDist:1600,
+     hideLabels:['旧区商业街 2-1']},
+    {id:'old_street_o161',file:'old_street_3_1.glb.gz',pos:[1619.314209,-828.166748,0],yaw:10,owner:'ost_161',maxDist:1600,
+     hideLabels:['旧区商业街 3-1']},
+    {id:'old_street_o162',file:'old_street_4_1.glb.gz',pos:[1659.691284,-821.04718,0],yaw:10,owner:'ost_162',maxDist:1600,
+     hideLabels:['旧区商业街 4-1']},
+    {id:'old_street_o163',file:'old_street_4_2.glb.gz',pos:[1653.440063,-785.594116,0],yaw:10,owner:'ost_163',maxDist:1600,
+     hideLabels:['旧区商业街 4-2']},
+    {id:'new_street_o218',file:'new_street_60_2f.glb.gz',pos:[420.097703,-294.418607,0],yaw:144.5,owner:'nst_218',maxDist:1550,
+     hideLabels:['新区商业街 4-1 北排']},
+    {id:'new_street_o219',file:'new_street_60_2f.glb.gz',pos:[413.361548,-303.862347,0],yaw:-35.5,owner:'nst_219',maxDist:1550,
+     hideLabels:['新区商业街 4-1 南排']},
+    {id:'new_street_o220',file:'new_street_56_2f.glb.gz',pos:[435.658522,-269.857739,0],yaw:148,owner:'nst_220',maxDist:1550,
+     hideLabels:['新区商业街 4-2 北排']},
+    {id:'new_street_o221',file:'new_street_56_2f.glb.gz',pos:[429.511458,-279.695097,0],yaw:-32,owner:'nst_221',maxDist:1550,
+     hideLabels:['新区商业街 4-2 南排']},
+    {id:'new_street_o222',file:'new_street_49_2f.glb.gz',pos:[450.679859,-242.443619,0],yaw:153,owner:'nst_222',maxDist:1550,
+     hideLabels:['新区商业街 4-3 北排']},
+    {id:'new_street_o223',file:'new_street_49_2f.glb.gz',pos:[445.413569,-252.779294,0],yaw:-27,owner:'nst_223',maxDist:1550,
+     hideLabels:['新区商业街 4-3 南排']},
+    {id:'new_street_o224',file:'new_street_37_2f.glb.gz',pos:[464.779222,-213.105302,0],yaw:157,owner:'nst_224',maxDist:1550,
+     hideLabels:['新区商业街 4-4 北排']},
+    {id:'new_street_o225',file:'new_street_37_2f.glb.gz',pos:[460.246741,-223.783158,0],yaw:-23,owner:'nst_225',maxDist:1550,
+     hideLabels:['新区商业街 4-4 南排']},
+    {id:'new_street_o226',file:'new_street_26_2f.glb.gz',pos:[480.470492,-182.496632,0],yaw:161,owner:'nst_226',maxDist:1550,
+     hideLabels:['新区商业街 4-5 北排']},
+    {id:'new_street_o227',file:'new_street_26_2f.glb.gz',pos:[476.693902,-193.464648,0],yaw:-19,owner:'nst_227',maxDist:1550,
+     hideLabels:['新区商业街 4-5 南排']},
+    {id:'school_l1797',file:'school_lake_48.glb.gz',pos:[684.46,-1103.215,0],yaw:-8,owner:'sch_1797',maxDist:2000,
+     hideLabels:['附校 · 临湖楼群 01']},
+    {id:'school_l1798',file:'school_lake_48.glb.gz',pos:[748.194,-1051.175,0],yaw:-10,owner:'sch_1798',maxDist:2000,
+     hideLabels:['附校 · 临湖楼群 02']},
+    {id:'school_l1799',file:'school_lake_42.glb.gz',pos:[797.086,-1000.003,0],yaw:-8,owner:'sch_1799',maxDist:2000,
+     hideLabels:['附校 · 临湖楼群 03']},
+    {id:'school_l1800',file:'school_lake_48.glb.gz',pos:[848.323,-954.355,0],yaw:-9,owner:'sch_1800',maxDist:2000,
+     hideLabels:['附校 · 临湖楼群 04']},
+    {id:'school_l1801',file:'school_lake_48.glb.gz',pos:[912.878,-968.235,0],yaw:-9,owner:'sch_1801',maxDist:2000,
+     hideLabels:['附校 · 临湖楼群 05']},
+    {id:'school_l1802',file:'school_lake_48.glb.gz',pos:[1024.815,-912.029,0],yaw:-34,owner:'sch_1802',maxDist:2000,
+     hideLabels:['附校 · 临湖楼群 06']},
+    {id:'school_l1803',file:'school_lake_56.glb.gz',pos:[1080.045,-888.585,0],yaw:-30,owner:'sch_1803',maxDist:2000,
+     hideLabels:['附校 · 临湖楼群 07']},
+    {id:'school_l1804',file:'school_lake_42.glb.gz',pos:[1146.554,-907.067,0],yaw:-60,owner:'sch_1804',maxDist:2000,
+     hideLabels:['附校 · 临湖楼群 08']},
+    {id:'school_l1805',file:'school_lake_48.glb.gz',pos:[1125.032,-979.212,0],yaw:-67,owner:'sch_1805',maxDist:2000,
+     hideLabels:['附校 · 临湖楼群 09']},
+    {id:'school_l1806',file:'school_lake_56.glb.gz',pos:[635.853,-1185.77,0],yaw:-55,owner:'sch_1806',maxDist:2000,
+     hideLabels:['附校 · 临湖楼群 10']},
+    {id:'school_l1807',file:'school_lake_56.glb.gz',pos:[676.396,-1232.655,0],yaw:-55,owner:'sch_1807',maxDist:2000,
+     hideLabels:['附校 · 临湖楼群 11']},
+    {id:'school_l1808',file:'school_lake_56.glb.gz',pos:[708.767,-1288.442,0],yaw:-60,owner:'sch_1808',maxDist:2000,
+     hideLabels:['附校 · 临湖楼群 12']},
+    {id:'school_l1809',file:'school_lake_48.glb.gz',pos:[733.131,-1343.282,0],yaw:-59,owner:'sch_1809',maxDist:2000,
+     hideLabels:['附校 · 临湖楼群 13']},
+    {id:'school_l1810',file:'school_lake_48.glb.gz',pos:[755.542,-1393.519,0],yaw:-59,owner:'sch_1810',maxDist:2000,
+     hideLabels:['附校 · 临湖楼群 14']},
+    {id:'school_red_roof',file:'school_red_roof.glb.gz',pos:[823.622,-1034.367,0],yaw:23,owner:'sch_1811',maxDist:2200,
+     hideLabels:['附校 · 红瓦楼']},
+    {id:'school_lake_white',file:'school_lake_white.glb.gz',pos:[975.724,-944.817,0],yaw:-7,owner:'sch_1813',maxDist:2000,
+     hideLabels:['附校 · 湖湾白楼']},
+    {id:'school_l1814',file:'school_court_gallery.glb.gz',pos:[882.96,-1189.515,0],yaw:23,owner:'sch_1814',maxDist:2200,
+     hideLabels:['附校 · 三庭院北廊']},
+    {id:'school_l1815',file:'school_court_gallery.glb.gz',pos:[907.577,-1247.507,0],yaw:23,owner:'sch_1815',maxDist:2200,
+     hideLabels:['附校 · 三庭院南廊']},
+    {id:'school_l1816',file:'school_court_wing.glb.gz',pos:[844.484,-1240.067,0],yaw:-67,owner:'sch_1816',maxDist:2000,
+     hideLabels:['附校 · 三庭院 · 01']},
+    {id:'school_l1817',file:'school_court_wing.glb.gz',pos:[878.34,-1225.696,0],yaw:-67,owner:'sch_1817',maxDist:2000,
+     hideLabels:['附校 · 三庭院 · 02']},
+    {id:'school_l1818',file:'school_court_wing.glb.gz',pos:[912.197,-1211.325,0],yaw:-67,owner:'sch_1818',maxDist:2000,
+     hideLabels:['附校 · 三庭院 · 03']},
+    {id:'school_l1819',file:'school_court_wing.glb.gz',pos:[946.053,-1196.954,0],yaw:-67,owner:'sch_1819',maxDist:2000,
+     hideLabels:['附校 · 三庭院 · 04']}
   ]
 
   // city-sandbox 动态生态：3 群共 28 只视距自适应滑翔白鹭 + 2 艘仰恩湖实景画舫游船（纯 BufferGeometry + ShaderMaterial，零依赖）
@@ -585,7 +664,7 @@ window.installCampusSouth = async h => {
     return glbCache.get(file)
   }
 
-  // 异步并行挂载全部 95 处 Blender 5.3 写实 PBR 地标（不阻塞南门与首屏）
+  // 异步并行挂载全部 134 处 Blender 5.3 写实 PBR 地标（不阻塞南门与首屏）
   Promise.all(landmarkSpecs.map(async spec=>{
     try{
       const gbin=await loadCachedGlb(spec.file)

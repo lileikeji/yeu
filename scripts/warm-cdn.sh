@@ -85,21 +85,40 @@ list_static() {
     landmarks/lakeside_theater.glb.gz
     landmarks/library.glb.gz
     landmarks/nanyang_hall.glb.gz
+    landmarks/new_street_26_2f.glb.gz
+    landmarks/new_street_37_2f.glb.gz
+    landmarks/new_street_49_2f.glb.gz
     landmarks/new_street_50_4f.glb.gz
+    landmarks/new_street_56_2f.glb.gz
+    landmarks/new_street_60_2f.glb.gz
     landmarks/new_street_70_2f.glb.gz
     landmarks/new_street_70_3f.glb.gz
     landmarks/new_street_70_4f.glb.gz
     landmarks/north_canteen.glb.gz
     landmarks/old_admin.glb.gz
     landmarks/old_dorm_east.glb.gz
+    landmarks/old_dorm_waterside.glb.gz
     landmarks/old_faculty_tower.glb.gz
     landmarks/old_library.glb.gz
+    landmarks/old_street_1_1.glb.gz
+    landmarks/old_street_1_2.glb.gz
+    landmarks/old_street_2_1.glb.gz
+    landmarks/old_street_3_1.glb.gz
+    landmarks/old_street_4_1.glb.gz
+    landmarks/old_street_4_2.glb.gz
     landmarks/old_street_south.glb.gz
     landmarks/puzhao_auditorium.glb.gz
     landmarks/puzhao_bridge.glb.gz
     landmarks/puzhao_courtyard.glb.gz
     landmarks/rainbow_bridge.glb.gz
     landmarks/river_pavilion.glb.gz
+    landmarks/school_court_gallery.glb.gz
+    landmarks/school_court_wing.glb.gz
+    landmarks/school_lake_42.glb.gz
+    landmarks/school_lake_48.glb.gz
+    landmarks/school_lake_56.glb.gz
+    landmarks/school_lake_white.glb.gz
+    landmarks/school_red_roof.glb.gz
     landmarks/security_office.glb.gz
     landmarks/shunan_hall.glb.gz
     landmarks/south_bank_dorm.glb.gz
@@ -114,9 +133,9 @@ list_static() {
     south/south.glb.gz
   )
   cdn="$(grep -oE 'https://cdn\.huiliyill\.cn/campus-3d/v8r[0-9]+' "$dir/index.html" | sort -u)"
-  [[ "$cdn" == 'https://cdn.huiliyill.cn/campus-3d/v8r62' ]] || { echo '校园资源版本与 v8r62 不匹配' >&2; return 1; }
+  [[ "$cdn" == 'https://cdn.huiliyill.cn/campus-3d/v8r63' ]] || { echo '校园资源版本与 v8r63 不匹配' >&2; return 1; }
   for file in "${objects[@]}"; do
-    [[ -s "$dir/$file" ]] || { echo "缺少 v8r62 分包 $file" >&2; return 1; }
+    [[ -s "$dir/$file" ]] || { echo "缺少 v8r63 分包 $file" >&2; return 1; }
     printf '%s/%s\n' "$cdn" "$file"
   done
   printf '%s/south/south.js?v=%s\n' "$dir" "${cdn##*/}"
