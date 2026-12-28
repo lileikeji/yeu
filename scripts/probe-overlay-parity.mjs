@@ -42,7 +42,7 @@ export const SCENARIOS = [
 ]
 
 function mapUrl(params) {
-  const search = new URLSearchParams({ glass: 'old', ...MAP_VIEW })
+  const search = new URLSearchParams(MAP_VIEW)
   if (params.zoom) search.set('zoom', String(params.zoom))
   if (params.fixture && params.fixture !== 'none') search.set('fixture', params.fixture)
   if (params.overlay) search.set('overlay', params.overlay)

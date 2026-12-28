@@ -38,7 +38,6 @@ import {
   shouldSkipSearchNavigation,
   searchTypeOptions
 } from '~~/app/utils/public-search-presentation'
-import GlassShell from '~/components/mobile/GlassShell.vue'
 
 useSeoMeta({
   title: '校园搜索',
@@ -725,10 +724,8 @@ onBeforeUnmount(() => {
             </button>
           </div>
 
-          <GlassShell
-            class="msearch__shell"
-            tone="medium"
-          >
+          <div class="msearch__shell relative">
+            <LiquidSurface />
             <form
               class="msearch__form"
               role="search"
@@ -767,7 +764,7 @@ onBeforeUnmount(() => {
                 :loading="searching"
               />
             </form>
-          </GlassShell>
+          </div>
 
           <div
             v-if="activeSearchMode === 'site'"
@@ -1478,7 +1475,7 @@ onBeforeUnmount(() => {
 }
 
 .msearch__head-inner {
-  padding-top: 12px;
+  padding-top: 18px;
   padding-bottom: 12px;
 }
 
@@ -1516,8 +1513,8 @@ onBeforeUnmount(() => {
   margin-bottom: 8px;
   padding: 3px;
   border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--surface-sunken);
+  border-radius: 999px;
+  background: var(--map-glass);
 }
 
 .msearch__tab {
@@ -1528,7 +1525,7 @@ onBeforeUnmount(() => {
   min-height: 36px;
   padding: 0 14px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 999px;
   background: transparent;
   color: var(--muted-ink);
   font-size: 13px;
@@ -1539,12 +1536,6 @@ onBeforeUnmount(() => {
     color var(--motion-quick, 120ms) linear;
 }
 
-.msearch__tab.is-active {
-  background: var(--surface);
-  color: var(--ink);
-  box-shadow: 0 1px 3px color-mix(in srgb, var(--ink) 10%, transparent);
-}
-
 .msearch__tab:focus-visible,
 .msearch__pill:focus-visible {
   outline: 2px solid var(--ink);
@@ -1553,7 +1544,7 @@ onBeforeUnmount(() => {
 
 .msearch__shell {
   display: block;
-  border-radius: 14px;
+  border-radius: 999px;
   box-shadow: 0 6px 20px color-mix(in srgb, var(--ink) 8%, transparent);
 }
 
@@ -1565,7 +1556,7 @@ onBeforeUnmount(() => {
 }
 
 .msearch__shortcuts-wrap {
-  margin-top: 10px;
+  margin-top: 14px;
 }
 
 .msearch__shortcuts-label {
@@ -1610,14 +1601,15 @@ onBeforeUnmount(() => {
     transform var(--dur-spring-snappy, 320ms) var(--ease-spring-snappy, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
-.msearch__pill.is-active {
-  border-color: transparent;
-  background: var(--ink);
-  color: var(--surface);
-}
-
 .msearch__pill:active {
   transform: scale(0.96);
+}
+
+@media (width < 768px) {
+  .msearch__pill {
+    flex-basis: calc((100% - 16px) / 3);
+    padding-inline: 4px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

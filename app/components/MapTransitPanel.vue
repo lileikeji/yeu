@@ -27,12 +27,7 @@ const props = defineProps<{
   variant?: 'overlay' | 'sheet'
   /** sheet 变体：时刻表抽屉是否展开（由页面持有，返回栈要用）。 */
   drawerOpen?: boolean
-  /** 当前玻璃档位：引擎绘制时内部抽屉不能再叠 backdrop-filter。 */
-  glassEngine?: 'css' | 'webgl2' | 'webgpu'
 }>()
-
-/** webgl2/webgpu 由页面玻璃引擎绘制整块 sheet，内部层只保留背景纱。 */
-const glassRefracting = computed(() => Boolean(props.glassEngine) && props.glassEngine !== 'css')
 
 const emit = defineEmits<{
   'update:open': [value: boolean]
@@ -50,6 +45,7 @@ const LINE_ORDER = ['K2', 'K6'] as const
 const LINE_COLORS: Record<string, string> = { K2: '#1a6cf5', K6: '#e8590c' }
 
 const ALL = 'all'
+const sheetClock = ref(Date.now())
 const selectedLine = ref<string>(ALL)
 const expandedId = ref<string>('')
 
@@ -530,7 +526,6 @@ const sheetFirstLast = computed(() => {
   }
 })
 
-const sheetClock = ref(Date.now())
 let sheetClockTimer: ReturnType<typeof setInterval> | null = null
 
 onMounted(() => {
@@ -644,7 +639,6 @@ const snapshotText = computed(() => {
        T-030：顶部两段选线路，滚动体只画所选线；时刻表按上午/下午四列重排。 -->
   <section
     v-if="variant === 'sheet'"
-    data-glass-target="transit-panel"
     class="flex h-full min-h-0 flex-col"
     aria-label="校外公交线路"
   >
@@ -700,15 +694,14 @@ const snapshotText = computed(() => {
       class="mx-3 mb-2 flex shrink-0 items-center gap-2"
     >
       <div
-        class="grid h-9 w-[148px] shrink-0 grid-cols-2 rounded-[10px] bg-zinc-100 p-0.5 dark:bg-zinc-800"
+        class="grid h-9 w-[148px] shrink-0 grid-cols-2 rounded-full bg-[var(--map-glass)] p-0.5"
         aria-label="选择方向"
       >
         <button
           v-for="segment in sheetDirectionSegments"
           :key="segment.id"
           type="button"
-          class="rounded-[8px] text-[11px] font-medium"
-          :class="segment.active ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900' : 'text-zinc-500 dark:text-zinc-400'"
+          class="map-option rounded-full text-[11px] font-medium"
           :aria-pressed="segment.active"
           @click="toggleDirection(segment.direction)"
         >
@@ -720,7 +713,7 @@ const snapshotText = computed(() => {
 
     <div
       v-show="!drawerOpen"
-      class="scrollbar-none min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-2"
+      class="scrollbar-none min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-3 pb-2"
       aria-label="线路与站点"
     >
       <div
@@ -826,13 +819,12 @@ const snapshotText = computed(() => {
 
     <div
       :inert="!drawerOpen"
-      class="scrollbar-none min-h-0 overflow-y-auto overscroll-contain border-t border-zinc-100 bg-[color-mix(in_srgb,var(--surface)_90%,transparent)] px-3 pb-2 transition-[opacity] duration-200 ease-out dark:border-zinc-800 dark:bg-zinc-950/90"
-      :class="[drawerOpen ? 'flex-1 opacity-100' : 'pointer-events-none max-h-0 flex-none border-t-0 !p-0 opacity-0', glassRefracting ? '' : 'backdrop-blur-[3px]']"
+      class="scrollbar-none min-h-0 overflow-x-hidden overflow-y-auto overscroll-contain border-t border-zinc-100 bg-[color-mix(in_srgb,var(--surface)_90%,transparent)] px-3 pb-2 transition-[opacity] duration-200 ease-out dark:border-zinc-800 dark:bg-zinc-950/90"
+      :class="drawerOpen ? 'flex-1 opacity-100' : 'pointer-events-none max-h-0 flex-none border-t-0 !p-0 opacity-0'"
       aria-label="今日时刻表"
     >
       <div
         class="sticky top-0 z-10 -mx-3 flex items-baseline gap-1.5 border-b border-zinc-100/70 bg-[color-mix(in_srgb,var(--surface)_95%,transparent)] px-3 pt-2 pb-1 dark:border-zinc-800/70 dark:bg-zinc-950/95"
-        :class="glassRefracting ? '' : 'backdrop-blur-[3px]'"
       >
         <span class="text-[12px] font-semibold text-zinc-900 dark:text-zinc-100">今日时刻</span>
         <span
@@ -903,26 +895,21 @@ const snapshotText = computed(() => {
     </footer>
   </section>
 
-  <!-- 收起态：地图左下角浮钮 -->
-  <!-- 收起态浮钮只有桌面会挂载（挂载点 app/pages/map/index.vue 带 v-if="transitLinesOpen && panelIsDesktop"），
-       所以只写 md: 定位，不再给手机补 bottom 值。 -->
-  <UButton
-    v-else-if="!open"
-    icon="i-lucide-bus"
-    label="公交线路"
-    color="neutral"
-    variant="solid"
-    class="absolute z-30 shadow-lg md:bottom-6 md:left-[var(--transit-left,1rem)]"
-    :style="{ '--transit-left': leftOffset ?? '1rem' }"
-    @click="emit('update:open', true)"
-  />
-
-  <section
+  <ShellPopover
     v-else
-    class="absolute inset-x-3 bottom-2 top-2 z-50 flex flex-col overflow-hidden rounded-lg border border-zinc-200 bg-[var(--surface)] shadow-xl dark:border-zinc-700 dark:bg-zinc-900 md:inset-x-auto md:bottom-6 md:left-[var(--transit-left,1rem)] md:top-auto md:z-50 md:max-h-[62vh] md:w-80 max-md:landscape:inset-x-auto max-md:landscape:left-2 max-md:landscape:w-60"
-    :style="{ '--transit-left': leftOffset ?? '1rem' }"
-    aria-label="校外公交线路"
+    class="absolute bottom-24 z-30"
+    :style="{ left: leftOffset ?? '1rem' }"
+    label="公交线路"
+    side="top"
+    align="start"
+    :model-value="open"
+    @update:model-value="emit('update:open', $event)"
   >
+    <template #trigger>
+      <UIcon name="i-lucide-bus" class="size-4" />
+      K2 / K6
+    </template>
+    <section class="map-popup flex flex-col" aria-label="校外公交线路">
     <header class="flex shrink-0 items-center gap-2 border-b border-zinc-100 px-3 py-1.5 dark:border-zinc-800">
       <UIcon
         name="i-lucide-bus"
@@ -953,9 +940,9 @@ const snapshotText = computed(() => {
         type="button"
         class="min-h-9 flex-1 rounded-md px-2 py-1 text-xs font-semibold transition"
         :class="name === selectedLine
-          ? 'text-white shadow-sm'
+          ? (name === ALL ? 'bg-[var(--ink)] text-[var(--surface)] shadow-sm' : 'text-white shadow-sm')
           : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700'"
-        :style="name === selectedLine ? { backgroundColor: name === ALL ? '#3f3f46' : lineColor(name) } : undefined"
+        :style="name === selectedLine && name !== ALL ? { backgroundColor: lineColor(name) } : undefined"
         @click="selectLine(name)"
       >
         {{ name === ALL ? '全部' : name }}
@@ -978,7 +965,7 @@ const snapshotText = computed(() => {
       </button>
     </div>
 
-    <div class="min-h-0 flex-1 overflow-y-auto overscroll-y-contain">
+    <div class="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-y-contain">
       <article
         v-for="direction in lineDirections"
         :key="direction.id"
@@ -1028,7 +1015,7 @@ const snapshotText = computed(() => {
               </span>
               <span
                 v-if="onlineCount(direction)"
-                class="rounded-full bg-emerald-50 px-1.5 py-px font-medium text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300"
+                class="rounded-full bg-[var(--map-highlight)] px-1.5 py-px font-medium text-[var(--ink)]"
               >
                 在线 {{ onlineCount(direction) }} 辆
               </span>
@@ -1083,7 +1070,7 @@ const snapshotText = computed(() => {
         <!-- 在途车辆：车牌 + 到哪一站 + 还有多远，点一下地图跟过去 -->
         <ol
           v-if="vehiclesOf(direction).length"
-          class="overscroll-y-contain border-t border-dashed border-zinc-100 pb-1 md:max-h-40 md:overflow-y-auto dark:border-zinc-800"
+          class="overscroll-y-contain border-t border-dashed border-zinc-100 pb-1 md:max-h-40 overflow-x-hidden md:overflow-y-auto dark:border-zinc-800"
         >
           <li
             v-for="vehicle in vehiclesOf(direction)"
@@ -1091,7 +1078,7 @@ const snapshotText = computed(() => {
           >
             <button
               type="button"
-              class="flex w-full items-center gap-2 px-3 py-1 text-left transition-colors hover:bg-emerald-50 dark:hover:bg-emerald-950/50"
+              class="flex w-full items-center gap-2 px-3 py-1 text-left transition-colors hover:bg-[var(--map-highlight)]"
               @click="emit('focus-vehicle', { plate: vehicle.plate, point: vehicle.point, nextStation: vehicle.nextStation, distanceToNext: vehicle.distanceToNext })"
             >
               <span
@@ -1107,7 +1094,7 @@ const snapshotText = computed(() => {
               </span>
               <span
                 class="shrink-0 text-[10px] tabular-nums"
-                :class="(vehicle.distanceToNext ?? 9999) < 500 ? 'font-semibold text-emerald-600 dark:text-emerald-400' : 'text-zinc-400'"
+                :class="(vehicle.distanceToNext ?? 9999) < 500 ? 'font-semibold text-[var(--map-accent)]' : 'text-zinc-400'"
               >
                 {{ distanceText(vehicle.distanceToNext) }}
               </span>
@@ -1122,7 +1109,7 @@ const snapshotText = computed(() => {
           <p class="px-3 pb-1.5 text-[10px] text-zinc-400 dark:text-zinc-500">
             点站名在地图上定位；下一班与在途车辆来自掌上公交，20 秒刷新。
           </p>
-          <ol class="overscroll-y-contain md:max-h-72 md:overflow-y-auto">
+          <ol class="overscroll-y-contain md:max-h-72 overflow-x-hidden md:overflow-y-auto">
             <li
               v-for="stop in direction.stops"
               :key="stop.seq"
@@ -1148,5 +1135,6 @@ const snapshotText = computed(() => {
         公交线路加载中…
       </p>
     </div>
-  </section>
+    </section>
+  </ShellPopover>
 </template>

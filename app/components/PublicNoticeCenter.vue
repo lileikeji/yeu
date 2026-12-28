@@ -21,8 +21,11 @@ interface ConfirmNoticeResponse {
   confirmationCount: number
 }
 
+defineProps<{ mobile: boolean }>()
 const open = ref(false)
+const listOpen = ref(false)
 const selectedNoticeId = ref('')
+let returnNoticeId = ''
 const confirmingId = ref('')
 const autoPopupReady = ref(false)
 const autoPopupShown = ref(false)
@@ -90,12 +93,6 @@ function activityMeta(activity: ApiActivitySummary): string {
   return place ? `${time} · ${place}` : time
 }
 
-function openNoticeCenter(): void {
-  selectedNoticeId.value = ''
-  detailSource.value = null
-  open.value = true
-}
-
 async function confirmNotice(notice: PublicNotice): Promise<void> {
   if (notice.confirmed || confirmingId.value === notice.id) return
 
@@ -131,6 +128,7 @@ async function confirmNotice(notice: PublicNotice): Promise<void> {
 }
 
 function openNoticeDetail(notice: PublicNotice, source: 'list' | 'auto' = 'list'): void {
+  listOpen.value = false
   selectedNoticeId.value = notice.id
   detailSource.value = source
   open.value = true
@@ -143,18 +141,20 @@ function handleModalOpenChange(nextOpen: boolean): void {
     return
   }
 
-  // Closing a detail opened from the list returns to that list. A forced
-  // entry popup closes completely, so it does not trap the visitor in a list.
-  if (selectedNoticeId.value && detailSource.value === 'list') {
-    selectedNoticeId.value = ''
-    detailSource.value = null
-    open.value = true
-    return
-  }
-
+  open.value = false
+  returnNoticeId = detailSource.value === 'list' ? selectedNoticeId.value : ''
   selectedNoticeId.value = ''
   detailSource.value = null
-  open.value = false
+}
+
+async function focusListEntry(event: Event): Promise<void> {
+  if (!returnNoticeId) return
+  event.preventDefault()
+  const id = returnNoticeId
+  returnNoticeId = ''
+  listOpen.value = true
+  await nextTick()
+  document.querySelector<HTMLButtonElement>(`[data-notice-id="${CSS.escape(id)}"]`)?.focus()
 }
 
 function todayKey(): string {
@@ -189,11 +189,11 @@ function dismissAutoPopupForToday(): void {
     // Private browsing modes can deny localStorage; closing still works.
   }
 
-  open.value = false
+  handleModalOpenChange(false)
 }
 
 function openAutomaticNotice(): void {
-  if (!autoPopupReady.value || autoPopupShown.value || open.value) return
+  if (!autoPopupReady.value || autoPopupShown.value || open.value || listOpen.value) return
   // `autoPopup` controls entry-time display. Read state is only for the
   // list badge/color; a read notice should still open when the editor has
   // explicitly enabled entry-time announcements.
@@ -221,145 +221,34 @@ onMounted(() => {
 </script>
 
 <template>
-  <UButton
-    icon="i-lucide-bell"
-    color="neutral"
-    variant="ghost"
-    aria-label="查看公告"
-    class="relative justify-center min-h-10 min-w-10 md:min-h-11 md:min-w-11"
-    @click="openNoticeCenter"
-  >
-    <span class="hidden lg:inline">公告</span>
-    <span
-      v-if="unreadCount"
-      class="absolute right-0.5 top-0.5 grid min-h-4 min-w-4 place-items-center rounded-full bg-amber-600 px-1 text-[10px] font-bold leading-4 text-white ring-2 ring-white"
-      :aria-label="`${unreadCount} 条未读公告`"
-    >{{ unreadCount > 99 ? '99+' : unreadCount }}</span>
-  </UButton>
-
-  <UModal
-    :open="open"
-    :title="modalTitle"
-    :description="modalDescription"
-    :ui="{
-      content: 'w-[calc(100vw-1rem)] overflow-hidden sm:max-w-xl',
-      header: 'border-b border-zinc-200 dark:border-zinc-800 px-4 py-3 sm:px-5 sm:py-4',
-      body: 'p-0'
-    }"
-    @update:open="handleModalOpenChange"
-  >
-    <template #title>
-      <span class="inline-flex items-center gap-2">
-        <span class="grid size-7 shrink-0 place-items-center rounded-full bg-green-100 dark:bg-green-900/60 text-green-700 dark:text-green-400">
-          <UIcon
-            name="i-lucide-bell"
-            class="size-4"
-            aria-hidden="true"
-          />
-        </span>
-        <span>{{ modalTitle }}</span>
+  <NoticeListShell v-model="listOpen" :mobile="mobile" :title="modalTitle" :description="modalDescription">
+    <template #trigger>
+      <span class="relative grid size-10 place-items-center">
+        <UIcon name="i-lucide-bell" class="size-5" />
+        <span
+          v-if="unreadCount"
+          class="absolute right-0 top-0 grid min-h-4 min-w-4 place-items-center rounded-full bg-amber-600 px-1 text-[10px] font-bold leading-4 text-white ring-2 ring-white"
+          :aria-label="`${unreadCount} 条未读公告`"
+        >{{ unreadCount > 99 ? '99+' : unreadCount }}</span>
       </span>
     </template>
-    <template #body>
       <div
-        v-if="selectedNotice"
-        class="flex max-h-[min(72dvh,42rem)] min-h-0 flex-col px-4 pb-4 sm:px-5 sm:pb-5"
-      >
-        <article class="min-h-0 overflow-y-auto overscroll-y-contain pr-1">
-          <div class="flex items-center justify-between gap-3 text-xs text-zinc-500 dark:text-zinc-400">
-            <div class="flex min-w-0 flex-wrap items-center gap-2">
-              <UBadge
-                v-if="selectedNotice.pinned"
-                label="置顶公告"
-                color="warning"
-                variant="soft"
-                size="sm"
-                icon="i-lucide-pin"
-              />
-              <time :datetime="noticeTime(selectedNotice)">
-                {{ noticePublishedTime(noticeTime(selectedNotice)) }}
-              </time>
-              <span aria-hidden="true">·</span>
-            </div>
-            <span class="ml-auto inline-flex shrink-0 items-center gap-2">
-              <span>{{ selectedNotice.confirmationCount }} 人已读</span>
-              <span
-                class="inline-flex items-center gap-1 font-medium"
-                :class="selectedNotice.confirmed ? 'text-emerald-700 dark:text-emerald-300' : 'text-amber-700 dark:text-amber-300'"
-              >
-                <UIcon
-                  :name="selectedNotice.confirmed ? 'i-lucide-circle-check' : 'i-lucide-circle'"
-                  class="size-3.5"
-                />
-                {{ selectedNotice.confirmed ? '已读' : '未读' }}
-              </span>
-            </span>
-          </div>
-          <h2 class="mt-2 text-xl font-bold leading-8 text-zinc-950 dark:text-zinc-100 sm:text-2xl">
-            {{ selectedNotice.title }}
-          </h2>
-          <p
-            v-if="selectedNotice.summary"
-            class="mt-2 rounded-md border-l-4 border-amber-400 dark:border-amber-700 bg-amber-50 dark:bg-amber-950 px-3 py-2.5 text-sm leading-6 text-zinc-700 dark:text-zinc-200"
-          >
-            {{ selectedNotice.summary }}
-          </p>
-          <div class="mt-3 whitespace-pre-line text-[15px] leading-7 text-zinc-800 dark:text-zinc-100">
-            {{ selectedNotice.body || selectedNotice.summary }}
-          </div>
-
-          <div
-            v-if="selectedNotice.actions?.length"
-            class="mt-4 border-t border-zinc-200 dark:border-zinc-800 pt-3"
-          >
-            <p class="text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
-              快捷入口
-            </p>
-            <div class="mt-2 flex flex-wrap gap-2">
-              <UButton
-                v-for="action in selectedNotice.actions"
-                :key="`${action.label}-${action.href}`"
-                :to="noticeActionHref(action) || undefined"
-                :icon="action.icon || 'i-lucide-arrow-up-right'"
-                :label="action.label"
-                color="primary"
-                variant="soft"
-                size="sm"
-              />
-            </div>
-          </div>
-
-          <div class="mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-zinc-200 dark:border-zinc-800 pt-3">
-            <UButton
-              v-if="selectedNotice.autoPopup"
-              icon="i-lucide-calendar-off"
-              label="今日不再弹出"
-              color="neutral"
-              variant="ghost"
-              size="sm"
-              @click="dismissAutoPopupForToday"
-            />
-          </div>
-        </article>
-      </div>
-
-      <div
-        v-else-if="notices.length || activities.length"
-        class="max-h-[min(72dvh,42rem)] space-y-2 overflow-y-auto overscroll-y-contain px-4 pb-4 pr-1 sm:px-5 sm:pb-5"
+        v-if="notices.length || activities.length"
+        class="max-h-[min(72dvh,42rem)] space-y-2 overflow-x-hidden overflow-y-auto overscroll-y-contain px-4 pb-4 pr-1 sm:px-5 sm:pb-5"
       >
         <section
           v-if="activities.length"
-          class="rounded-md border border-emerald-200 bg-emerald-50/70 p-3 dark:border-emerald-900 dark:bg-emerald-950/50"
+          class="rounded-md border border-[var(--line)] bg-[var(--map-highlight)] p-3"
         >
           <div class="flex items-center justify-between gap-2">
-            <p class="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-800 dark:text-emerald-300">
+            <p class="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--ink)]">
               <UIcon
                 name="i-lucide-calendar-days"
                 class="size-3.5"
               />
               近期活动
             </p>
-            <span class="text-[11px] text-emerald-700/70 dark:text-emerald-400/70">{{ activities.length }} 场</span>
+            <span class="text-[11px] text-[var(--muted-ink)]">{{ activities.length }} 场</span>
           </div>
           <div class="mt-2 space-y-1.5">
             <div
@@ -373,7 +262,7 @@ onMounted(() => {
               <NuxtLink
                 :to="`/activities/${activity.slug}`"
                 class="group flex min-w-0 flex-1 items-start gap-2.5 px-2 py-2"
-                @click="open = false"
+                @click="listOpen = false"
               >
                 <img
                   v-if="activity.coverUrl"
@@ -384,7 +273,7 @@ onMounted(() => {
                 >
                 <span
                   v-else
-                  class="grid size-11 shrink-0 place-items-center rounded-md bg-emerald-600 text-[11px] font-bold text-white"
+                  class="grid size-11 shrink-0 place-items-center rounded-md bg-[var(--map-accent)] text-[11px] font-bold text-[var(--surface)]"
                 >
                   {{ activityDay(activity.startsAt) }}
                 </span>
@@ -403,9 +292,9 @@ onMounted(() => {
               </NuxtLink>
               <NuxtLink
                 :to="`/activities/${activity.slug}#comments`"
-                class="my-2 inline-flex shrink-0 items-center gap-1 self-center rounded-md border border-emerald-200 px-2 py-1 text-[11px] font-medium text-emerald-700 hover:border-emerald-400 hover:bg-emerald-50 dark:border-emerald-900 dark:text-emerald-300 dark:hover:bg-emerald-950"
+                class="my-2 inline-flex shrink-0 items-center gap-1 self-center rounded-md border border-[var(--line)] px-2 py-1 text-[11px] font-medium text-[var(--ink)] hover:bg-[var(--map-highlight)]"
                 aria-label="查看活动留言"
-                @click="open = false"
+                @click="listOpen = false"
               >
                 <UIcon
                   name="i-lucide-message-circle"
@@ -427,6 +316,7 @@ onMounted(() => {
         <button
           v-for="notice in notices"
           :key="notice.id"
+          :data-notice-id="notice.id"
           type="button"
           class="group w-full rounded-md border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2"
           :class="notice.confirmed
@@ -507,9 +397,118 @@ onMounted(() => {
           color="primary"
           variant="ghost"
           size="sm"
-          @click="open = false"
+          @click="listOpen = false"
         />
       </div>
+  </NoticeListShell>
+
+  <UModal
+    :open="open"
+    :title="modalTitle"
+    :description="modalDescription"
+    :ui="{
+      content: 'w-[calc(100vw-1rem)] overflow-hidden sm:max-w-xl',
+      header: 'border-b border-zinc-200 dark:border-zinc-800 px-4 py-3 sm:px-5 sm:py-4',
+      body: 'p-0'
+    }"
+    @update:open="handleModalOpenChange"
+    :content="{ onCloseAutoFocus: focusListEntry }"
+  >
+    <template #title>
+      <span class="inline-flex items-center gap-2">
+        <span class="grid size-7 shrink-0 place-items-center rounded-full bg-green-100 dark:bg-green-900/60 text-green-700 dark:text-green-400">
+          <UIcon
+            name="i-lucide-bell"
+            class="size-4"
+            aria-hidden="true"
+          />
+        </span>
+        <span>{{ modalTitle }}</span>
+      </span>
+    </template>
+    <template #body>
+      <div
+        v-if="selectedNotice"
+        class="flex max-h-[min(72dvh,42rem)] min-h-0 flex-col px-4 pb-4 sm:px-5 sm:pb-5"
+      >
+        <article class="min-h-0 overflow-y-auto overscroll-y-contain pr-1">
+          <div class="flex items-center justify-between gap-3 text-xs text-zinc-500 dark:text-zinc-400">
+            <div class="flex min-w-0 flex-wrap items-center gap-2">
+              <UBadge
+                v-if="selectedNotice.pinned"
+                label="置顶公告"
+                color="warning"
+                variant="soft"
+                size="sm"
+                icon="i-lucide-pin"
+              />
+              <time :datetime="noticeTime(selectedNotice)">
+                {{ noticePublishedTime(noticeTime(selectedNotice)) }}
+              </time>
+              <span aria-hidden="true">·</span>
+            </div>
+            <span class="ml-auto inline-flex shrink-0 items-center gap-2">
+              <span>{{ selectedNotice.confirmationCount }} 人已读</span>
+              <span
+                class="inline-flex items-center gap-1 font-medium"
+                :class="selectedNotice.confirmed ? 'text-success' : 'text-amber-700 dark:text-amber-300'"
+              >
+                <UIcon
+                  :name="selectedNotice.confirmed ? 'i-lucide-circle-check' : 'i-lucide-circle'"
+                  class="size-3.5"
+                />
+                {{ selectedNotice.confirmed ? '已读' : '未读' }}
+              </span>
+            </span>
+          </div>
+          <h2 class="mt-2 text-xl font-bold leading-8 text-zinc-950 dark:text-zinc-100 sm:text-2xl">
+            {{ selectedNotice.title }}
+          </h2>
+          <p
+            v-if="selectedNotice.summary"
+            class="mt-2 rounded-md border-l-4 border-amber-400 dark:border-amber-700 bg-amber-50 dark:bg-amber-950 px-3 py-2.5 text-sm leading-6 text-zinc-700 dark:text-zinc-200"
+          >
+            {{ selectedNotice.summary }}
+          </p>
+          <div class="mt-3 whitespace-pre-line text-[15px] leading-7 text-zinc-800 dark:text-zinc-100">
+            {{ selectedNotice.body || selectedNotice.summary }}
+          </div>
+
+          <div
+            v-if="selectedNotice.actions?.length"
+            class="mt-4 border-t border-zinc-200 dark:border-zinc-800 pt-3"
+          >
+            <p class="text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
+              快捷入口
+            </p>
+            <div class="mt-2 flex flex-wrap gap-2">
+              <UButton
+                v-for="action in selectedNotice.actions"
+                :key="`${action.label}-${action.href}`"
+                :to="noticeActionHref(action) || undefined"
+                :icon="action.icon || 'i-lucide-arrow-up-right'"
+                :label="action.label"
+                color="primary"
+                variant="soft"
+                size="sm"
+              />
+            </div>
+          </div>
+
+          <div class="mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-zinc-200 dark:border-zinc-800 pt-3">
+            <UButton
+              v-if="selectedNotice.autoPopup"
+              icon="i-lucide-calendar-off"
+              label="今日不再弹出"
+              color="neutral"
+              variant="ghost"
+              size="sm"
+              @click="dismissAutoPopupForToday"
+            />
+          </div>
+        </article>
+      </div>
+
     </template>
   </UModal>
 </template>

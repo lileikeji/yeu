@@ -44,10 +44,7 @@ function goPlaceChat(): void {
 const safeNavigationUrl = computed(() => safeExternalHref(props.place.navigationUrl))
 const phoneContacts = computed(() => parsePublicPhoneContacts(props.place.phone))
 
-// 卡片固定白底（bg-[var(--surface)]），而站点可能处于暗色主题：Nuxt UI neutral 按钮的
-// bg-default/text-default 会解析成暗色，在白卡上变成黑底药丸（评价/纠错/
-// 复制位置/高德导航均已线上复现）。卡片内控件一律显式浅色，不跟随站点主题。
-const lightOutlineClass = '!bg-[var(--surface)] dark:!bg-zinc-800 !text-zinc-700 dark:!text-zinc-200 !ring-zinc-200 dark:!ring-zinc-700 hover:!bg-zinc-50 dark:hover:!bg-zinc-700/60 active:!bg-zinc-100 dark:active:!bg-zinc-700 disabled:!bg-[var(--surface)] dark:disabled:!bg-zinc-800'
+const lightOutlineClass = 'rounded-full !bg-[var(--map-highlight)] !text-[var(--ink)] !ring-transparent hover:!ring-[var(--line)]'
 const lightGhostClass = '!text-zinc-400 dark:!text-zinc-300 hover:!bg-zinc-100 dark:hover:!bg-zinc-800 hover:!text-zinc-600 dark:hover:!text-zinc-100'
 
 const navigationTooltip = computed(() => {
@@ -60,19 +57,21 @@ const navigationTooltip = computed(() => {
 
 <template>
   <section
-    class="hidden md:absolute md:bottom-12 md:left-4 md:z-20 md:block md:max-h-[min(52vh,26rem)] md:w-[min(24rem,calc(100%-2rem))] md:overflow-y-auto md:rounded-lg md:border md:border-zinc-200 dark:md:border-zinc-800 md:bg-[var(--surface)] dark:md:bg-zinc-900 md:p-4 md:shadow-xl"
+    :class="props.variant === 'mobile' ? 'mb-3 p-2' : 'hidden md:absolute md:bottom-16 md:left-[var(--map-credit-left)] md:z-20 md:flex md:flex-col md:max-h-[min(62dvh,32rem)] md:w-[min(24rem,calc(100%-var(--map-credit-left)-5rem))] md:overflow-hidden md:rounded-[28px] md:shadow-lg'"
+    class="place-details"
     aria-live="polite"
     @pointerdown.stop
     @mousedown.stop
   >
+    <LiquidSurface v-if="variant === 'desktop'" class="overflow-clip" />
     <div
       class="flex items-start"
-      :class="props.variant === 'mobile' ? 'justify-between gap-3' : 'justify-between gap-4'"
+      :class="props.variant === 'mobile' ? 'justify-between gap-3' : 'shrink-0 justify-between gap-4 px-4 pt-3 pb-2'"
     >
       <div class="min-w-0">
         <div
           class="inline-flex items-center gap-1 rounded-full py-0.5 pl-1 pr-2"
-          :class="props.variant === 'mobile' ? 'bg-green-50 dark:bg-green-950 text-[10px] font-semibold text-green-700 dark:text-green-400' : 'bg-transparent text-[11px] font-medium text-green-700 dark:text-green-400'"
+          :class="props.variant === 'mobile' ? 'bg-green-50 dark:bg-green-950 text-[10px] font-semibold text-green-700 dark:text-green-400' : 'bg-transparent text-xs font-medium text-[var(--muted-ink)]'"
         >
           <UIcon
             :name="props.categoryIcon"
@@ -116,11 +115,12 @@ const navigationTooltip = computed(() => {
       </div>
     </div>
 
+    <div :class="variant === 'desktop' ? 'place-details-scroll mx-2 mb-3 min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-2 pb-1' : 'contents'">
     <p
       class="text-zinc-600 dark:text-zinc-300"
       :class="props.variant === 'mobile'
         ? 'mt-2 line-clamp-2 text-xs leading-5 text-zinc-600 dark:text-zinc-300'
-        : 'mt-3 whitespace-pre-line text-sm leading-6'"
+        : 'mt-1 whitespace-pre-line text-sm leading-6'"
     >
       {{ props.place.summary }}
     </p>
@@ -130,7 +130,7 @@ const navigationTooltip = computed(() => {
       class="mt-3 space-y-2 border-t border-zinc-100 dark:border-zinc-800 pt-3 text-xs"
     >
       <div v-if="props.place.address">
-        <dt class="text-zinc-400 dark:text-zinc-500">
+        <dt class="text-[var(--muted-ink)]">
           位置
         </dt>
         <dd class="mt-0.5 text-zinc-700 dark:text-zinc-200">
@@ -138,7 +138,7 @@ const navigationTooltip = computed(() => {
         </dd>
       </div>
       <div v-if="props.place.campusArea">
-        <dt class="text-zinc-400 dark:text-zinc-500">
+        <dt class="text-[var(--muted-ink)]">
           片区
         </dt>
         <dd class="mt-0.5 text-zinc-700 dark:text-zinc-200">
@@ -146,7 +146,7 @@ const navigationTooltip = computed(() => {
         </dd>
       </div>
       <div v-if="props.place.openingHours">
-        <dt class="text-zinc-400 dark:text-zinc-500">
+        <dt class="text-[var(--muted-ink)]">
           开放时间
         </dt>
         <dd class="mt-0.5 text-zinc-700 dark:text-zinc-200">
@@ -154,7 +154,7 @@ const navigationTooltip = computed(() => {
         </dd>
       </div>
       <div v-if="phoneContacts.length">
-        <dt class="text-zinc-400 dark:text-zinc-500">
+        <dt class="text-[var(--muted-ink)]">
           公开电话
         </dt>
         <dd class="mt-0.5">
@@ -235,9 +235,9 @@ const navigationTooltip = computed(() => {
             icon="i-lucide-route"
             label="规划步行路线"
             color="primary"
-            variant="solid"
+            variant="ghost"
             size="sm"
-            class="min-h-11 w-full justify-center"
+            class="map-primary rounded-full min-h-11 w-full justify-center"
             :loading="props.routePlanning"
             :disabled="props.routePlanning || !props.canPlanRoute"
             @click="emit('planRoute')"
@@ -248,9 +248,9 @@ const navigationTooltip = computed(() => {
           icon="i-lucide-route"
           label="规划步行路线"
           color="primary"
-          variant="solid"
+          variant="ghost"
           size="sm"
-          class="min-h-11 w-full justify-center"
+          class="map-primary rounded-full min-h-11 w-full justify-center"
           :loading="props.routePlanning"
           :disabled="props.routePlanning || !props.canPlanRoute"
           @click="emit('planRoute')"
@@ -262,7 +262,7 @@ const navigationTooltip = computed(() => {
           color="neutral"
           variant="ghost"
           size="sm"
-          class="min-h-11 w-full justify-center"
+          :class="[lightOutlineClass, 'min-h-11 w-full justify-center']"
           :disabled="props.routePlanning"
           @click="emit('planRouteManual')"
         />
@@ -297,6 +297,16 @@ const navigationTooltip = computed(() => {
           :class="['min-h-11 w-full justify-center', lightOutlineClass]"
           :disabled="!safeNavigationUrl"
         />
+        <UButton
+          v-if="variant === 'desktop'"
+          icon="i-lucide-copy"
+          label="复制位置"
+          color="neutral"
+          variant="outline"
+          size="sm"
+          :class="[lightOutlineClass, 'min-h-11 justify-center']"
+          @click="emit('copy')"
+        />
       </div>
       <p
         v-else
@@ -311,7 +321,7 @@ const navigationTooltip = computed(() => {
       >微信内可复制位置再搜。</span>
 
       <div
-        class="mt-2.5 rounded-lg bg-zinc-50 dark:bg-zinc-800/60 px-2.5 py-2"
+        class="mt-2.5 rounded-2xl bg-[var(--map-highlight)] px-2.5 py-2"
         :class="props.variant === 'mobile' ? '' : 'mt-3 p-3'"
       >
         <p class="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
@@ -344,8 +354,10 @@ const navigationTooltip = computed(() => {
           :to="props.detailsTarget"
           icon="i-lucide-info"
           label="详情"
+          color="neutral"
+          variant="outline"
           size="sm"
-          :class="props.variant === 'mobile' ? 'min-h-9 px-2.5 text-xs' : 'min-h-11'"
+          :class="[lightOutlineClass, props.variant === 'mobile' ? 'min-h-9 px-2.5 text-xs' : 'min-h-11']"
         />
         <UButton
           v-if="props.feedbackTarget"
@@ -358,6 +370,7 @@ const navigationTooltip = computed(() => {
           :class="[lightOutlineClass, props.variant === 'mobile' ? 'min-h-9 px-2.5 text-xs' : 'min-h-11']"
         />
         <UButton
+          v-if="variant === 'mobile' || !(props.canPlanRoute || safeNavigationUrl)"
           icon="i-lucide-copy"
           label="复制位置"
           color="neutral"
@@ -377,6 +390,7 @@ const navigationTooltip = computed(() => {
           :class="[lightGhostClass, props.variant === 'mobile' ? 'min-h-9 px-2 text-xs' : 'min-h-11']"
         />
       </div>
+    </div>
     </div>
   </section>
 </template>

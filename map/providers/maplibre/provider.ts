@@ -18,17 +18,19 @@ import type {
   MapCamera,
   MapCameraTarget,
   MapProvider,
+  MapProviderMountOptions,
   MapUserLocation,
   PoiSelectHandler,
   PointPickedHandler,
   ViewportChangeHandler,
   RouteSummary
 } from '../../core/provider'
+import { mapFitPadding } from '../../core/provider'
 import {
   YEU_CAMPUS_REFERENCE_BOUNDS,
   YEU_CAMPUS_REFERENCE_CENTER
 } from '../../core/campus'
-import type { GeoPoint, MapArea, MapBus, MapBusRoute, MapBusStop, MapMountOptions, MapPoi, MapTransitVehicle } from '../../core/types'
+import type { GeoPoint, MapArea, MapBus, MapBusRoute, MapBusStop, MapPoi, MapTransitVehicle } from '../../core/types'
 import { gcj02ToWgs84 } from '~~/shared/utils/coordinate-convert'
 import {
   createMarkerImage,
@@ -234,7 +236,7 @@ export class MapLibrePreviewProvider implements MapProvider {
     this.offline = options.offline === true
   }
 
-  async mount(element: HTMLElement, options: MapMountOptions = {}): Promise<void> {
+  async mount(element: HTMLElement, options: MapProviderMountOptions = {}): Promise<void> {
     if (typeof window === 'undefined' || typeof document === 'undefined') {
       throw new Error('MapLibrePreviewProvider can only be mounted in a browser')
     }
@@ -285,20 +287,11 @@ export class MapLibrePreviewProvider implements MapProvider {
     }
     map.on('error', this.handleMapError)
     this.errorEventAttached = true
-    // 控件锚点：
-    // - NavigationControl 挂 top-right，由 index.vue 的 CSS 分三档定位：
-    //   ① 常规视口：下移到右侧工具栏正下方、右边缘对齐（桌面 21rem / 窄屏 18.875rem）；
-    //   ② 宽 ≥768 且视口 ≤550px 高：下移量会把 dock 推出地图，退回「贴右上、靠工具栏左侧」；
-    //   ③ 宽 <768 且视口 ≤559px 高：同上，退回「贴右上、靠工具栏左侧」。
-    // - AttributionControl 挂 bottom-left（与比例尺同角、上下错开）；
-    //   留在右下角会与「N 人看过」统计重叠（实测 168×20）。
-    map.addControl(new maplibre.NavigationControl(), 'top-right')
-    // 语义 class：addControl 之后容器才挂进 DOM。
-    map.getContainer()
-      .querySelector('.maplibregl-ctrl-top-right .maplibregl-ctrl-group')
-      ?.classList.add('map-zoom-dock')
     map.addControl(new maplibre.AttributionControl({ compact: true }), 'bottom-left')
     map.addControl(new maplibre.ScaleControl({ unit: 'metric' }), 'bottom-left')
+    if (options.showNavigationControl ?? element.dataset.showNavigationControl !== 'false') {
+      map.addControl(new maplibre.NavigationControl(), 'top-right')
+    }
 
     await this.waitForLoad(map)
 
@@ -369,6 +362,7 @@ export class MapLibrePreviewProvider implements MapProvider {
       return
     }
 
+    const padding = mapFitPadding(map.getContainer())
     const firstPoint = points[0]
 
     if (!firstPoint) {
@@ -376,7 +370,7 @@ export class MapLibrePreviewProvider implements MapProvider {
         [YEU_CAMPUS_REFERENCE_BOUNDS.west, YEU_CAMPUS_REFERENCE_BOUNDS.south],
         [YEU_CAMPUS_REFERENCE_BOUNDS.east, YEU_CAMPUS_REFERENCE_BOUNDS.north]
       ], {
-        padding: { top: 72, right: 56, bottom: 72, left: 56 },
+        padding,
         maxZoom: 15,
         duration: 650
       })
@@ -401,7 +395,7 @@ export class MapLibrePreviewProvider implements MapProvider {
     }, [[firstPoint[0], firstPoint[1]], [firstPoint[0], firstPoint[1]]])
 
     map.fitBounds(bounds, {
-      padding: { top: 72, right: 56, bottom: 72, left: 56 },
+      padding,
       maxZoom: SINGLE_POI_ZOOM,
       duration: 650
     })

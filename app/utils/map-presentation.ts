@@ -47,33 +47,16 @@ export function resolveMapCategoryIcon(categoryId: string): string {
   return mapCategories.find(category => category.id === categoryId)?.icon ?? 'i-lucide-map-pin'
 }
 
-export function resolveMapDataLabel(input: {
-  publishedCount: number
-  ownerMapCount: number
-  hasPublicPlaceError: boolean
-  activeScope: string | null | undefined
-}): string {
-  if (input.activeScope === 'nearby') return '周边生活'
-  if (input.publishedCount) return '校园地点'
-  if (input.ownerMapCount) return '校园地点'
-  if (input.hasPublicPlaceError) return '地点清单'
-  return '平面图地点'
-}
-
 export function resolveMapFallbackMessage(input: {
   ownerMapCount: number
-  areaCount?: number
   hasPublicPlaceError: boolean
   activeScope: string | null | undefined
   publishedCount: number
 }): string | null {
-  if (input.ownerMapCount) {
-    const areaText = input.areaCount ? `和 ${input.areaCount} 个区域` : ''
-    return `可查找 ${input.ownerMapCount} 个地点${areaText}`
-  }
   if (input.hasPublicPlaceError) {
     return '部分地点暂未显示'
   }
+  if (input.ownerMapCount) return null
   if (input.activeScope === 'nearby' && !input.publishedCount) {
     return '附近地点较少'
   }
@@ -200,8 +183,7 @@ export type MobileSheetAnchors = Record<MobileSheetState, number>
  */
 export type MapSheetBackAction = 'close-drawer' | 'to-sections' | 'collapse' | 'leave'
 
-// T-029：手机面板只可能有这四个视图，收窄成联合后新增视图时编译期就会提醒补判定。
-export type MapSheetBackView = 'sections' | 'all' | 'activity' | 'bus' | 'transit'
+export type MapSheetBackView = 'sections' | 'all' | 'activity' | 'bus' | 'transit' | 'results'
 
 export type MapSheetHistorySync = 'push' | 'drop' | 'none'
 
@@ -220,109 +202,23 @@ export function resolveSheetBackAction(input: {
   sheetState: MobileSheetState
 }): MapSheetBackAction {
   if (input.drawerOpen) return 'close-drawer'
-  if (input.view !== 'sections') return 'to-sections'
+  if (input.view !== 'sections' && input.view !== 'results') return 'to-sections'
   if (input.sheetState !== 'collapsed') return 'collapse'
   return 'leave'
 }
 
-/**
- * Keep the draggable sheet aligned with the CSS height classes used by the
- * mobile map. The container height is preferred over the viewport so nested
- * layouts and safe-area insets do not let the sheet run past the map.
- */
-export const MOBILE_SHEET_HALF_HEIGHT_PX = 326
+// 版权和比例尺最多占 44px，上下各留 8px。安全区包含在原生抽屉内。
+export const MAP_CREDIT_SPACE_PX = 60
 
 export function resolveMobileSheetAnchors(
   containerHeight: number,
-  viewportHeight: number
+  viewportHeight: number,
+  view: MapSheetBackView = 'sections'
 ): MobileSheetAnchors {
-  void viewportHeight
-  const maxHeight = Math.max(0, containerHeight - 12)
-  const halfHeight = Math.min(MOBILE_SHEET_HALF_HEIGHT_PX, Math.round(maxHeight * 0.65))
-  return {
-    collapsed: 0,
-    half: halfHeight,
-    expanded: maxHeight
-  }
-}
-
-export function resolveMobileSheetStateFromHeight(
-  height: number,
-  anchors: MobileSheetAnchors
-): MobileSheetState {
-  const candidates: MobileSheetState[] = ['collapsed', 'half', 'expanded']
-  const clampedHeight = Math.max(0, height)
-  return candidates.reduce<MobileSheetState>((closest, state) => (
-    Math.abs(anchors[state] - clampedHeight) < Math.abs(anchors[closest] - clampedHeight)
-      ? state
-      : closest
-  ), 'collapsed')
-}
-
-/**
- * 叮叮车（校车实时）视图的三态高度：折叠 84 / 半屏 326 / 展开 ≤548。
- * 与地点列表共用同一块面板，但折叠态不是 h-0 —— 84px 折叠条本身要能点开，
- * 因此它和 resolveMobileSheetHeightClass 的 collapsed 互斥，由视图分支二选一。
- */
-export function resolveBusSheetHeightClass(state: MobileSheetState): string {
-  return ({
-    collapsed: 'max-md:!h-[min(84px,max(0px,min(548px,calc(var(--map-workspace-h,100dvh)_-_5.75rem))))]',
-    half: 'max-md:!h-[min(326px,max(0px,min(548px,calc(var(--map-workspace-h,100dvh)_-_5.75rem))))]',
-    expanded: 'max-md:!h-[max(0px,min(548px,calc(var(--map-workspace-h,100dvh)_-_5.75rem)))]'
-  } as const)[state]
-}
-
-/**
- * 叮叮车视图的拖拽锚点：折叠条 84 起拖，展开上限 548（再多就把地图压没了），
- * 且在独立浮卡态扣出底栏让位 80px，保证短屏下 collapsed <= half <= expanded 且不越出工作区。
- * 列表视图仍走 resolveMobileSheetAnchors，两者不互相污染。
- */
-export function resolveBusSheetAnchors(fallback: MobileSheetAnchors): MobileSheetAnchors {
-  const limit = Math.max(0, Math.min(548, fallback.expanded - 80))
-  const collapsed = Math.min(84, limit)
-  const half = Math.min(326, limit)
-  return { collapsed, half, expanded: Math.max(half, limit) }
-}
-
-/**
- * 校外公交视图的半屏要比 326 高：头部 + 两张线路卡 + 方向条 + 在途车卡已经吃掉 156px，
- * 326 只剩 113px 站列，看不清样张里的「车卡 + 三站」。展开态仍与叮叮车同为 548 上限。
- */
-export function resolveTransitSheetHeightClass(state: MobileSheetState): string {
-  return ({
-    collapsed: 'max-md:!h-0',
-    half: 'max-md:!h-[min(400px,max(0px,min(548px,calc(var(--map-workspace-h,100dvh)_-_0.75rem))))]',
-    expanded: 'max-md:!h-[max(0px,min(548px,calc(var(--map-workspace-h,100dvh)_-_0.75rem)))]'
-  } as const)[state]
-}
-
-export function resolveTransitSheetAnchors(fallback: MobileSheetAnchors): MobileSheetAnchors {
-  const limit = Math.max(0, Math.min(548, fallback.expanded))
-  const half = Math.min(400, limit)
-  return { collapsed: 0, half, expanded: Math.max(half, limit) }
-}
-
-/**
- * 近期活动视图：半屏 326、展开上限 548；它没有折叠残条（收起直接回 sections），
- * 所以 collapsed 锚点是 0，与 transit 同构。
- */
-export function resolveActivitySheetAnchors(fallback: MobileSheetAnchors): MobileSheetAnchors {
-  // 渲染侧的展开上限是容器高 - 5.75rem（底部浮卡让位 80px + 顶部 12px），拖拽锚点必须同口径：
-  // fallback.expanded 是「容器高 - 12」，减掉两者差的 80px 就是渲染上限；否则小容器下展开比半屏还矮，
-  // 拖到 548 也落不住。半屏同样不许超过这个上限，保证 collapsed ≤ half ≤ expanded。
-  const limit = Math.max(0, Math.min(548, fallback.expanded - 80))
-  const half = Math.min(326, limit)
-  return { collapsed: 0, half, expanded: Math.max(half, limit) }
-}
-
-export function resolveMobileSheetHeightClass(state: MobileSheetState): string {
-  return ({
-    // Fully hide the list sheet on mobile so the map and floating place card stay usable.
-    collapsed: 'h-0 overflow-hidden border-0 shadow-none pointer-events-none',
-    // Keep settled heights aligned with workspace-derived snap anchors instead of content-sized stage percentages.
-    half: 'h-[min(326px,max(0px,calc((var(--map-workspace-h,100dvh)_-_12px)_*_0.65)))]',
-    expanded: 'h-[max(0px,calc(var(--map-workspace-h,100dvh)_-_12px))]'
-  } as const)[state]
+  const available = Math.max(0, Math.min(containerHeight, viewportHeight) - MAP_CREDIT_SPACE_PX)
+  const expanded = view === 'sections' || view === 'all' || view === 'results' ? available : Math.min(548, available)
+  const half = Math.min(view === 'transit' ? 400 : 352, Math.round(expanded * 0.74))
+  return { collapsed: 0, half, expanded }
 }
 
 /**

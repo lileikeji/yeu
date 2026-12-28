@@ -2,6 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
+<script>if(window.parent!==window && new URLSearchParams(location.search).get('embed')==='1') document.documentElement.setAttribute('data-embed','')</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#103f37">
 <meta name="color-scheme" content="light">
@@ -1125,7 +1126,7 @@ function mountCampusWeather(viewer, state, tools, T) {
 }
 
 window.mountCampusV8 = ({ viewer, spots, focus, state, redraw, labels, renderSearch, close, mouse, touch, icon, toast }) => {
-  const embedded = window.parent !== window && new URLSearchParams(location.search).get('embed') === '1'
+  const embedded = document.documentElement.hasAttribute('data-embed')
   const notify = (type, payload) => {
     if (embedded) window.parent.postMessage({ type, ...payload }, location.origin)
   }
@@ -1142,6 +1143,39 @@ window.mountCampusV8 = ({ viewer, spots, focus, state, redraw, labels, renderSea
   back.onclick = () => notify('campus3d:close')
   document.getElementById('transitLink').hidden = !embedded
   document.getElementById('transitLink').onclick = () => notify('campus3d:transit')
+  const actionTargets = new Map([
+    ['transit', '#transitLink'], ['play', '#playLaunch'], ['download', '#desktopDownload'],
+    ['sources', '#baseInfo'], ['help', '#helpBtn'], ['index', '#upper [data-act=index]'],
+    ['walk', '#upper .beginWalk'], ['tours', '#upper .viewTours'],
+    ...['all', 'new', 'old'].map(key => [key, '#upper .group [data-key=' + key + ']'])
+  ])
+  if (embedded) {
+    document.addEventListener('pointerdown', () => notify('campus3d:interact'), true)
+  }
+  if (embedded) window.addEventListener('message', event => {
+    if (event.origin !== location.origin || event.source !== window.parent) return
+    const msg = event.data
+    if (msg?.type === 'campus3d:action' && matchMedia('(min-width:768px)').matches) {
+      const target = actionTargets.get(msg.action)
+      if (target) document.querySelector(target)?.click()
+      return
+    }
+    if (msg?.type === 'campus3d:hud') {
+      document.body.toggleAttribute('data-host-hud', msg.mounted === true)
+      return
+    }
+    if (msg?.type !== 'campus3d:theme') return
+    const style = document.documentElement.style
+    style.colorScheme = msg.dark ? 'dark' : 'light'
+    if (Number.isFinite(msg.header)) style.setProperty('--host-top', msg.header + 'px')
+    for (const key of ['surface', 'ink', 'muted', 'accent', 'highlight']) {
+      if (typeof msg[key] === 'string' && CSS.supports('color', msg[key])) style.setProperty('--' + key, msg[key])
+    }
+    for (const key of ['surface', 'ink', 'muted', 'accent', 'highlight', 'line']) {
+      const value = msg.night?.[key]
+      if (typeof value === 'string' && CSS.supports('color', value)) style.setProperty('--night-' + key, value)
+    }
+  })
   if (!viewer) {
     notify('campus3d:ready')
     return
@@ -1186,7 +1220,7 @@ window.mountCampusV8 = ({ viewer, spots, focus, state, redraw, labels, renderSea
   spots.shops.name = '旧区学生街'
   const request = viewer.request.bind(viewer)
   viewer.request = depth => {
-    if (active) request(depth)
+    if (active && (!embedded || !document.hidden)) request(depth)
   }
   function configureCamera() {
     const campus = state.mode === 'campus'
@@ -1376,26 +1410,61 @@ window.mountCampusV8 = ({ viewer, spots, focus, state, redraw, labels, renderSea
   configureCamera()
   if (state.mode === 'campus' && ['gate', 'shops'].includes(state.spot)) viewer.toShot(spots[state.spot].shot, false)
   if (!embedded) return
+  const upper = document.getElementById('upper')
+  const dialog = document.getElementById('modal')
+  function syncHud() {
+    notify('campus3d:hud', {
+      mode: state.mode,
+      area: upper.querySelector('.group .active')?.dataset.key,
+      showTours: !!upper.querySelector('.viewTours'),
+      playing: document.body.classList.contains('playing'),
+      dialog: dialog.open
+    })
+  }
+  const hudObserver = new MutationObserver(syncHud)
+  hudObserver.observe(upper, { childList: true })
+  hudObserver.observe(document.body, { attributeFilter: ['class', 'data-mode'] })
+  hudObserver.observe(dialog, { attributeFilter: ['open'] })
+  syncHud()
+
+  let reportedNight = null
+  function syncNight() {
+    const evening = Boolean(state.evening)
+    if (reportedNight === evening) return
+    reportedNight = evening
+    document.body.toggleAttribute('data-night', evening)
+    notify('campus3d:night', { evening })
+  }
+  new MutationObserver(syncNight).observe(document.getElementById('tools'), { childList: true, subtree: true })
+  syncNight()
+  function syncVisibility() {
+    const visible = active && !document.hidden
+    viewer.weather.setActive(visible)
+    if (visible) {
+      viewer.size()
+      if (pending) {
+        updateCatalog(pending)
+        pending = undefined
+      }
+      viewer.request(true)
+    } else {
+      cancelAnimationFrame(viewer.frameID)
+      viewer.frameID = 0
+      viewer.moving = 0
+      clearTimeout(viewer.settleTimer)
+      viewer.settleTimer = 0
+      viewer.keys.clear()
+      viewer.walk = { x: 0, y: 0 }
+      viewer.stopLook()
+    }
+  }
+  document.addEventListener('visibilitychange', syncVisibility)
   window.addEventListener('message', event => {
     if (event.origin !== location.origin || event.source !== window.parent) return
     const msg = event.data
     if (msg?.type === 'campus3d:visibility') {
       active = Boolean(msg.active)
-      viewer.weather.setActive(active)
-      if (active) {
-        viewer.size()
-        if (pending) {
-          updateCatalog(pending)
-          pending = undefined
-        }
-        viewer.request(true)
-      } else {
-        cancelAnimationFrame(viewer.frameID)
-        viewer.frameID = 0
-        viewer.keys.clear()
-        viewer.walk = { x: 0, y: 0 }
-        viewer.stopLook()
-      }
+      syncVisibility()
     } else if (msg?.type === 'campus3d:catalog') {
       if (active) updateCatalog(msg)
       else {
@@ -1556,7 +1625,8 @@ body:not(:is([data-mode=campus],[data-mode=ground])) #playLaunch{display:none}
 @media (max-width: 374px), (min-width: 761px) and (max-width: 935px), (max-height: 540px) {
   .weatherButton span { display: none }
 }
-</style></head>
+</style>
+<link rel="stylesheet" href="./embed.css"></head>
 <body>
 <svg width="0" height="0" aria-hidden="true" style="position:absolute"><defs>
 <symbol id="yeu-mark" viewBox="0 0 50 50">

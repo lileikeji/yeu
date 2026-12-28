@@ -45,8 +45,6 @@ const props = withDefaults(defineProps<{
   metaAction?: string
   /** 没有真实图钉可指时（平面图编号地点）不画箭头 */
   arrow?: boolean
-  /** WebGL 折射可用时走折射态（半透明、去 backdrop-filter），否则回落表面态 */
-  glass?: boolean
 }>(), {
   kind: 'poi',
   tone: 'place',
@@ -58,8 +56,7 @@ const props = withDefaults(defineProps<{
   actions: () => [],
   meta: '',
   metaAction: '',
-  arrow: true,
-  glass: false
+  arrow: true
 })
 
 const emit = defineEmits<{
@@ -98,9 +95,6 @@ const supportsAnchor = ref(true)
 const supportsPopover = ref(true)
 /** 降级路径要自己量卡片尺寸：fixed 定位没有锚点可依赖。 */
 const cardBox = ref({ width: 262, height: 160 })
-
-/** 页面的折射画布只认真实 DOM，根元素必须能从这里拿到。 */
-defineExpose({ rootElement: popEl })
 
 function syncOverflow(): void {
   const el = bodyEl.value
@@ -478,13 +472,11 @@ function onToggle(event: Event): void {
   />
   <div
     ref="popEl"
-    data-glass-target="pin"
     :popover="supportsPopover ? 'manual' : undefined"
     :hidden="!supportsPopover && !open"
     role="dialog"
     :aria-labelledby="titleId"
     class="pin-popover"
-    :class="glass ? 'map-glass-refracting' : 'map-glass-surface'"
     :data-entered="entered ? 'true' : undefined"
     :data-kind="kind"
     :data-tone="tone"
@@ -492,6 +484,7 @@ function onToggle(event: Event): void {
     :data-overflow="overflow ? 'true' : 'false'"
     @toggle="onToggle"
   >
+    <LiquidSurface />
     <span
       v-if="arrow"
       class="pin-popover__arrow"
@@ -682,7 +675,8 @@ function onToggle(event: Event): void {
   max-width: calc(100vw - 24px);
   border-radius: 14px;
   border: 1px solid var(--color-zinc-200, #e4e4e7);
-  background: var(--surface);
+  background: transparent;
+  isolation: isolate;
   padding: 10px 12px 11px;
   box-shadow: 0 12px 26px rgb(15 23 42 / 0.16), 0 2px 6px rgb(15 23 42 / 0.08);
   color: var(--color-zinc-900, #18181b);
@@ -691,7 +685,6 @@ function onToggle(event: Event): void {
   container-type: anchored;
   /* 45° 箭头要伸出卡沿，所以外层永远不裁；滚动交给内层 body */
   overflow: visible;
-  --pin-glass-tint: var(--surface);
   --pin-accent: var(--color-green-700, #15803d);
   --pin-accent-soft: color-mix(in srgb, var(--pin-accent) 14%, var(--surface));
 }
@@ -734,24 +727,6 @@ function onToggle(event: Event): void {
   -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 12px, #000 calc(100% - 14px), transparent 100%);
 }
 
-/*
- * D3 玻璃态：折射画布在地图 z-18、浮窗在 top layer，卡片必须半透明才看得见被弯折的底图。
- * 折射可用时去掉 backdrop-filter；不可用时回落表面态（保留 blur）。
- */
-.pin-popover.map-glass-refracting {
-  background: color-mix(in srgb, var(--pin-glass-tint) 66%, transparent);
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-  /* T-035：玻璃边缘由 shader 的 rim 画；DOM 这 1px 边框会在圆角外多出一道线，成双线。 */
-  border-color: transparent;
-}
-
-.pin-popover.map-glass-surface {
-  background: color-mix(in srgb, var(--pin-glass-tint) 88%, transparent);
-  backdrop-filter: blur(14px) saturate(1.05);
-  -webkit-backdrop-filter: blur(14px) saturate(1.05);
-}
-
 .pin-popover[data-tone='cluster'] {
   --pin-accent: var(--color-zinc-900, #18181b);
 }
@@ -777,7 +752,13 @@ function onToggle(event: Event): void {
   rotate: 45deg;
   border-inline-end: 1px solid var(--color-zinc-200, #e4e4e7);
   border-block-end: 1px solid var(--color-zinc-200, #e4e4e7);
-  background: inherit;
+  background: color-mix(in srgb, var(--surface) 87%, transparent);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .pin-popover__arrow {
+    background: var(--surface);
+  }
 }
 
 /* 翻到下方时箭头换到上沿。lightningcss 1.33 解析不了 anchored() 容器查询（会直接打断生产构建），改由 alignArrow 写 data-flipped */
@@ -1000,7 +981,7 @@ function onToggle(event: Event): void {
   justify-content: center;
   gap: 4px;
   height: 32px;
-  border-radius: 8px;
+  border-radius: 999px;
   border: 1px solid var(--color-zinc-200, #e4e4e7);
   padding: 0 11px;
   font-size: 11.5px;
@@ -1013,12 +994,6 @@ function onToggle(event: Event): void {
 .pin-popover__action--primary {
   flex: 1 1 auto;
   border-color: transparent;
-  background: var(--pin-accent);
-  color: var(--surface);
-}
-
-.pin-popover[data-tone='bus'] .pin-popover__action--primary {
-  color: var(--bus-accent-ink);
 }
 
 .pin-popover__action--icon {
@@ -1111,10 +1086,8 @@ function onToggle(event: Event): void {
 }
 
 :global(.dark .pin-popover) {
-  background: var(--color-zinc-900, #1c1c1f);
   border-color: var(--color-zinc-700, #3f3f46);
   color: var(--color-zinc-50, #fafafa);
-  --pin-glass-tint: var(--color-zinc-900, #1c1c1f);
 }
 
 :global(.dark .pin-popover[data-tone='place']),
@@ -1177,12 +1150,6 @@ function onToggle(event: Event): void {
 :global(.dark .pin-popover__action--icon) {
   background: var(--color-zinc-800, #27272a);
   border-color: transparent;
-}
-
-/* 深色：主按钮浅底深字，保证对比度 */
-:global(.dark .pin-popover__action--primary) {
-  background: var(--color-zinc-100, #f4f4f5);
-  color: var(--color-zinc-900, #18181b);
 }
 
 :global(.dark .pin-popover__close:active) {

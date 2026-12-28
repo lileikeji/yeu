@@ -14,6 +14,7 @@ import type {
   PointPickedHandler,
   RouteSummary
 } from '../../core/provider'
+import { mapFitPadding } from '../../core/provider'
 import { YEU_CAMPUS_COORDINATE_REVIEW_BOUNDS, YEU_CAMPUS_REFERENCE_CENTER } from '../../core/campus'
 import { attachTapGesture } from '../../core/tap-gesture'
 import { buildingSvg, clusterGlyph, vehicleSvg } from './marker-icons'
@@ -420,7 +421,8 @@ export class AMapProvider implements MapProvider {
       return
     }
 
-    map.setFitView(overlays, false, [72, 56, 72, 56], SINGLE_POI_ZOOM)
+    const { top, right, bottom, left } = mapFitPadding(this.mapElement)
+    map.setFitView(overlays, false, [top, bottom, left, right], SINGLE_POI_ZOOM)
     // 手机竖屏可视高度很小，setFitView 会把整片区压到 13 级左右，
     // 屋顶图标会缩成一团、也点不到；这里兜到 16 级保证能看清能点。
     if (map.getZoom() < POI_MIN_ZOOM) map.setZoomAndCenter(POI_MIN_ZOOM, map.getCenter())
@@ -524,9 +526,8 @@ export class AMapProvider implements MapProvider {
     for (const handler of this.viewportChangeHandlers) handler()
   }
 
-  /** 2D 栅格底图不旋转、不倾斜，bearing / pitch 恒为 0。 */
   getCamera(): MapCamera {
-    return { zoom: this.map?.getZoom() ?? 0, bearing: 0, pitch: 0 }
+    return { zoom: this.map?.getZoom() ?? 0, bearing: -(this.map?.getRotation?.() ?? 0), pitch: 0 }
   }
 
   /**
@@ -606,12 +607,16 @@ export class AMapProvider implements MapProvider {
   setCamera(target: MapCameraTarget): void {
     const map = this.map
     if (!map) return
+    if (typeof target.bearing === 'number') map.setRotation?.(-target.bearing)
     if (target.center && typeof target.zoom === 'number') {
       map.setZoomAndCenter(target.zoom, [target.center.lng, target.center.lat])
       return
     }
     if (target.center) map.setCenter?.([target.center.lng, target.center.lat])
-    if (typeof target.zoom === 'number') map.setZoom?.(target.zoom)
+    if (typeof target.zoom === 'number') {
+      if (map.setZoom) map.setZoom(target.zoom)
+      else map.setZoomAndCenter(target.zoom, map.getCenter())
+    }
   }
 
   getZoom(): number {

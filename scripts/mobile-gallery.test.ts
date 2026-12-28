@@ -84,9 +84,8 @@ test('降级：瓦片与页面块只留 120ms 淡入，且用 !important 顶住�
   assert.match(pageReduce, /animation-duration: var\(--motion-quick, 120ms\) !important;/)
 })
 
-test('搜索胶囊外壳挂 GlassShell（强玻璃），本体留共用件', () => {
-  assert.match(page, /import GlassShell from '~\/components\/mobile\/GlassShell\.vue'/)
-  assert.match(page, /<GlassShell\s+class="mgal__glass"\s+tone="strong"/)
+test('生活搜索使用液态玻璃与通用搜索框', () => {
+  assert.match(page, /class="mgal__glass relative">\s*<LiquidSurface \/>/)
 })
 
 test('分组不再用分类名做 tag，避免与组标签重复', () => {

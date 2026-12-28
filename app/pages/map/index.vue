@@ -12,16 +12,9 @@ import { officialSources } from '~~/data/seeds/public-content'
 import { haversineMeters } from '~~/shared/utils/bus-route-progress'
 import { gcj02ToWgs84 } from '~~/shared/utils/coordinate-convert'
 import { safeExternalHref } from '~/utils/safe-external-href'
-import { markPanelOriginFromPoint, readTriggerPoint } from '~/utils/panel-origin'
+
 import { parsePublicPhoneContacts } from '~/utils/public-phone-contact'
-import type { GlassTarget } from '~/composables/useMapGlassRefraction'
-import { intersectGlassRect, type GlassRectGetter } from '~/gpu/glass/map-refraction'
-import type { WebGpuGlassSurface } from '~/gpu/glass/webgpu'
 import { hasWebGpu } from '~/gpu/device'
-import { useGlassRollout } from '~/composables/useGlassRollout'
-import { shouldHandoffScrollToSheetDrag, useSheetSpringGesture } from '~/composables/useSheetSpringGesture'
-import { setGlassIntendedVariant } from '~/gpu/glass/legacy-instantiated'
-import { normalizeGlassDevOverride, resolveGlassIntent as resolveGlassIntentDecision, shouldRequestWebGpuGlass, type GlassDevOverride } from '~/gpu/glass/intent'
 import { isStaleOverlayAttempt, nextOverlayRetry, overlayFallbackNotice, resolveOverlayAvailability, shouldHideProviderLayers } from '~/gpu/overlay/availability'
 import { campusMapReferencePlaces } from '~~/data/seeds/preview-places'
 import { amapImportedPlaces } from '~~/data/seeds/amap-imported-places'
@@ -42,9 +35,6 @@ import {
   resolveMapViewModeSwitchDecision,
   resolveAutoSelectSearchDecision,
   resolveAutoSelectSearchApply,
-  resolveActivitySheetAnchors,
-  resolveBusSheetAnchors,
-  resolveBusSheetHeightClass,
   resolveSheetBackAction,
   resolveSheetHistorySync,
   resolveDockClearSheetAction,
@@ -54,10 +44,6 @@ import {
   resolveInitialSelectedMapPoiId,
   resolveMapUnsupportedBaseStyleMessage,
   resolveDockSearchMobileSheetState,
-  resolveMobileSheetAnchors,
-  resolveMobileSheetHeightClass,
-  resolveTransitSheetAnchors,
-  resolveTransitSheetHeightClass,
   toggleMapDisplayOption,
   withMapLabelSize,
   type MapDisplayToggleKey,
@@ -76,30 +62,6 @@ useHead({
 })
 
 const route = useRoute()
-// R1 探针入口：只改 dev 下打开哪个玻璃面板，不参与生产状态机。
-const glassPanelParam = import.meta.dev && import.meta.client
-  ? new URLSearchParams(window.location.search).get('glassPanel')
-  : null
-// T-047 W5 灰度：deviceId 稳定分桶决定新/旧玻璃引擎，dev 的 ?glass= 覆盖优先。
-const glassRollout = useGlassRollout()
-/** 只记录 URL 显式出现的 ?glass=...：dev 探针默认值不能压过用户偏好。 */
-const glassDevOverride = computed<GlassDevOverride>(() =>
-  import.meta.dev ? normalizeGlassDevOverride(route.query.glass) : null
-)
-
-/** 引擎自动择优：dev 的 ?glass 优先；否则按 T-047 灰度裁决，能走 WebGPU 就请求，adapter 失败在挂载阶段回落 WebGL2。 */
-function resolveGlassIntent() {
-  return resolveGlassIntentDecision({
-    devGlass: import.meta.dev ? glassDevOverride.value : null,
-    rolloutVariant: glassRollout.variant,
-    supportsWebGpu: glassRollout.supportsWebGpu
-  })
-}
-function handleGlassWindowError(event: ErrorEvent): void {
-  const message = event.message || ''
-  if (!/webgpu|glass/i.test(message)) return
-  glassRollout.reportPageerror(message)
-}
 // Temporarily keep the official floor-plan data available without exposing a
 // public entry point. Re-enable this switch when the plan is ready to return.
 const OFFICIAL_PLAN_ENTRY_VISIBLE = false
@@ -162,931 +124,50 @@ const mapViewMode = ref<'geographic' | 'official-plan'>(
 )
 const MapCampus3dView = defineAsyncComponent(() => import('~/components/map/Campus3dView.vue'))
 const campus3dActive = ref(mapQueryValue(route.query.view) === '3d')
+const pageHidden = ref(import.meta.client && document.hidden)
+function syncVisibility() {
+  pageHidden.value = document.hidden
+}
+onMounted(() => document.addEventListener('visibilitychange', syncVisibility))
+onBeforeUnmount(() => document.removeEventListener('visibilitychange', syncVisibility))
 const campus3dMounted = ref(campus3dActive.value)
+type MapSheetView = 'sections' | 'all' | 'activity' | 'bus' | 'transit' | 'results'
+const mapSheetView = ref<MapSheetView>('sections')
 // 手机端一进来先把地点栏收起来：半屏面板会把地图压到两百多像素，
 // 楼栋图标全在面板底下，点了当然没反应。收起来后地图全屏可点，列表往上拖就有。
 // SSR 拿不到 window，先按桌面给 half；挂载后再在手机端收起（见 onMounted），
 // 否则 SSR 出来的半屏会被 hydration 原样保留，地图只剩两百多像素高。
 const mobileSheetState = ref<MobileSheetState>(initialSelectedPoiId ? 'collapsed' : 'half')
-// 首帧防闪烁：SSR 拿不到 window，mobileSheetState 初值是 half，手机上一进页面
-// 面板会先整个展开、等 hydration 完再收起（用户 2026-11-15 截图：地图还在转圈，面板已经张开）。
-// 这里用 sheetHydrated 把「挂载前的手机面板」按折叠态渲染，桌面 md+ 不受影响。
 const sheetHydrated = ref(false)
 const mapWorkspaceElement = ref<HTMLElement | null>(null)
-const mapWorkspaceHeightPx = ref<number | null>(null)
-const mobileSheetStageElement = ref<HTMLElement | null>(null)
-const mobileSheetElement = ref<HTMLElement | null>(null)
-const sheetGesture = useSheetSpringGesture()
-const mobileSheetDragHeight = ref<number | null>(null)
-const mobileSheetDragPointerId = ref<number | null>(null)
-const mobileSheetDragStartY = ref(0)
-const mobileSheetDragStartHeight = ref(0)
-const mobileSheetDragging = ref(false)
-/** 本次按下后是否真的移动过（>6px）。没移动就是轻点，折叠条轻点等于抬到半屏。 */
-const mobileSheetDragMoved = ref(false)
-// 指针是从手柄（那条 8px 横杠）按下的 —— 轻点它 = 半屏↔展开。
-// 只能在这里判，因为 pointerdown 里的 preventDefault 会把随后的 click 吃掉。
-const mobileSheetDragFromHandle = ref(false)
-/** 双相舞台过渡态：仅在拖拽与 half ↔ expanded 弹簧落位期间激活，稳态归回真实可见高度。 */
-const sheetSettling = ref(false)
-const sheetStageHeight = ref<number | null>(null)
-const sheetStageTranslateY = ref<number | null>(null)
-const sheetStageAnimate = ref(false)
-const sheetStageClosing = ref(false)
-const sheetStagePendingAction = ref<'none' | 'hide-bus' | 'hide-activity' | 'reset-transit'>('none')
-const SHEET_STAGE_SKIRT_PX = 64
-let sheetStageFrame: number | null = null
-const sheetStageActive = computed(() => sheetStageHeight.value !== null && (mobileSheetDragging.value || sheetSettling.value))
-const sheetBlooming = ref(false)
-let sheetBloomFrame: number | null = null
-let noAnimationFallbackFrame: number | null = null
-let sheetDragEndedAt = 0
-/**
- * 2026-11-23（用户 m04135）：面板要「从被点的那个按钮长出来、再缩回那个按钮里」，
- * 所以动效原点必须是真实指针位置 —— 原来固定写 50% calc(100% - 84px) + scale(0.86)，
- * 只有 14% 的缩放差异，读起来是「往底下沉」。只记最后一次可信按下的坐标；
- * 键盘触发 / 程序化点击读不到指针，就回落到面板底边中点。
- */
-const sheetMotionAnchor = shallowRef<{ x: number, y: number } | null>(null)
-function rememberSheetMotionAnchor(event: PointerEvent): void {
-  if (!event.isTrusted) return
-  // 2026-11-26（用户 m06364）：锚点不是「最后一次点击的任意位置」，而是那个真正的触发控件。
-  // 只认按钮 / 链接这类可点击目标，取它的中心；点空白地图不该改锚点。
-  const target = event.target as HTMLElement | null
-  const trigger = target?.closest?.('button, [role="button"], a, [data-sheet-anchor]') as HTMLElement | null
-  if (!trigger) return
-  const rect = trigger.getBoundingClientRect()
-  if (!rect.width && !rect.height) return
-  sheetMotionAnchor.value = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
-  sheetMotionAnchorAt = Date.now()
-}
-/** 入场时那一刻的锚点：收起必须回到同一个锚点，而不是最后点的那个按钮。 */
-const sheetBloomAnchor = shallowRef<{ x: number, y: number } | null>(null)
-/** 入场那一刻算出的原点（px）；收起直接复用同一组数值，两相才是同一个点。 */
-const sheetBloomOrigin = shallowRef<{ x: number | null, y: number | null, tx: number } | null>(null)
-/** 入场那一刻的「视口坐标」：收起时按当时的盒子重新折算，不能直接复用入场时的局部坐标。 */
-const sheetBloomPoint = shallowRef<{ x: number, y: number } | null>(null)
-/** 指针锚点的时间戳：键盘 / 程序化打开时不能沿用上一次点击的位置。 */
-let sheetMotionAnchorAt = 0
-/** 动效原点在面板内的坐标（px）；null = 没有指针信息，CSS 回落到 50% / 100%。 */
-const sheetOriginX = ref<number | null>(null)
-const sheetOriginY = ref<number | null>(null)
-const sheetTranslateX = ref(0)
-/** 收起那一刻的高度：收起期间把它钉住，height 不再向 0 过渡（否则 bottom 锚定会让顶边下滑 = 「往下沉」）。 */
-const sheetCollapseHeight = ref<number | null>(null)
-/** 入场缩到 0.62：旧值 0.86 肉眼几乎看不出。CSS 里的 scale(...) 必须与它同值。 */
-const SHEET_MOTION_SCALE = 0.74
-/** 收起缩到 0.22：入场 0.62 是为了「看着长出来」，回收必须小到像被按钮吸走，否则读成淡出。 */
-const SHEET_EXIT_SCALE = 0.12
-/** 起点整体往底边压 16px，配合底边 origin，面板才像从底栏那条里钻出来。 */
-const SHEET_MOTION_DRIFT_Y = 24
-const SHEET_MOTION_SCALE_Y = 0.68
-const SHEET_EXIT_SCALE_Y = 0.12
-function syncSheetMotionOrigin(anchor?: { x: number, y: number } | null): void {
-  const element = mobileSheetElement.value
-  if (!element || typeof window === 'undefined') return
-  // 布局盒而不是 getBoundingClientRect：收起/入场那一刻面板可能正带着 transform，
-  // rect 已经是缩放后的（半屏量出 133px 宽），算出来的原点会偏到面板外面去。
-  const parent = element.offsetParent as HTMLElement | null
-  const parentRect = parent?.getBoundingClientRect()
-  const boxLeft = (parentRect?.left ?? 0) + element.offsetLeft
-  const boxTop = (parentRect?.top ?? 0) + element.offsetTop
-  const width = element.offsetWidth || Math.max(0, window.innerWidth - 20)
-  // 显式传 null（键盘 / 程序化打开）必须清掉旧锚点，只有省略参数时才回落到最近一次指针位置。
-  const point = arguments.length > 0 ? anchor : sheetMotionAnchor.value
-  if (!point || !width) {
-    sheetOriginX.value = null
-    sheetOriginY.value = null
-    sheetTranslateX.value = 0
-    return
-  }
-  sheetOriginX.value = Math.round(Math.min(Math.max(point.x - boxLeft, 24), width - 24))
-  // 纵向同样跟锚点：从底栏箭头长出来，就缩回底边那一带（高度 0 时交给 CSS 的 100%）。
-  const height = element.offsetHeight || 0
-  // 折叠态里点胶囊开始 bloom 时高度还是 0，早先退成 100% → 纵向永远落底边，收起就成了「往下沉」。
-  // 改用目标高度反推面板落地后的上边缘，原点仍是那个按钮的纵向位置。
-  const anchors = mobileSheetAnchors()
-  const targetHeight = height > 0
-    ? height
-    : (mobileSheetState.value === 'expanded' ? anchors.expanded : anchors.half)
-  const restingTop = boxTop + height - targetHeight
-  sheetOriginY.value = Math.round(Math.min(Math.max(point.y - restingTop, 24), Math.max(24, targetHeight - 24)))
-  const offset = point.x - (boxLeft + width / 2)
-  sheetTranslateX.value = Math.round(Math.max(-22, Math.min(22, offset * 0.18)))
-}
-
-function bloomSheetFromDock(): void {
-  if (typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') return
-  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
-  // 1 秒内的指针锚点才算这次动作的锚点：键盘或程序化打开时清空，回落底边中点。
-  const freshAnchor = Date.now() - sheetMotionAnchorAt < 1000 ? sheetMotionAnchor.value : null
-  sheetBloomAnchor.value = freshAnchor
-  sheetBloomPoint.value = freshAnchor
-  syncSheetMotionOrigin(freshAnchor)
-  sheetBloomOrigin.value = { x: sheetOriginX.value, y: sheetOriginY.value, tx: sheetTranslateX.value }
-  clearSheetBloomFrame()
-  sheetBlooming.value = true
-  sheetBloomFrame = window.requestAnimationFrame(() => {
-    // 先把目标高度提交成一次布局并画出去，下一帧再放开高度过渡。
-    void mobileSheetElement.value?.offsetHeight
-    sheetBloomFrame = window.requestAnimationFrame(() => {
-      sheetBloomFrame = null
-      sheetBlooming.value = false
-    })
-  })
-}
-
-function clearSheetBloomFrame(): void {
-  if (sheetBloomFrame === null || typeof window === 'undefined') return
-  window.cancelAnimationFrame(sheetBloomFrame)
-  sheetBloomFrame = null
-}
-
-function clearNoAnimationFallbackFrame(): void {
-  if (noAnimationFallbackFrame === null || typeof window === 'undefined') return
-  window.cancelAnimationFrame(noAnimationFallbackFrame)
-  noAnimationFallbackFrame = null
-}
-
-function clearSheetStageFrame(): void {
-  if (sheetStageFrame === null || typeof window === 'undefined') return
-  window.cancelAnimationFrame(sheetStageFrame)
-  sheetStageFrame = null
-}
-
-function finishSheetSettle(): void {
-  clearSheetStageFrame()
-  clearNoAnimationFallbackFrame()
-  const pending = sheetStagePendingAction.value
-  sheetStagePendingAction.value = 'none'
-  sheetSettling.value = false
-  sheetStageAnimate.value = false
-  sheetStageClosing.value = false
-  sheetStageHeight.value = null
-  sheetStageTranslateY.value = null
-  if (pending === 'hide-bus') {
-    hideBusSheet()
-  } else if (pending === 'hide-activity') {
-    hideActivitySheet()
-  } else if (pending === 'reset-transit' && mapSheetView.value === 'transit' && mobileSheetState.value === 'collapsed') {
-    mapSheetView.value = 'sections'
-  }
-  syncMobileSheetLiveHeight()
-}
-
-function scheduleNoAnimationFallback(): void {
-  if (typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') return
-  clearNoAnimationFallbackFrame()
-  noAnimationFallbackFrame = window.requestAnimationFrame(() => {
-    noAnimationFallbackFrame = null
-    const el = mobileSheetElement.value
-    const anims = typeof el?.getAnimations === 'function' ? el.getAnimations() : []
-    if (anims.length === 0) {
-      if (sheetSettling.value) finishSheetSettle()
-      if (sheetCollapsePhase.value === 'on') sheetCollapsePhase.value = 'off'
-      endGlassTransition()
-    }
-  })
-}
-
-function startSheetStageTransition(fromHeight: number, toHeight: number, closing = false): void {
-  if (typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') return
-  if (sheetGesture.reducedMotion.value || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
-    finishSheetSettle()
-    return
-  }
-  const stageH = Math.max(fromHeight, toHeight)
-  if (!(stageH > 0) || Math.abs(toHeight - fromHeight) <= 1) {
-    finishSheetSettle()
-    return
-  }
-  clearSheetStageFrame()
-  sheetStageHeight.value = stageH
-  sheetStageAnimate.value = false
-  sheetStageClosing.value = closing
-  sheetStageTranslateY.value = stageH - fromHeight
-  sheetSettling.value = true
-  sheetStageFrame = window.requestAnimationFrame(() => {
-    void mobileSheetElement.value?.offsetHeight
-    sheetStageFrame = window.requestAnimationFrame(() => {
-      sheetStageFrame = null
-      if (!sheetSettling.value) return
-      sheetStageAnimate.value = true
-      sheetStageTranslateY.value = stageH - toHeight
-      scheduleNoAnimationFallback()
-    })
-  })
-}
-
-// 只有「折叠 → 非折叠」的离散切换才 bloom；half ↔ expanded 走双相舞台纯 transform 弹簧过渡。
-watch(mobileSheetState, (state, previous) => {
-  if (!sheetHydrated.value) return
-  if (Date.now() - sheetDragEndedAt < 240) return
-  if (previous === 'collapsed' && state !== 'collapsed') {
-    bloomSheetFromDock()
-    return
-  }
-  if (!panelIsDesktop.value && !mobileSheetDragging.value
-    && ((previous === 'half' && state === 'expanded') || (previous === 'expanded' && state === 'half'))) {
-    const anchors = mobileSheetAnchors()
-    startSheetStageTransition(anchors[previous], anchors[state], false)
-  }
-})
-
-/**
- * 2026-11-26（用户 m06190）：收起要「缩进右下角那枚箭头」，动效全部交给 CSS ——
- * 单相 transition（transform + opacity + height 同时跑），不再用 rAF 三相位定高。
- */
-type SheetCollapsePhase = 'off' | 'on'
-const sheetCollapsePhase = ref<SheetCollapsePhase>('off')
-/** 2026-11-26：进页面时把初始 half 直接落成 collapsed 不是用户操作，不能播收起动效 ——
- *  否则首帧面板先被钉成 326 再缩没，看起来就是「一进来面板张开又收回去」。 */
-const skipInitialSheetCollapse = ref(false)
-
-function collapseSheetToDock(): void {
-  if (typeof window === 'undefined') return
-  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
-  // R9（F-52）：收起相位只服务手机底栏上的面板；桌面侧栏没有 dock 可收，跑相位会让侧栏闪缩一下。
-  if (window.matchMedia?.(PANEL_DESKTOP_MEDIA_QUERY).matches) return
-  if (sheetCollapsePhase.value === 'on') return
-  // 回到「长出来」的那个锚点：从箭头长出来就缩回箭头，从详情按钮长出来就缩回详情按钮。
-  // 入场坐标是「当时盒子里的局部坐标」，半屏→展开后盒子高了 200 多像素就偏了：
-  // 用存下来的视口点按当前几何重新折算，旧局部坐标作废。
-  if (sheetBloomPoint.value) {
-    syncSheetMotionOrigin(sheetBloomPoint.value)
-    sheetBloomOrigin.value = null
-  }
-  const bloomed = sheetBloomOrigin.value
-  if (bloomed) {
-    sheetOriginX.value = bloomed.x
-    sheetOriginY.value = bloomed.y
-    sheetTranslateX.value = bloomed.tx
-  } else {
-    syncSheetMotionOrigin(sheetBloomAnchor.value ?? sheetMotionAnchor.value)
-  }
-  sheetCollapseHeight.value = mobileSheetElement.value?.offsetHeight || null
-  sheetCollapsePhase.value = 'on'
-  scheduleNoAnimationFallback()
-}
-
-// 收起方向同样只在离散切换里播：拖拽松手、bus 视图、水合未完成、reduce 都跳过。
-watch(mobileSheetState, (state, previous) => {
-  if (!sheetHydrated.value) return
-  if (skipInitialSheetCollapse.value) {
-    skipInitialSheetCollapse.value = false
-    return
-  }
-  if (state === 'collapsed' && previous !== 'collapsed') {
-    if (Date.now() - sheetDragEndedAt < 240) return
-    if (mapSheetView.value === 'bus') return
-    collapseSheetToDock()
-    return
-  }
-  if (state !== 'collapsed' && sheetCollapsePhase.value !== 'off') {
-    sheetCollapsePhase.value = 'off'
-  }
-})
-
-/** T-031 B3：320ms 高度过渡进行中。过渡期摘掉站列 mask、冻结 ETA 文案，避免每帧重建合成层。 */
-const sheetTransitioning = ref(false)
 /** T-031 B4：胶囊层 DOM 句柄，逐帧定位器直接写 style，不再走 Vue patch。 */
 const busEtaLayerElement = ref<HTMLElement | null>(null)
 const sidebarCollapsed = ref(false)
-const displaySettingsOpen = ref(false)
-const sharedDisplaySettingsOpen = useState<boolean>('map:display-settings-open', () => false)
-const sharedDisplaySettingsOrigin = useState<{ x: number, y: number } | null>('map:display-settings-origin', () => null)
-// 面板「从按钮长出来」需要按钮现场几何，所以在打开那一刻把触发点坐标记下来。
-const displaySettingsTriggerPoint = shallowRef<{ x: number, y: number } | null>(null)
-
-function toggleDisplaySettings(event?: MouseEvent): void {
-  const nextOpen = !displaySettingsOpen.value
-  if (nextOpen && event) displaySettingsTriggerPoint.value = readTriggerPoint(event.currentTarget as Element)
-  displaySettingsOpen.value = nextOpen
-  if (nextOpen) mobileSheetState.value = 'collapsed'
-}
-
-watch(sharedDisplaySettingsOpen, (open) => {
-  if (open && sharedDisplaySettingsOrigin.value) {
-    displaySettingsTriggerPoint.value = sharedDisplaySettingsOrigin.value
-  }
-  if (displaySettingsOpen.value !== open) {
-    displaySettingsOpen.value = open
-  }
-  if (open) mobileSheetState.value = 'collapsed'
-})
-
+const displaySettingsOpen = useState<boolean>('map:display-settings-open', () => false)
 watch(displaySettingsOpen, (open) => {
-  if (sharedDisplaySettingsOpen.value !== open) {
-    sharedDisplaySettingsOpen.value = open
-  }
-  if (!open) sharedDisplaySettingsOrigin.value = null
+  if (open && !panelIsDesktop.value) mobileSheetState.value = 'collapsed'
 })
 
-/** 显示设置面板的入场原点 = 刚才那个齿轮按钮。 */
-function applyDisplaySettingsOrigin(element: Element): void {
-  markPanelOriginFromPoint(element, displaySettingsTriggerPoint.value, { horizontal: true })
+async function toggleSidebar() {
+  sidebarCollapsed.value = !sidebarCollapsed.value
+  await nextTick()
+  const target = sidebarCollapsed.value ? '.map-reopen' : '.desktop-map-search input'
+  mapWorkspaceElement.value?.querySelector<HTMLElement>(target)?.focus({ preventScroll: true })
 }
+
 const mapBaseStyle = ref<MapBaseStyle>('standard')
 const mapDisplayOptions = ref<MapDisplayOptions>({ ...defaultMapDisplayOptions })
-const mobileSheetHeightClass = computed(() => resolveMobileSheetHeightClass(mobileSheetState.value))
-// 半屏上限 326 且跟工作区可用高度同口径收口：矮屏下不压过锚点，抽成常量避免重复写。
-const SHEET_HALF_326 = 'max-md:!h-[min(326px,max(0px,calc((var(--map-workspace-h,100dvh)_-_12px)_*_0.65)))]'
-// 活动视图的半屏也要跟着展开上限收：横屏这类矮容器里 326 会压过锚点算出的 half/expanded，
-// 拖到半屏反而判成展开。上限与 resolveActivitySheetAnchors 的 80px 让位同源。
-const SHEET_ACTIVITY_HALF = 'max-md:!h-[min(326px,max(0px,min(548px,calc(var(--map-workspace-h,100dvh)_-_5.75rem))))]'
-/** 动效原点写进 .map-workspace 的自定义属性，面板与底栏共用同一套坐标。 */
-const sheetOriginCss = computed(() => (sheetOriginX.value === null ? '50%' : `${sheetOriginX.value}px`))
-const sheetOriginYCss = computed(() => (sheetOriginY.value === null ? '100%' : `${sheetOriginY.value}px`))
-const sheetTranslateXCss = computed(() => `${sheetTranslateX.value}px`)
-const mobileSheetStageStyle = computed(() => {
-  if (!sheetStageActive.value || sheetStageHeight.value === null) return undefined
-  const parentHeight = mapWorkspaceElement.value?.getBoundingClientRect().height
-    ?? mobileSheetStageElement.value?.parentElement?.getBoundingClientRect().height
-    ?? mapWorkspaceHeightPx.value
-    ?? (typeof window !== 'undefined' ? window.innerHeight : 844)
-  const headroom = Math.min(SHEET_STAGE_SKIRT_PX, Math.max(0, parentHeight - sheetStageHeight.value - 12))
-  return {
-    height: `${Math.round(sheetStageHeight.value + headroom)}px`
-  }
-})
-const mobileSheetStyle = computed(() => {
-  if (sheetStageActive.value && sheetStageHeight.value !== null) {
-    const dy = sheetStageTranslateY.value ?? 0
-    return {
-      height: `${Math.round(sheetStageHeight.value + SHEET_STAGE_SKIRT_PX)}px`,
-      paddingBottom: `${SHEET_STAGE_SKIRT_PX}px`,
-      marginBottom: `-${SHEET_STAGE_SKIRT_PX}px`,
-      transform: `translate3d(0, ${dy.toFixed(1)}px, 0)`,
-      transition: sheetStageAnimate.value ? undefined : 'none'
-    }
-  }
-  return undefined
-})
-
-/*
- * 移动端浮动件（校车胶囊 / 浏览数 / 高德 attribution）统一贴在面板上沿之上 12px。
- * 实时高度由状态锚点与拖拽高度直接派生，并保留 ResizeObserver 兜底稳态测量。
- */
-const mobileSheetLiveHeightPx = ref(152)
-const MOBILE_FLOAT_GAP = 10
-const mobileDockBottom = computed(() => Math.max(0, Math.round(mobileSheetLiveHeightPx.value + MOBILE_FLOAT_GAP + 12)))
-let mobileSheetResizeObserver: ResizeObserver | null = null
-
-function syncMobileSheetLiveHeight(): void {
-  if (mobileSheetDragHeight.value !== null) {
-    mobileSheetLiveHeightPx.value = Math.max(0, Math.round(mobileSheetDragHeight.value))
-    return
-  }
-  if (!sheetHydrated.value) {
-    mobileSheetLiveHeightPx.value = 0
-    return
-  }
-  const anchors = mobileSheetAnchors()
-  mobileSheetLiveHeightPx.value = Math.max(0, Math.round(anchors[mobileSheetState.value]))
-}
-
 const mapElement = ref<HTMLElement | null>(null)
 const mapProvider = shallowRef<MapProvider | null>(null)
-
-/*
- * 移动端玻璃折射（T-018 接 useMapGlassRefraction）
- * - 底图 canvas 每帧整张重传，玻璃层按 5 个浮层元素的实时矩形画折射；
- * - 桌面（≥768px）不启用：浮层本身 md:hidden，画布容器也 md:hidden，量到 0×0 就空转不画；
- * - 起不来（无 WebGL2 / 上下文丢失 / iOS PWA）时 ready 一直是 false，
- *   模板回落到 .map-glass-surface 的 backdrop-filter，不报错也不塌；
- * - 开关状态存 localStorage；P-004 notes-E 当时还没落盘，键名在这里自定并写进回执。
- */
-// 键名沿用项目既有约定（`yeu-palette` / `yeu-admin-sidebar-collapsed`），不用冒号分段。
-const MAP_GLASS_STORAGE_KEY = 'yeu-map-glass-refraction'
-const MAP_GLASS_LOW_FPS = 40
-const glassLayerElement = ref<HTMLElement | null>(null)
-const glassChipsElement = ref<HTMLElement | null>(null)
-const floatLeftElement = ref<HTMLElement | null>(null)
-const floatRightElement = ref<HTMLElement | null>(null)
-/** 点位浮窗自己也是折射 target：组件暴露根元素，卡关闭时为 0×0 自动跳过。 */
-const pinPopoverElement = ref<{ rootElement?: HTMLElement | null } | null>(null)
-const glassSourceElement = ref<HTMLElement | null>(null)
-const glassEnabled = ref(true)
-const prefersReducedTransparency = ref(false)
-let reducedTransparencyMedia: MediaQueryList | null = null
-function handleReducedTransparencyChange(event: MediaQueryListEvent): void {
-  prefersReducedTransparency.value = event.matches
-  void syncMapGlass()
-}
-/**
- * R3 负控：dev 下允许 ?glassStrength=0..4 压低目标强度，探针用它证明自己看得见差异。
- * 生产恒为 1，查询参数不参与。
- */
-function readGlassDevStrengthScale(): number {
-  if (!import.meta.dev || typeof window === 'undefined') return 1
-  const raw = new URLSearchParams(window.location.search).get('glassStrength')
-  if (raw === null) return 1
-  const value = Number(raw)
-  return Number.isFinite(value) && value >= 0 && value <= 4 ? value : 1
-}
-/** 低帧降级档：1 → 0.4 → 0（0 = 停渲染，回退 CSS blur）。 */
-const glassStrengthScale = ref(readGlassDevStrengthScale())
-let glassLowFpsSamples = 0
-/** dev ?glass=new 时接管 glassLayerElement 的 WebGPU 引擎；生产恒为 null。 */
-let webGpuGlass: WebGpuGlassSurface | null = null
-let webGpuGlassCanvas: HTMLCanvasElement | null = null
-let webGpuGlassMounting = false
-let webGpuGlassRemountPending = false
-const WEBGPU_GLASS_MAX_RETRIES = 3
-const WEBGPU_GLASS_RETRY_DELAY_MS = 350
-let webGpuGlassRetries = 0
-let webGpuGlassRetryTimer: ReturnType<typeof setTimeout> | null = null
-/** WebGPU 管线真的建起来后才去掉 DOM 上的 backdrop-filter。 */
-const webGpuGlassReady = ref(false)
-
-/** dev-only `?fps=1` 浮层：只读页面 rAF 计数，不参与玻璃或地图逻辑。 */
-const glassFpsOverlayVisible = ref(false)
-const glassFpsDisplay = ref(0)
-let glassFpsOverlayRaf = 0
-function startGlassFpsOverlay(): void {
-  if (!import.meta.dev || !import.meta.client || glassFpsOverlayVisible.value) return
-  if (new URLSearchParams(window.location.search).get('fps') !== '1') return
-  glassFpsOverlayVisible.value = true
-  let frames = 0
-  let started = performance.now()
-  const tick = (now: number): void => {
-    frames += 1
-    if (now - started >= 500) {
-      glassFpsDisplay.value = Math.round((frames * 1000 / (now - started)) * 10) / 10
-      frames = 0
-      started = now
-    }
-    glassFpsOverlayRaf = requestAnimationFrame(tick)
-  }
-  glassFpsOverlayRaf = requestAnimationFrame(tick)
-}
-function stopGlassFpsOverlay(): void {
-  if (glassFpsOverlayRaf) cancelAnimationFrame(glassFpsOverlayRaf)
-  glassFpsOverlayRaf = 0
+const mapBearing = ref(0)
+function zoomMap(delta: number) {
+  const provider = mapProvider.value
+  const zoom = provider?.getZoom?.()
+  if (zoom != null) provider?.setCamera?.({ zoom: zoom + delta })
 }
 
-/**
- * 最多 6 个玻璃目标。参数按 T-018 spec 起步值，用 390×844 截图校对后定稿（见回执）。
- * T-020 起底部面板不再是 target：折射画布在地图 z-18、面板 z-30，面板里 header 与提示行
- * 会被折射出来的楼栋标注顶穿（半屏态实测可读性不达标），面板改用 66% 白纱 + blur(2px)（T-033 R7 已与折射态统一）。
- * 返回空数组等于不渲染，所以关开关 / 降级到 0 都不需要另写停机分支。
- */
-let glassTargetsSignature = ''
-function resolveGlassTargets(): GlassTarget[] {
-  if (prefersReducedTransparency.value || !glassEnabled.value || glassStrengthScale.value <= 0) return []
-  const targets: GlassTarget[] = []
-  const push = (
-    id: string,
-    element: HTMLElement | null,
-    radius: number,
-    strengthMul: number,
-    frost: number,
-    rim = 1,
-    bandEdges: 'all' | 'top' = 'all',
-    radiusPx?: number,
-    band = 0,
-    refractRim = 0,
-    getRect?: GlassRectGetter
-  ): void => {
-    if (element) {
-      targets.push({
-        id,
-        element,
-        radius,
-        radiusPx,
-        strengthMul: strengthMul * glassStrengthScale.value,
-        frost,
-        rim,
-        bandEdges,
-        band,
-        refractRim,
-        getRect
-      })
-    }
-  }
-  push('dock', glassChipsElement.value, 0.5, 2, 0.25)
-  if (!displaySettingsOpen.value && mobileSheetState.value === 'collapsed') {
-    push('source', glassSourceElement.value, 0.5, 1.8, 0.62, 0.85, 'all', undefined, 0, 0.75)
-  }
-  const panelElement = (id: string): HTMLElement | null =>
-    typeof document === 'undefined'
-      ? null
-      : document.querySelector<HTMLElement>(`[data-glass-target="${id}"]`)
-  const getSheetGlassRect: GlassRectGetter | undefined = sheetStageActive.value
-    ? () => intersectGlassRect(
-        mobileSheetElement.value?.getBoundingClientRect(),
-        mobileSheetStageElement.value?.getBoundingClientRect()
-      )
-    : undefined
-  // 大面板均衡通透档：72% 中心雾化 + 24px 上沿折射带 + 135° 对角菲涅耳高光；
-  // 过渡与拖拽期按 stage 交集矩形采样，杜绝上方空白玻璃框与下圆角越界。
-  if (mapSheetView.value === 'transit') push('transit-panel', mobileSheetElement.value, 0.008, 3, 0.72, 0.55, 'top', 26, 24, 0.85, getSheetGlassRect)
-  else if (mapSheetView.value === 'bus') push('bus-panel', mobileSheetElement.value, 0.008, 3, 0.72, 0.55, 'top', 26, 24, 0.85, getSheetGlassRect)
-  else push('sheet', mobileSheetElement.value, 0.008, 3, 0.72, 0.55, 'top', 26, 24, 0.85, getSheetGlassRect)
-  // 折叠态双浮钮接入液态透镜（与抽屉互斥）。
-  if (floatBandVisible.value) {
-    push('float-left', floatLeftElement.value, 0.5, 2.2, 0.62, 0.72, 'all', 22, 0, 0.88)
-    push('float-right', floatRightElement.value, 0.5, 2.2, 0.62, 0.72, 'all', 22, 0, 0.88)
-  }
-  // 地图底栏仅在折叠态与独立浮卡态接入液态玻璃，进入 bloom/half/expanded（非浮卡）立即退出，严防双重折射台阶。
-  if (mapDockGlassEligible.value) {
-    push('map-dock', panelElement('map-dock'), 0.24, 2.2, 0.74, 0.55, 'all', 24, 0, 0.8)
-  }
-  // 点位浮窗：14px 实传圆角，四边水切面。
-  push('pin', pinPopoverElement.value?.rootElement ?? null, 0.055, 2.2, 0.16, 1, 'all', 14)
-  // 显示设置独立浮层：均衡通透档 + 8px 圆角 + 24px 上沿折射带（保证设置项文字清晰，同时四边保留 135° 菲涅耳高光）。
-  push('display-settings', panelElement('display-settings'), 0.1, 1.4, 0.72, 0.55, 'top', 8, 24, 0.85)
-  if (import.meta.dev && import.meta.client) {
-    const workspace = document.querySelector('.map-workspace')
-    const signature = targets.map(target => target.id).join(',')
-    if (workspace && signature !== glassTargetsSignature) {
-      glassTargetsSignature = signature
-      if (signature) workspace.setAttribute('data-glass-targets', signature)
-      else workspace.removeAttribute('data-glass-targets')
-    }
-  }
-  return targets
-}
-
-const {
-  attach: attachMapGlass,
-  start: startMapGlass,
-  stop: stopMapGlass,
-  detach: detachMapGlass,
-  setUploadFrozen: setMapGlassUploadFrozen,
-  ready: mapGlassReady,
-  fps: mapGlassFps
-} = useMapGlassRefraction({
-  strength: 36,
-  // 复用灰度已解析的 deviceId：storage 被禁时 legacy 事件二次解析会换 id，两条事件就 join 不上。
-  deviceId: glassRollout.deviceId,
-  // 底图 canvas 由 provider 建在 mapElement 里（maplibre 的 getCanvas 就是它）；
-  // 换 provider 时如果拿不到 canvas，source 返回 null，玻璃层只清屏不画。
-  source: () => {
-    const canvas = mapElement.value?.querySelector('canvas')
-    return canvas instanceof HTMLCanvasElement ? canvas : null
-  },
-  targets: resolveGlassTargets
-})
-
-/** 真折射跑起来了才去掉 DOM 上的 blur；否则一律走兜底。 */
-/** dev ?glass=css 强制改造前的 CSS 玻璃，用来给探针提供基线。 */
-function isGlassCssForced(): boolean {
-  return import.meta.dev && glassDevOverride.value === 'css'
-}
-const mapGlassActive = computed(() => !prefersReducedTransparency.value && !isGlassCssForced() && glassEnabled.value && glassStrengthScale.value > 0 && (webGpuGlassReady.value || mapGlassReady.value))
-/** 探针据此断言 old/new 确实走了不同引擎，而不是两路都回落。 */
-const glassEngine = computed<'css' | 'webgl2' | 'webgpu'>(() => {
-  if (!mapGlassActive.value) return 'css'
-  if (webGpuGlassReady.value) return 'webgpu'
-  return mapGlassReady.value ? 'webgl2' : 'css'
-})
-
-/**
- * 统一驱动抽屉运动期的纹理上传冻结（拖拽、bloom 入场、收起、双相弹簧落位）：
- * 面板在动、底图没动，只冻结底图纹理上传，四边形每帧重算紧贴可见区域；
- * 监听 transform transitionend + getAnimations() 空检 + 480ms 兜底定时器确保必定解冻。
- */
-const sheetMotionState = computed(() =>
-  mobileSheetDragging.value
-  || sheetBlooming.value
-  || sheetCollapsePhase.value === 'on'
-  || sheetSettling.value
-)
-let glassTransitionTimer: ReturnType<typeof setTimeout> | null = null
-
-function clearGlassTransitionTimer(): void {
-  if (glassTransitionTimer === null) return
-  clearTimeout(glassTransitionTimer)
-  glassTransitionTimer = null
-}
-
-function endGlassTransition(): void {
-  clearGlassTransitionTimer()
-  setMapGlassUploadFrozen(false)
-  webGpuGlass?.setFrozen(false)
-  sheetTransitioning.value = false
-}
-
-function beginGlassTransition(withSafetyTimer = true): void {
-  setMapGlassUploadFrozen(true)
-  webGpuGlass?.setFrozen(true)
-  sheetTransitioning.value = true
-  clearGlassTransitionTimer()
-  if (withSafetyTimer) {
-    glassTransitionTimer = setTimeout(() => {
-      if (sheetSettling.value) finishSheetSettle()
-      if (sheetCollapsePhase.value === 'on') sheetCollapsePhase.value = 'off'
-      endGlassTransition()
-    }, 480)
-  }
-}
-
-watch(sheetMotionState, (active) => {
-  if (active) {
-    beginGlassTransition(!mobileSheetDragging.value)
-  } else {
-    endGlassTransition()
-  }
-})
-
-watch(mobileSheetDragging, (dragging) => {
-  if (!dragging && sheetMotionState.value) {
-    beginGlassTransition(true)
-  }
-})
-
-function handleSheetTransitionStart(event: TransitionEvent): void {
-  if (event.target !== mobileSheetElement.value || event.propertyName !== 'transform') return
-  beginGlassTransition(!mobileSheetDragging.value)
-}
-
-function handleSheetTransitionEnd(event: TransitionEvent): void {
-  if (event.target !== mobileSheetElement.value || event.propertyName !== 'transform') return
-  if (sheetSettling.value) finishSheetSettle()
-  if (sheetCollapsePhase.value === 'on') sheetCollapsePhase.value = 'off'
-  endGlassTransition()
-}
-
-function readGlassPreference(): boolean {
-  try {
-    return window.localStorage.getItem(MAP_GLASS_STORAGE_KEY) !== 'off'
-  } catch {
-    // Safari 隐私模式下 localStorage 会抛：默认开，只是记不住
-    return true
-  }
-}
-
-function persistGlassPreference(): void {
-  try {
-    window.localStorage.setItem(MAP_GLASS_STORAGE_KEY, glassEnabled.value ? 'on' : 'off')
-  } catch {
-    // 同上：存不住就算了，本次会话内仍然生效
-  }
-}
-
-function setGlassRefraction(enabled: boolean): void {
-  glassEnabled.value = enabled
-}
-
-function isWebGpuGlassRequested(): boolean {
-  return shouldRequestWebGpuGlass({
-    devGlass: import.meta.dev ? glassDevOverride.value : null,
-    hasGpu: hasWebGpu(),
-    rolloutVariant: glassRollout.variant,
-    deviceId: glassRollout.deviceId
-  })
-}
-/** 挂载与 device.lost 重连共用同一套前置条件，避免等待期关玻璃或转桌面宽后还挂画布。 */
-function shouldMountWebGpuGlass(layer: HTMLElement): boolean {
-  return isWebGpuGlassRequested()
-    && glassEnabled.value
-    && !prefersReducedTransparency.value
-    && window.innerWidth < 768
-    && glassLayerElement.value === layer
-}
-
-function attachLegacyGlass(layer: HTMLElement): void {
-  try {
-    attachMapGlass(layer)
-    startMapGlass()
-  } catch {
-    layer.replaceChildren()
-    stopMapGlass()
-  }
-}
-
-/** WebGPU 初始化没有超时保护时，requestAdapter 挂住会让旧路径一直停着。 */
-function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
-  return new Promise<T>((resolve) => {
-    const timer = setTimeout(() => resolve(fallback), ms)
-    void promise.then(
-      (value) => {
-        clearTimeout(timer)
-        resolve(value)
-      },
-      () => {
-        clearTimeout(timer)
-        resolve(fallback)
-      }
-    )
-  })
-}
-
-function clearWebGpuGlassRetry(): void {
-  if (webGpuGlassRetryTimer === null) return
-  clearTimeout(webGpuGlassRetryTimer)
-  webGpuGlassRetryTimer = null
-}
-
-function resetWebGpuGlassRetry(): void {
-  clearWebGpuGlassRetry()
-  webGpuGlassRetries = 0
-}
-
-function destroyWebGpuGlass(): void {
-  clearWebGpuGlassRetry()
-  webGpuGlass?.destroy()
-  webGpuGlass = null
-  webGpuGlassReady.value = false
-  webGpuGlassCanvas?.remove()
-  webGpuGlassCanvas = null
-}
-
-/**
- * dev ?glass=new：在玻璃层里挂 WebGPU 骨架。
- * 拿不到 device 或管线建不起来就回落旧 WebGL2 折射，页面不留黑屏。
- */
-async function mountWebGpuGlass(layer: HTMLElement): Promise<void> {
-  if (webGpuGlass) {
-    webGpuGlass.resize(layer.clientWidth || 1, layer.clientHeight || 1, window.devicePixelRatio || 1)
-    return
-  }
-  if (webGpuGlassMounting) {
-    webGpuGlassRemountPending = true
-    return
-  }
-  webGpuGlassMounting = true
-  webGpuGlassRemountPending = false
-  try {
-    // 新引擎按灰度裁决进入：动态 import，未命中的设备不背这段 chunk。
-    const [{ WebGpuGlassSurface }, { resolveGlassLevel }] = await Promise.all([
-      import('~/gpu/glass/webgpu'),
-      import('~/gpu/glass/surface')
-    ])
-    // await 期间可能已关玻璃、跨过 768 或换了层：直接放弃，不把旧路径重新拉起。
-    if (!shouldMountWebGpuGlass(layer)) return
-    const level = await resolveGlassLevel('webgpu')
-    if (level !== 'webgpu') {
-      // await 期间可能已关玻璃或跨到桌面宽：此时不再拉起旧路径。
-      if (!shouldMountWebGpuGlass(layer)) return
-      // 拿不到 adapter/device：这是真实的初始化失败，必须进回落率分子。
-      glassRollout.reportFallback('level-unavailable')
-      attachLegacyGlass(layer)
-      return
-    }
-    if (!shouldMountWebGpuGlass(layer)) return
-    // 确认走 WebGPU 后才停旧路径：提前停会在中途 return 时留下两条路都不画。
-    detachMapGlass()
-    const canvas = document.createElement('canvas')
-    canvas.setAttribute('aria-hidden', 'true')
-    canvas.style.position = 'absolute'
-    canvas.style.inset = '0'
-    canvas.style.width = '100%'
-    canvas.style.height = '100%'
-    canvas.style.display = 'block'
-    canvas.style.pointerEvents = 'none'
-    canvas.dataset.glassCanvas = 'webgpu'
-    // 底图 canvas 在 0 层，新画布固定在 1 层，合成顺序不靠 DOM 顺序碰运气。
-    canvas.style.zIndex = '1'
-    layer.append(canvas)
-    const surface = new WebGpuGlassSurface()
-    // device 丢失时 surface 已 self-destroy；这里负责把页面切回旧路径或重新 attach。
-    surface.onLost = () => {
-      if (webGpuGlass !== surface) return
-      destroyWebGpuGlass()
-      if (!shouldMountWebGpuGlass(layer)) return
-      // device.lost 后重建最多 3 次；仍失败再回旧路径，避免无限重连。
-      if (webGpuGlassRetries < WEBGPU_GLASS_MAX_RETRIES) {
-        webGpuGlassRetries += 1
-        const delay = WEBGPU_GLASS_RETRY_DELAY_MS * webGpuGlassRetries
-        webGpuGlassRetryTimer = setTimeout(() => {
-          webGpuGlassRetryTimer = null
-          void syncMapGlass()
-        }, delay)
-        return
-      }
-      if (!shouldMountWebGpuGlass(layer)) return
-      glassRollout.reportFallback('device-lost')
-      setGlassIntendedVariant('webgpu', 'device-lost')
-      attachLegacyGlass(layer)
-    }
-    // 每帧现取：底图 canvas 可能被 provider 重建，目标元素也会随面板状态变化。
-    surface.setScene({
-      source: () => {
-        const mapCanvas = mapElement.value?.querySelector('canvas')
-        return mapCanvas instanceof HTMLCanvasElement ? mapCanvas : null
-      },
-      targets: resolveGlassTargets
-    })
-    webGpuGlass = surface
-    webGpuGlassCanvas = canvas
-    surface.mount(canvas)
-    const ready = await withTimeout(surface.ready, 3000, false)
-    if (webGpuGlass !== surface) {
-      surface.destroy()
-      return
-    }
-    if (!ready) {
-      // 管线失败：撤掉空画布；旧 canvas 若还在就恢复显示并续画，否则重新 attach。
-      destroyWebGpuGlass()
-      if (shouldMountWebGpuGlass(layer)) {
-        glassRollout.reportFallback('create-failed')
-        attachLegacyGlass(layer)
-      }
-      return
-    }
-    if (webGpuGlass === surface) {
-      webGpuGlassReady.value = true
-      surface.resize(layer.clientWidth || 1, layer.clientHeight || 1, window.devicePixelRatio || 1)
-    }
-  } catch {
-    destroyWebGpuGlass()
-    if (shouldMountWebGpuGlass(layer)) {
-      glassRollout.reportFallback('mount-error')
-      attachLegacyGlass(layer)
-    }
-  } finally {
-    webGpuGlassMounting = false
-    const shouldReplay = webGpuGlassRemountPending
-    webGpuGlassRemountPending = false
-    const currentLayer = glassLayerElement.value
-    if (
-      shouldReplay
-      && !webGpuGlass
-      && currentLayer
-      && !isGlassCssForced()
-      && isWebGpuGlassRequested()
-      && shouldMountWebGpuGlass(currentLayer)
-    ) {
-      void mountWebGpuGlass(currentLayer)
-    }
-  }
-}
-
-onBeforeUnmount(() => {
-  webGpuGlassRemountPending = false
-  destroyWebGpuGlass()
-  resetWebGpuGlassRetry()
-  stopMapGlass()
-})
-
-async function syncMapGlass(): Promise<void> {
-  if (!import.meta.client) return
-  if (isGlassCssForced()) {
-    webGpuGlassRemountPending = false
-    detachMapGlass()
-    destroyWebGpuGlass()
-    resetWebGpuGlassRetry()
-    sheetCollapsePhase.value = 'off'
-    return
-  }
-  if (prefersReducedTransparency.value || !glassEnabled.value || window.innerWidth >= 768) {
-    webGpuGlassRemountPending = false
-    detachMapGlass()
-    destroyWebGpuGlass()
-    resetWebGpuGlassRetry()
-    sheetCollapsePhase.value = 'off'
-    return
-  }
-  await nextTick()
-  const layer = glassLayerElement.value
-  if (!layer) return
-  if (isWebGpuGlassRequested()) {
-    // 只有真正尝试新引擎的设备才进 E6 分母（桌面 / 关玻璃 / 从未挂载的不进）。
-    glassRollout.reportExposed(true)
-    await mountWebGpuGlass(layer)
-    return
-  }
-  // 从 WebGPU 切回 WebGL2 时先撤掉新引擎，否则 ready 仍为 true，glassEngine 会继续报 webgpu。
-  destroyWebGpuGlass()
-  resetWebGpuGlassRetry()
-  try {
-    attachMapGlass(layer)
-    startMapGlass()
-  } catch {
-    // 有些 WebGL2 实现（软件渲染、PWA 壳、旧版 iOS）getContext 能过但缺 VAO 等入口，
-    // buildPipeline 里会抛。这里兜住：撤掉半成品画布，页面继续用 .map-glass-surface 的
-    // backdrop-filter，不弹错误、不影响地图交互。
-    layer.replaceChildren()
-    stopMapGlass()
-  }
-}
-
-// fps 连续 3 个 500ms 窗口低于 40 → 强度乘 0.4；再连续 3 个 → 停渲染回退 blur。
-// 不自动回升：回升会在边界来回抖，用户看到的是「一会儿有折射一会儿没有」。
-watch(mapGlassFps, (value) => {
-  if (!mapGlassReady.value || value <= 0) return
-  if (value >= MAP_GLASS_LOW_FPS) {
-    glassLowFpsSamples = 0
-    return
-  }
-  glassLowFpsSamples += 1
-  if (glassLowFpsSamples >= 6) {
-    stopMapGlass()
-    return
-  }
-  if (glassLowFpsSamples >= 3 && glassStrengthScale.value > 0.4) glassStrengthScale.value = 0.4
-})
-
-watch(glassEnabled, () => {
-  persistGlassPreference()
-  void syncMapGlass()
-})
-
-/** 顶部来源条文案：只报当前真的开着的图层，避免写成固定广告词。 */
 function resolveMobileSourceSummary(): string {
-  const parts = [activeMapProviderId.value === 'amap' ? '高德' : '参考底图']
+  const parts = [activeMapProviderId.value === 'amap' ? '高德' : '校园范围参考底图']
   if (transitLinesOpen.value) parts.push('公交')
   if (speedBumpsVisible.value) parts.push('减速带 27')
   return parts.join(' · ')
@@ -1108,7 +189,6 @@ const {
   filteredMapPois,
   filteredAreas,
   providerAreas,
-  mapDataLabel,
   mapFallbackMessage,
   onSearchQueryInput,
   onSearchCompositionStart,
@@ -1247,25 +327,18 @@ const PANEL_DESKTOP_MEDIA_QUERY = '(min-width: 768px)'
 const panelMediaQuery: MediaQueryList | null = import.meta.client
   ? window.matchMedia(PANEL_DESKTOP_MEDIA_QUERY)
   : null
-const panelIsDesktop = ref(panelMediaQuery?.matches ?? true)
+// 服务端和客户端首帧都渲染桌面详情，水合后再按视口切换点位浮窗。
+const panelIsDesktop = ref(true)
 function syncPanelVariant(event?: MediaQueryListEvent): void {
   panelIsDesktop.value = event ? event.matches : Boolean(panelMediaQuery?.matches)
+  if (campus3dActive.value && !panelIsDesktop.value) mobileSheetState.value = 'collapsed'
 }
 onMounted(() => {
+  syncPanelVariant()
   panelMediaQuery?.addEventListener('change', syncPanelVariant)
-  // 面板动效原点要真实坐标：capture 阶段被动记录，不拦事件。
-  window.addEventListener('pointerdown', rememberSheetMotionAnchor, { capture: true, passive: true })
-  const glassIntent = resolveGlassIntent()
-  setGlassIntendedVariant(glassIntent.variant, glassIntent.reason)
-  startGlassFpsOverlay()
-  glassRollout.reportExposed()
-  window.addEventListener('error', handleGlassWindowError)
 })
 onBeforeUnmount(() => {
   panelMediaQuery?.removeEventListener('change', syncPanelVariant)
-  window.removeEventListener('pointerdown', rememberSheetMotionAnchor, { capture: true })
-  window.removeEventListener('error', handleGlassWindowError)
-  stopGlassFpsOverlay()
 })
 
 function toggleDisplayOption(option: MapDisplayToggleKey): void {
@@ -1321,12 +394,13 @@ function setMapViewMode(nextMode: 'geographic' | 'official-plan') {
   }
 }
 
+const visibleAreas = computed(() => searchQuery.value.trim() ? filteredAreas.value : providerAreas.value)
 const campus3dCatalog = computed(() => ({
   places: places.value,
   visiblePlaces: filteredPois.value,
   nativePlaces: nativeSearchResults.value,
   areas: providerAreas.value,
-  visibleAreas: searchQuery.value.trim() ? filteredAreas.value : providerAreas.value,
+  visibleAreas: visibleAreas.value,
   selectedPoi: selectedPoi.value,
   selectedArea: selectedArea.value
 }))
@@ -1352,6 +426,8 @@ function setCampus3dActive(next: boolean): void {
   if (next) {
     campus3dMounted.value = true
     campus3dActive.value = true
+    busPanelOpen.value = false
+    closeTransitPanel()
     displaySettingsOpen.value = false
     mobileSheetState.value = 'collapsed'
     return
@@ -1359,7 +435,8 @@ function setCampus3dActive(next: boolean): void {
   if (!campus3dActive.value) return
   campus3dActive.value = false
   void nextTick(() => {
-    mapProvider.value?.resize()
+    if (mapStatus.value === 'error') void mountMap()
+    else mapProvider.value?.resize()
   })
 }
 
@@ -1407,290 +484,6 @@ function openBusSheet(): void {
   mobileSheetState.value = 'half'
 }
 
-/** 收起叮叮车＝彻底收掉：回到地点列表折叠态，不留 84px 残条。 */
-function hideBusSheet(): void {
-  mapSheetView.value = 'sections'
-  mobileSheetState.value = 'collapsed'
-}
-
-function mobileSheetAnchors() {
-  const workspace = mapWorkspaceElement.value ?? mobileSheetStageElement.value?.parentElement
-  const containerHeight = workspace?.getBoundingClientRect().height ?? mapWorkspaceHeightPx.value ?? 0
-  const viewportHeight = typeof window === 'undefined' ? containerHeight : window.innerHeight
-  const anchors = resolveMobileSheetAnchors(containerHeight, viewportHeight)
-  if (mapSheetView.value === 'bus') return resolveBusSheetAnchors(anchors)
-  if (mapSheetView.value === 'activity') return resolveActivitySheetAnchors(anchors)
-  if (mapSheetView.value === 'transit') return resolveTransitSheetAnchors(anchors)
-  return anchors
-}
-
-// 系统取消（来电、手势被打断）不是轻点：清拖拽态、回到原高度，不切高度。
-function cancelMobileSheetDrag(pointerId?: number): void {
-  const sheet = mobileSheetElement.value
-  if (pointerId !== undefined && sheet?.hasPointerCapture(pointerId)) {
-    sheet.releasePointerCapture(pointerId)
-  }
-  if (!mobileSheetDragging.value) return
-  sheetDragEndedAt = Date.now()
-  sheetGesture.cancelDrag()
-  mobileSheetDragging.value = false
-  mobileSheetDragPointerId.value = null
-  mobileSheetDragHeight.value = null
-  mobileSheetDragMoved.value = false
-  mobileSheetDragFromHandle.value = false
-  finishSheetSettle()
-}
-
-function finishMobileSheetDrag(pointerId?: number, timestamp?: number): void {
-  const sheet = mobileSheetElement.value
-  if (pointerId !== undefined && sheet?.hasPointerCapture(pointerId)) {
-    sheet.releasePointerCapture(pointerId)
-  }
-
-  if (!mobileSheetDragging.value) return
-  const anchors = mobileSheetAnchors()
-  const currentVisibleHeight = mobileSheetDragHeight.value ?? mobileSheetDragStartHeight.value
-  // 折叠条按下没移动 = 轻点：直接抬到半屏，不依赖随后的 click，避免 pointer capture 把 click 吃掉。
-  const tappedCollapsedBar = !mobileSheetDragMoved.value && mobileSheetDragStartHeight.value <= 120
-  // 手柄轻点（半屏/展开态）：在两种高度之间来回，替代已隐藏的搜索行箭头。
-  const tappedHandle = !mobileSheetDragMoved.value
-    && mobileSheetDragFromHandle.value
-    && mobileSheetDragStartHeight.value > 120
-  const decision = sheetGesture.endDrag(anchors, mobileSheetState.value, timestamp)
-  if (tappedHandle) {
-    sheetDragEndedAt = Date.now()
-    mobileSheetDragging.value = false
-    mobileSheetDragPointerId.value = null
-    mobileSheetDragHeight.value = null
-    mobileSheetDragFromHandle.value = false
-    if (!sheetHydrated.value) {
-      finishSheetSettle()
-      return
-    }
-    const nextState: MobileSheetState = mobileSheetState.value === 'half' ? 'expanded' : 'half'
-    mobileSheetState.value = nextState
-    startSheetStageTransition(currentVisibleHeight, anchors[nextState], false)
-    return
-  }
-  const nextState = tappedCollapsedBar ? 'half' : decision.state
-  sheetDragEndedAt = Date.now()
-  mobileSheetDragging.value = false
-  mobileSheetDragPointerId.value = null
-  mobileSheetDragHeight.value = null
-  mobileSheetDragFromHandle.value = false
-
-  if (decision.instant || sheetStageHeight.value === null) {
-    finishSheetSettle()
-    if (mapSheetView.value === 'bus' && nextState === 'collapsed') {
-      hideBusSheet()
-      return
-    }
-    if (mapSheetView.value === 'activity' && nextState === 'collapsed') {
-      hideActivitySheet()
-      return
-    }
-    mobileSheetState.value = nextState
-    syncMobileSheetLiveHeight()
-    return
-  }
-
-  const stageH = sheetStageHeight.value
-  const isDismissingSubView = nextState === 'collapsed' && (mapSheetView.value === 'bus' || mapSheetView.value === 'activity')
-  const isDismissingTransit = nextState === 'collapsed' && mapSheetView.value === 'transit'
-  const targetHeight = isDismissingSubView ? 0 : anchors[nextState]
-  sheetStagePendingAction.value = mapSheetView.value === 'bus' && nextState === 'collapsed'
-    ? 'hide-bus'
-    : (mapSheetView.value === 'activity' && nextState === 'collapsed'
-        ? 'hide-activity'
-        : (isDismissingTransit ? 'reset-transit' : 'none'))
-  if (Math.abs(currentVisibleHeight - targetHeight) <= 1) {
-    if (!isDismissingSubView) mobileSheetState.value = nextState
-    finishSheetSettle()
-    return
-  }
-  sheetStageClosing.value = nextState === 'collapsed'
-  sheetSettling.value = true
-  if (!isDismissingSubView) {
-    mobileSheetState.value = nextState
-  }
-  clearSheetStageFrame()
-  sheetStageFrame = window.requestAnimationFrame(() => {
-    sheetStageFrame = null
-    if (!sheetSettling.value) return
-    sheetStageAnimate.value = true
-    sheetStageTranslateY.value = stageH - targetHeight
-    mobileSheetLiveHeightPx.value = Math.max(0, Math.round(targetHeight))
-    scheduleNoAnimationFallback()
-  })
-}
-
-/**
- * 面板手柄轻点在半屏与展开之间来回切换。
- */
-function toggleMobileSheetHeight(): void {
-  if (!sheetHydrated.value) return
-  mobileSheetState.value = mobileSheetState.value === 'half' ? 'expanded' : 'half'
-}
-
-function beginSheetDragSession(clientY: number, timestamp: number, fromHandle: boolean): boolean {
-  const sheet = mobileSheetElement.value
-  if (!sheet) return false
-  clearSheetStageFrame()
-  sheetSettling.value = false
-  sheetStageAnimate.value = false
-  sheetStageClosing.value = false
-  sheetStagePendingAction.value = 'none'
-
-  const anchors = mobileSheetAnchors()
-  const visibleRect = sheetStageHeight.value !== null && mobileSheetStageElement.value
-    ? intersectGlassRect(sheet.getBoundingClientRect(), mobileSheetStageElement.value.getBoundingClientRect())
-    : sheet.getBoundingClientRect()
-  const startHeight = visibleRect?.height ?? sheet.getBoundingClientRect().height
-  const stageH = Math.max(anchors.expanded, startHeight)
-
-  sheetGesture.startDrag(clientY, startHeight, timestamp)
-  mobileSheetDragFromHandle.value = fromHandle
-  mobileSheetDragStartY.value = clientY
-  mobileSheetDragStartHeight.value = startHeight
-  mobileSheetDragging.value = true
-  mobileSheetDragMoved.value = false
-  mobileSheetDragHeight.value = startHeight
-  sheetStageHeight.value = stageH
-  sheetStageTranslateY.value = stageH - startHeight
-  mobileSheetLiveHeightPx.value = Math.max(0, Math.round(startHeight))
-  return true
-}
-
-function updateSheetDragSession(clientY: number, timestamp: number): void {
-  const anchors = mobileSheetAnchors()
-  const nextHeight = sheetGesture.moveDrag(clientY, anchors, timestamp)
-  mobileSheetDragMoved.value = sheetGesture.moved.value
-  mobileSheetDragHeight.value = nextHeight
-  const stageH = sheetStageHeight.value ?? Math.max(anchors.expanded, nextHeight)
-  sheetStageTranslateY.value = stageH - nextHeight
-  mobileSheetLiveHeightPx.value = Math.max(0, Math.round(nextHeight))
-}
-
-function handleMobileSheetPointerDown(event: PointerEvent): void {
-  if (!event.isPrimary || mobileSheetDragging.value) return
-  // 叮叮车折叠后是 84px 常驻条，这是它唯一的抬手势入口；其余视图折叠即无面板，仍拒绝起拖。
-  if (mobileSheetState.value === 'collapsed' && mapSheetView.value !== 'bus') return
-  const target = event.target
-  const explicitDragHandle = target instanceof HTMLElement
-    ? target.closest('[data-sheet-drag-handle]')
-    : null
-  if (
-    !explicitDragHandle
-    && target instanceof HTMLElement
-    && target.closest('button, a, input, textarea, select')
-  ) return
-  const sheet = mobileSheetElement.value
-  if (!sheet) return
-  if (!beginSheetDragSession(event.clientY, event.timeStamp, Boolean(explicitDragHandle))) return
-  mobileSheetDragPointerId.value = event.pointerId
-  event.preventDefault()
-  sheet.setPointerCapture(event.pointerId)
-}
-
-function handleMobileSheetPointerMove(event: PointerEvent): void {
-  if (!mobileSheetDragging.value || mobileSheetDragPointerId.value !== event.pointerId) return
-  updateSheetDragSession(event.clientY, event.timeStamp)
-  event.preventDefault()
-}
-
-/** 列表起手 scrollTop <= 0 下拉接力给抽屉收起（严守 iOS Safari pan-y 边界，滚动中途不强切）。 */
-interface SheetTouchHandoff {
-  touchId: number
-  startX: number
-  startY: number
-  startScrollTop: number
-  decided: boolean
-  active: boolean
-}
-let sheetTouchHandoff: SheetTouchHandoff | null = null
-
-function findSheetScrollAncestor(target: EventTarget | null): HTMLElement | null {
-  const sheet = mobileSheetElement.value
-  if (!sheet || !(target instanceof HTMLElement)) return null
-  let current: HTMLElement | null = target
-  while (current && current !== sheet) {
-    const overflowY = getComputedStyle(current).overflowY
-    if ((overflowY === 'auto' || overflowY === 'scroll') && current.scrollHeight > current.clientHeight) {
-      return current
-    }
-    current = current.parentElement
-  }
-  return null
-}
-
-function onSheetTouchStart(event: TouchEvent): void {
-  if (panelIsDesktop.value || mobileSheetDragging.value || mobileSheetState.value === 'collapsed') {
-    sheetTouchHandoff = null
-    return
-  }
-  if (event.touches.length !== 1) {
-    sheetTouchHandoff = null
-    return
-  }
-  const touch = event.touches[0]
-  if (!touch) return
-  const target = event.target
-  if (target instanceof HTMLElement && target.closest('[data-sheet-drag-handle], [data-sheet-drag-zone]')) {
-    sheetTouchHandoff = null
-    return
-  }
-  const scroller = findSheetScrollAncestor(target)
-  const startScrollTop = scroller ? scroller.scrollTop : 0
-  sheetTouchHandoff = {
-    touchId: touch.identifier,
-    startX: touch.clientX,
-    startY: touch.clientY,
-    startScrollTop,
-    decided: startScrollTop > 0,
-    active: false
-  }
-}
-
-function onSheetTouchMove(event: TouchEvent): void {
-  const handoff = sheetTouchHandoff
-  if (!handoff) return
-  const touch = Array.from(event.touches).find(item => item.identifier === handoff.touchId)
-  if (!touch) return
-  if (!handoff.decided) {
-    const dx = touch.clientX - handoff.startX
-    const dy = touch.clientY - handoff.startY
-    if (Math.hypot(dx, dy) < 6) return
-    handoff.decided = true
-    if (shouldHandoffScrollToSheetDrag(handoff.startScrollTop, dy, dx, 6)) {
-      if (beginSheetDragSession(handoff.startY, event.timeStamp, false)) {
-        handoff.active = true
-        updateSheetDragSession(touch.clientY, event.timeStamp)
-        if (event.cancelable) event.preventDefault()
-      }
-    }
-    return
-  }
-  if (handoff.active && mobileSheetDragging.value) {
-    updateSheetDragSession(touch.clientY, event.timeStamp)
-    if (event.cancelable) event.preventDefault()
-  }
-}
-
-function onSheetTouchEnd(event: TouchEvent): void {
-  const handoff = sheetTouchHandoff
-  sheetTouchHandoff = null
-  if (handoff?.active && mobileSheetDragging.value) {
-    finishMobileSheetDrag(undefined, event.timeStamp)
-  }
-}
-
-function onSheetTouchCancel(): void {
-  const handoff = sheetTouchHandoff
-  sheetTouchHandoff = null
-  if (handoff?.active && mobileSheetDragging.value) {
-    cancelMobileSheetDrag()
-  }
-}
 
 // 只在「从空到有」的那一次重置面板；逐字输入时不再改面板状态，否则手机端每敲一个字布局就跳一次。
 let searchWasEmpty = !searchQuery.value.trim()
@@ -1764,16 +557,7 @@ if (import.meta.dev && typeof window !== 'undefined') {
   // 探针实现只在 dev 里按需拉取：静态 import 会把它整段打进生产首页 chunk。
   void import('~~/map/core/dev-probe').then((module) => {
     mapDevProbe.value = module
-    // ?glass 只切玻璃引擎，不参与 dev 相机覆盖：否则带 ?glass 的探针页会被锁在 zoom 16，
-    // 与自动取景打架，old/new 落在不同比例尺上，像素对比不可比。
-    const params = new URLSearchParams(window.location.search)
-    const glass = params.get('glass')
-    params.delete('glass')
-    const query = module.parseMapDevQuery(`?${params.toString()}`)
-    const explicitGlass = glass === 'old' || glass === 'new' || glass === 'css' ? glass : null
-    mapDevQuery.value = explicitGlass ? { ...query, glass: explicitGlass } : query
-    // 查询参数是异步解析的：只有 ?glass=new 需要在解析完成后补挂一次 WebGPU 骨架。
-    if (glass === 'new' || glass === 'css') void syncMapGlass()
+    mapDevQuery.value = module.parseMapDevQuery(window.location.search)
   })
 }
 type MapDevFixture = 'none' | 'pins200' | 'cluster' | 'bus' | 'line'
@@ -1815,11 +599,11 @@ let mapDevFrame = 0
 let mapDevRefreshQueued = 0
 /** dev 探针相机锁只覆盖采样窗口，避免自动取景把比例尺拉走；超时后交还用户操作。 */
 const MAP_DEV_CAMERA_LOCK_MS = 30000
-/** 只有 parity/fps/pins 这类探针查询才持续锁相机；普通 dev 打开 lat/lng 只设一次，不覆盖用户操作。 */
+/** 仅覆盖物探针需要锁定取景。 */
 const mapDevCameraProbe = import.meta.dev && import.meta.client
   && (() => {
     const params = new URLSearchParams(window.location.search)
-    return params.has('glass') || params.get('fps') === '1' || params.has('fixture')
+    return params.has('fixture') || params.has('overlay')
   })()
 let mapDevViewportChanges = 0
 let mapDevSignature = ''
@@ -2044,7 +828,6 @@ function refreshMapDevOverlay(): void {
     provider: provider.id,
     camera: provider.getCamera?.() ?? { zoom: 0, bearing: 0, pitch: 0 },
     providerLayers: desiredVisible,
-    glass: query.glass,
     overlay: query.overlay,
     fixture: mapDevFixture,
     measure: query.measure,
@@ -2445,14 +1228,14 @@ watch(mapProvider, (provider) => {
     handlePinFeatureSelected(selection as unknown as PinSelection | null)
   })
   provider.onViewportChange?.(() => {
+    mapBearing.value = provider.getCamera?.().bearing ?? 0
     schedulePinAnchorRefresh()
   })
 }, { immediate: true })
 
-// POI 走原有 selectedPoi 通道：选中即弹窗，清空即关窗
-watch(selectedPoi, (poi) => {
-  // 桌面保留左下详情卡，浮窗只在手机分支出现。
-  if (panelIsDesktop.value) {
+// 深链首屏和窗口跨断点时，已选地点也要跟随面板切换。
+watch([selectedPoi, panelIsDesktop], ([poi, desktop]) => {
+  if (desktop) {
     if (pinSelection.value) closePinPopover()
     return
   }
@@ -2463,12 +1246,6 @@ watch(selectedPoi, (poi) => {
   pinSelection.value = { kind: 'poi', id: poi.id, point: poi.point ?? undefined }
   refreshPinAnchor()
 }, { immediate: true })
-// immediate：深链 /map?place=… 在 setup 时 selectedPoi 就已经有值，不加 immediate 就永远等不到这次变化。
-
-// 窗口拉宽到桌面分支时浮窗退场，桌面侧栏接管详情。
-watch(() => panelIsDesktop.value, (desktop) => {
-  if (desktop) closePinPopover()
-})
 
 // 面板一抬起来就收浮窗（进 sheet / 看全线 / 看实时都走这条路）
 watch(mobileSheetState, (state) => {
@@ -2932,14 +1709,18 @@ const {
   toggleBasemapLabels,
   toggleSpeedBumps,
   toggleTransitLines,
+  closeTransitPanel,
   changeTransitLine,
   changeTransitDirection,
   focusTransitStop,
   focusTransitVehicleFromPanel,
   startTransitLive,
-  stopTransitLive,
+  disposeTransit,
   closeVehicleDetails
 } = useMapTransit({
+  mapSheetView,
+  mobileSheetState,
+  paused: computed(() => campus3dActive.value || pageHidden.value),
   mapProvider,
   userLocation,
   notify: notice => toast.add(notice),
@@ -2978,7 +1759,7 @@ pinLivePointReader = (selection) => {
 // 折叠态地图上的校车 ETA 胶囊：位置来自 provider.projectToScreen 投影 seam。
 // 拖动 / 高度过渡期间冻结 ETA：文本与首帧位移都不再随 150ms 车辆 tick 重算，
 // 避免响应式 patch 插进拖动帧。松手或过渡结束 frozen 转 false，立刻回到实时值。
-const sheetInteractionActive = computed(() => sheetMotionState.value || sheetTransitioning.value)
+const sheetInteractionActive = computed(() => !panelIsDesktop.value && (displaySettingsOpen.value || mobileSheetState.value !== 'collapsed'))
 
 // 折叠态地图上的校车 ETA 胶囊：位置来自 provider.projectToScreen 投影 seam。
 const busEtaPills = useMapBusEta({
@@ -3024,12 +1805,7 @@ onMounted(() => {
   // 顺序很关键：先把状态落成 collapsed 再打开 sheetHydrated。反过来的话，hydrated=true 那一帧面板会按
   // half 渲染出 326px，下一帧状态才变 collapsed，用户看到的就是「一进页面面板张开又收回去」。
   if (window.innerWidth < 768 && shellDockCommand.value.seq === dockCommandSeqOnMount) {
-    skipInitialSheetCollapse.value = true
     mobileSheetState.value = 'collapsed'
-    // watcher 是 pre-flush：这一轮 flush 结束后就该把开关清掉，别让它吞掉用户后面的第一次收起。
-    void nextTick(() => {
-      skipInitialSheetCollapse.value = false
-    })
   }
   sheetHydrated.value = true
   if (transitLinesOpen.value) startTransitLive()
@@ -3040,48 +1816,6 @@ onMounted(() => {
   document.addEventListener('visibilitychange', handleActivityVisibility)
   window.addEventListener('popstate', handleSheetPopState)
   window.addEventListener('keydown', handleSheetKeydown)
-  // 降低透明度偏好检测：生效时关闭 GPU 透明折射并由 CSS 回落实色。
-  if (typeof window.matchMedia === 'function') {
-    reducedTransparencyMedia = window.matchMedia('(prefers-reduced-transparency: reduce)')
-    prefersReducedTransparency.value = reducedTransparencyMedia.matches
-    if (typeof reducedTransparencyMedia.addEventListener === 'function') {
-      reducedTransparencyMedia.addEventListener('change', handleReducedTransparencyChange)
-    } else if (typeof reducedTransparencyMedia.addListener === 'function') {
-      reducedTransparencyMedia.addListener(handleReducedTransparencyChange)
-    }
-  }
-  // 玻璃开关按上次的选择恢复；移动端才 attach（桌面浮层是 md:hidden，不需要这一层）
-  glassEnabled.value = readGlassPreference()
-  void syncMapGlass()
-  syncMobileSheetLiveHeight()
-  // 面板与工作区高度实时回流：工作区高度供稳态 CSS 与锚点同源计算，面板高度回流给浮动件基线
-  if (mapWorkspaceElement.value) {
-    const initialWorkspaceHeight = mapWorkspaceElement.value.getBoundingClientRect().height
-    if (initialWorkspaceHeight > 0) mapWorkspaceHeightPx.value = Math.round(initialWorkspaceHeight)
-  }
-  if (typeof ResizeObserver !== 'undefined' && (mobileSheetElement.value || mapWorkspaceElement.value)) {
-    mobileSheetResizeObserver = new ResizeObserver((entries) => {
-      for (const entry of entries) {
-        if (entry.target === mapWorkspaceElement.value) {
-          const nextWorkspaceHeight = Math.round(entry.contentRect.height)
-          if (nextWorkspaceHeight > 0) mapWorkspaceHeightPx.value = nextWorkspaceHeight
-          continue
-        }
-        if (entry.target === mobileSheetElement.value && !sheetStageActive.value) {
-          const height = entry.contentRect.height
-          mobileSheetLiveHeightPx.value = height
-        }
-      }
-    })
-    if (mobileSheetElement.value) mobileSheetResizeObserver.observe(mobileSheetElement.value)
-    if (mapWorkspaceElement.value) mobileSheetResizeObserver.observe(mapWorkspaceElement.value)
-  }
-  if (mobileSheetElement.value) {
-    mobileSheetElement.value.addEventListener('touchstart', onSheetTouchStart, { passive: true, capture: true })
-    mobileSheetElement.value.addEventListener('touchmove', onSheetTouchMove, { passive: false, capture: true })
-    mobileSheetElement.value.addEventListener('touchend', onSheetTouchEnd, { passive: true, capture: true })
-    mobileSheetElement.value.addEventListener('touchcancel', onSheetTouchCancel, { passive: true, capture: true })
-  }
 })
 watch(mapProvider, (provider, previous) => {
   if (provider && !previous && userLocation.value) {
@@ -3090,63 +1824,67 @@ watch(mapProvider, (provider, previous) => {
 })
 
 onBeforeUnmount(() => {
-  clearSheetStageFrame()
-  clearSheetBloomFrame()
-  clearNoAnimationFallbackFrame()
-  clearGlassTransitionTimer()
-  mobileSheetResizeObserver?.disconnect()
-  mobileSheetResizeObserver = null
-  if (mobileSheetElement.value) {
-    mobileSheetElement.value.removeEventListener('touchstart', onSheetTouchStart, true)
-    mobileSheetElement.value.removeEventListener('touchmove', onSheetTouchMove, true)
-    mobileSheetElement.value.removeEventListener('touchend', onSheetTouchEnd, true)
-    mobileSheetElement.value.removeEventListener('touchcancel', onSheetTouchCancel, true)
-  }
-  if (reducedTransparencyMedia) {
-    if (typeof reducedTransparencyMedia.removeEventListener === 'function') {
-      reducedTransparencyMedia.removeEventListener('change', handleReducedTransparencyChange)
-    } else if (typeof reducedTransparencyMedia.removeListener === 'function') {
-      reducedTransparencyMedia.removeListener(handleReducedTransparencyChange)
-    }
-    reducedTransparencyMedia = null
-  }
-  stopTransitLive()
+  disposeTransit()
   cancelMapRouteSync()
   cancelNativeSearch()
   clearWalkingRoute()
-  stopMapGlass()
   if (activityClockTimer) clearTimeout(activityClockTimer)
   activityClockTimer = null
   document.removeEventListener('visibilitychange', handleActivityVisibility)
   window.removeEventListener('popstate', handleSheetPopState)
   window.removeEventListener('keydown', handleSheetKeydown)
   displaySettingsOpen.value = false
-  sharedDisplaySettingsOpen.value = false
-  sharedDisplaySettingsOrigin.value = null
   sheetHistoryPushed = false
   suppressNextPop = false
 })
 
 // ── P-002/impl/04：抽屉首屏 = 收藏 / 最近去过 / 分类；98 个地点列表降级为「全部地点」二级视图 ──
-type MapSheetView = 'sections' | 'all' | 'activity' | 'bus' | 'transit'
-const mapSheetView = ref<MapSheetView>('sections')
-// 探针面板必须等水合完成再打开：SSR 时 glassPanelParam 恒为 null，若在模块初始化就改状态，
-// 客户端首帧与 SSR 不一致会报 hydration mismatch；而且手机端 onMounted 的默认收理会把 transit 重置回 sections。
-onMounted(() => {
-  if (glassPanelParam === 'display') displaySettingsOpen.value = true
-  if (glassPanelParam === 'transit' || glassPanelParam === 'bus') {
-    mapSheetView.value = glassPanelParam
-    mobileSheetState.value = 'half'
-  }
+const mapSheet = useTemplateRef('mapSheet')
+const dockSearching = useState('map:searching', () => false)
+const suggestions = computed(() => (nativeSearchResults.value.length ? nativeSearchResults.value : filteredPois.value).slice(0, 5))
+
+const activeSuggestion = useState('map:active-suggestion', () => -1)
+watch([dockSearching, searchQuery], () => { activeSuggestion.value = -1 })
+watch(() => suggestions.value.length, length => {
+  if (activeSuggestion.value >= length) activeSuggestion.value = length - 1
 })
-// 校外公交面板一收成折叠就退回地点视图：它在折叠态高度为 0，第 8 格入口也跟着消失，
-// 视图若留在 transit，用户只能刷新页面才回得来（选地点、按返回、把面板拖到底都会走到这里）。
-// 叮叮车不在此列：它折叠后是一条 84px 的常驻条，本身就是拖拽把手。
+
+// 底栏进入 inert 时会卸载入口，保留入口标识以便关闭后找到新按钮。
+let sheetOpener = ''
+watch(sheetInteractionActive, (active) => {
+  if (!active) return
+  const trigger = document.activeElement?.closest<HTMLElement>('[data-sheet-opener]')
+  sheetOpener = trigger?.dataset.sheetOpener ?? (displaySettingsOpen.value ? 'settings'
+    : mapSheetView.value === 'bus' || mapSheetView.value === 'activity' ? mapSheetView.value : 'overview')
+}, { flush: 'sync' })
+
+async function restoreSheetFocus(): Promise<void> {
+  await nextTick()
+  // 原生对话框退出顶层后，浏览器才允许焦点离开弹窗。
+  requestAnimationFrame(() => {
+    if (sheetInteractionActive.value || panelIsDesktop.value || !sheetOpener) return
+    const target = document.querySelector<HTMLElement>('[data-sheet-opener="' + sheetOpener + '"]')
+    sheetOpener = ''
+    if (target?.getClientRects().length && !target.closest('[inert]')) target.focus({ preventScroll: true })
+  })
+}
+
+function closeMapSheet(): void {
+  if (displaySettingsOpen.value) {
+    displaySettingsOpen.value = false
+    return
+  }
+  transitDrawerOpen.value = false
+  mobileSheetState.value = 'collapsed'
+}
+
 watch(mobileSheetState, (state) => {
-  if (state !== 'collapsed') return
-  if (sheetSettling.value) return
-  if (mapSheetView.value !== 'transit') return
-  mapSheetView.value = 'sections'
+  if (state === 'collapsed') mapSheetView.value = 'sections'
+  else dockSearching.value = false
+})
+
+watch(dockSearching, (open) => {
+  if (open) closePinPopover()
 })
 // T-029：校外公交面板里的「时刻表」抽屉，展开时也是返回栈的一层。
 const transitDrawerOpen = ref(false)
@@ -3178,10 +1916,7 @@ watch(selectedPoiId, (id) => {
   if (id) touchRecent(id)
 })
 
-const mapSheetSearching = computed(() => searchQuery.value.trim().length > 0)
-// CR-11：手机 dock 里的搜索框不在面板内，搜索有词了就把面板抬到半屏，结果块才有地方显示。
-// CR-14：只认提交后的 searchQuery —— 中文输入法组词期间 searchQuery 不变，若跟着原始 input 抬面板，
-// 半屏会把 dock（连同正在组词的输入框）按 v-show 一起隐藏，组词就断了。
+const mapSheetSearching = computed(() => panelIsDesktop.value ? Boolean(searchQuery.value.trim()) : mapSheetView.value === 'results')
 /**
  * T-036 D2：dock 的 × 或退格把词清干净后，把手机面板收回折叠（T-026 定下的「清空搜索回折叠」）。
  * T-037 CR-8：判定抽到 map-presentation 的 resolveDockClearSheetAction；previous 的推进放到
@@ -3194,41 +1929,24 @@ watch(searchQuery, (query) => {
   lastDockSearchQuery = query
   if (panelIsDesktop.value) return
   const action = resolveDockClearSheetAction(previous, query)
-  // 2026-11-24 用户：「在搜索框敲下任何字符都会呼出面板」。半屏/展开态已经把搜索行藏起来了，
-  // 打字就抬面板等于把正在输入的框当场收走，所以输入期一律不动面板 —— 抬升只认显式提交
-  // （回车 / 输入法搜索键），见 raiseMobileSheetForSearch()。
+  // 搜索只在显式提交时抬起面板，输入法组词期间保持焦点。
   if (action === 'rise') return
-  if (action === 'collapse') mobileSheetState.value = 'collapsed'
+  if (action === 'collapse' && mapSheetView.value === 'results') mobileSheetState.value = 'collapsed'
 })
 
 function onMobileDockSearchInput(value: string): void {
   onSearchQueryInput(value)
 }
 
-/**
- * 2026-11-24：手机 dock 的搜索只在用户显式提交时才把面板抬起来（回车 / 输入法搜索键）。
- * 打字期不抬 —— 半屏与展开态都隐藏了搜索行，跟着 input 抬会把输入框一起藏掉。
- */
 function raiseMobileSheetForSearch(): void {
   if (panelIsDesktop.value || !searchQuery.value.trim()) return
+  mapSheetView.value = 'results'
   mobileSheetState.value = resolveDockSearchMobileSheetState(mobileSheetState.value)
 }
 
-// ── T-033：底部 dock 的共享状态 ──
-// ShellDock 挂在 layout 里，够不到本页的 ref，只能走 useState。方向固定：本页写 sheet/glass，
-// dock 写 search/command，谁都不回写对方，避免环形更新。
-// 'detached' 是第四态：面板是独立浮卡（叮叮车 / 附近活动），不贴 dock —— 底栏回不透明、只收搜索行，
-// 卡片自己浮在底栏上方（用户 2026-11-24）。
-const shellDockSheet = useState<'collapsed' | 'half' | 'expanded' | 'detached'>('shell-dock-sheet', () => 'collapsed')
-const mapDockGlassState = useState<boolean>('map-dock-glass-active', () => false)
-const mapGlassEngineState = useState<boolean>('map-glass-engine-active', () => false)
-const mapDockGlassEligible = computed(() =>
-  !panelIsDesktop.value
-  && !sheetBlooming.value
-  && (shellDockSheet.value === 'collapsed' || shellDockSheet.value === 'detached')
-)
+const shellDockSheet = useState<MobileSheetState>('shell-dock-sheet', () => 'collapsed')
 const floatBandVisible = computed(() =>
-  sheetHydrated.value && mobileSheetState.value === 'collapsed' && mapSheetView.value !== 'bus' && !campus3dActive.value
+  sheetHydrated.value && mobileSheetState.value === 'collapsed' && !displaySettingsOpen.value && !dockSearching.value && !campus3dActive.value
 )
 const shellDockSearch = useState<string>('shell-dock-search', () => deepLinkSearchQuery)
 // T-033 R2：定位钮的只读态回流给 dock（dock 只渲染）。
@@ -3239,18 +1957,14 @@ const shellDockCommand = useState<{ kind: 'idle' | 'raise-sheet' | 'search-submi
   () => ({ kind: 'idle', seq: 0 })
 )
 
-watch([mobileSheetState, mapSheetView], ([state, view]) => {
-  // 叮叮车与附近活动都是独立浮卡：dock 不跟面板合体，只收搜索行。
-  shellDockSheet.value = view === 'bus' || view === 'activity' ? 'detached' : state
-  syncMobileSheetLiveHeight()
+watch([mobileSheetState, displaySettingsOpen], ([state, settings]) => {
+  shellDockSheet.value = settings ? 'expanded' : state
+  if (settings) {
+    dockSearching.value = false
+    closePinPopover()
+  }
 }, { immediate: true })
 
-watch([mapGlassActive, mapDockGlassEligible], ([active, eligible]) => {
-  mapGlassEngineState.value = active
-  mapDockGlassState.value = active && eligible
-}, { immediate: true })
-
-// 合成块搜索行是本页搜索的唯一输入口：dock 写共享 state，这里落到真正的 searchQuery。
 watch(shellDockSearch, (value) => {
   if (value !== searchQuery.value) onMobileDockSearchInput(value)
 })
@@ -3275,7 +1989,7 @@ watch(locating, (value) => {
   shellDockLocating.value = value
 }, { immediate: true })
 
-// D1：点搜索条/聚焦 → 抬面板到半屏，沿用现有抬升语义（不新造函数）。
+// 明确提交搜索才展示结果，地图上的入口始终回到总览。
 watch(() => shellDockCommand.value.seq, () => {
   const kind = shellDockCommand.value.kind
   if (kind === 'locate') {
@@ -3290,23 +2004,22 @@ watch(() => shellDockCommand.value.seq, () => {
   }
   if (kind !== 'raise-sheet') return
   if (panelIsDesktop.value) return
-  // 用户 2026-11-23：箭头不是「永远抬到半屏」——折叠时抬到半屏，半屏时再点直接展开，
-  // 展开态搜索行整行收起（没有这个按钮），所以不会来回弹。
+  mapSheetView.value = 'sections'
+  if (searchQuery.value) clearSearchQuery()
   mobileSheetState.value = mobileSheetState.value === 'half' ? 'expanded' : 'half'
 })
 
 onBeforeUnmount(() => {
+  activeSuggestion.value = -1
+  dockSearching.value = false
   shellDockSheet.value = 'collapsed'
-  mapDockGlassState.value = false
-  mapGlassEngineState.value = false
   shellDockSearch.value = ''
   shellDockTracking.value = false
   shellDockLocating.value = false
 })
 
 const mapSheetShowsSections = computed(() => mobileSheetState.value !== 'collapsed'
-  && mapSheetView.value === 'sections'
-  && !mapSheetSearching.value)
+  && mapSheetView.value === 'sections')
 const mapSheetShowsFullList = computed(() => {
   if (panelIsDesktop.value) return true
   if (mobileSheetState.value === 'collapsed') return false
@@ -3322,7 +2035,7 @@ function backToMapSections(): void {
 // ── T-029：手机面板里的「校外公交」视图（桌面浮层行为保持不变）──
 // 面板内还有抽屉、half、collapsed 三层，一次浏览器返回只退一层，所以要自己维护一层守卫历史。
 function sheetHasBackLayer(): boolean {
-  return mapSheetView.value === 'transit' || transitDrawerOpen.value || mobileSheetState.value !== 'collapsed'
+  return displaySettingsOpen.value || mapSheetView.value === 'transit' || transitDrawerOpen.value || mobileSheetState.value !== 'collapsed'
 }
 
 function pushSheetHistoryLayer(): void {
@@ -3349,18 +2062,16 @@ function syncSheetHistoryGuard(): void {
 }
 
 // 首屏 half、拖到半屏/展开、进 transit、拉开抽屉都会走到这里，不只在 openTransitSheet 里压层。
-watch([mobileSheetState, mapSheetView, transitDrawerOpen], () => {
+watch([mobileSheetState, mapSheetView, transitDrawerOpen, displaySettingsOpen], () => {
   syncSheetHistoryGuard()
 })
 
 function openTransitSheet(): void {
-  if (!transitLinesOpen.value) toggleTransitLines()
-  // 手机上面板内已经有 transit 视图；原浮层是 absolute z-50，留着会把地图整块盖住。
-  if (!panelIsDesktop.value) transitPanelOpen.value = false
+  if (!transitLinesOpen.value) void toggleTransitLines()
+  else if (!transitLive.value) void startTransitLive()
   mapSheetView.value = 'transit'
   mobileSheetState.value = 'half'
   transitDrawerOpen.value = false
-  if (transitLinesOpen.value && !transitLive.value) startTransitLive()
   pushSheetHistoryLayer()
 }
 
@@ -3405,29 +2116,35 @@ function handleSheetPopState(): void {
     return
   }
   sheetHistoryPushed = false
+  if (displaySettingsOpen.value) {
+    displaySettingsOpen.value = false
+    return
+  }
   const action = handleSheetBack()
   if (action !== 'leave') pushSheetHistoryLayer()
 }
 
 function handleSheetKeydown(event: KeyboardEvent): void {
   // 别的控件（手动起点弹层、显示设置、输入法组词）先吃掉 Esc 时不再连带收面板。
-  if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return
-  if (manualStartOpen.value || displaySettingsOpen.value) return
+  if (event.key === 'Escape' && !event.isComposing) handleSheetCancel(event)
+}
+
+function handleSheetCancel(event: Event): void {
+  if (manualStartOpen.value || displaySettingsOpen.value || event.defaultPrevented) return
   // 点位浮窗优先吃掉 Esc：否则面板会被抬回半屏，卡片随 watcher 直接消失且焦点丢在 body。
   if (pinSelection.value) {
     event.preventDefault()
     dismissPinPopover()
     return
   }
-  handleSheetBack()
+  const action = handleSheetBack()
+  if (action === 'close-drawer' || action === 'to-sections') event.preventDefault()
 }
 
 // 离开地图页时把守卫层标记作废：SPA 删不掉已压入的历史条目，但可以让它退化成一条普通记录，
 // 下次回到地图不会被当成「面板已经压过一层」，否则每来一次都会再压一条同 URL 的记录。
 onBeforeRouteLeave(() => {
   displaySettingsOpen.value = false
-  sharedDisplaySettingsOpen.value = false
-  sharedDisplaySettingsOrigin.value = null
   if (!sheetHistoryPushed) return
   sheetHistoryPushed = false
   suppressNextPop = false
@@ -3453,9 +2170,6 @@ function handleMapSurfaceClick(): void {
   if (transitDrawerOpen.value) transitDrawerOpen.value = false
 }
 
-// 手机上点「清空搜索」时顺手把面板收回折叠：面板停在半屏、查询又空了时，
-// dock 的 v-show 条件两个都不成立，输入框会连同整条 dock 一起消失，用户得先收面板才能再搜。
-// 桌面侧栏没有三态，直接交给 clearSearchQuery。
 function onClearSearch(): void {
   clearSearchQuery()
   if (panelIsDesktop.value || mobileSheetState.value === 'collapsed') return
@@ -3722,104 +2436,43 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
 <template>
   <div
     ref="mapWorkspaceElement"
-    class="map-workspace relative h-full min-h-0 overflow-hidden bg-[var(--surface)] overscroll-none md:grid md:grid-rows-1"
-    :class="sidebarCollapsed ? 'md:grid-cols-1' : 'md:grid-cols-[18rem_minmax(0,1fr)]'"
-    :data-glass-ready="mapGlassActive ? 'on' : 'off'"
+    class="map-workspace relative h-full min-h-0 overflow-hidden bg-[var(--surface)] overscroll-none"
+    :data-sidebar-collapsed="sidebarCollapsed"
     :data-campus-3d="campus3dActive ? 'on' : 'off'"
-    :data-glass-engine="glassEngine"
-    :data-glass-fps="mapGlassFps"
     :data-sheet-state="sheetHydrated ? mobileSheetState : 'collapsed'"
     :data-sheet-view="mapSheetView"
-    :data-sheet-transition="sheetTransitioning ? 'on' : 'off'"
-    :data-sheet-bloom="sheetBlooming ? 'on' : 'off'"
-    :data-sheet-collapse="sheetCollapsePhase"
-    :data-detached-dock="mapSheetView === 'bus' || mapSheetView === 'activity' ? 'on' : 'off'"
-    :style="{ '--map-workspace-h': mapWorkspaceHeightPx ? `${mapWorkspaceHeightPx}px` : undefined, '--map-mobile-dock': `${mobileDockBottom}px`, '--sheet-origin-x': sheetOriginCss, '--sheet-origin-y': sheetOriginYCss, '--sheet-tx': sheetTranslateXCss, '--sheet-ty': `${SHEET_MOTION_DRIFT_Y}px`, '--sheet-scale': String(SHEET_MOTION_SCALE), '--sheet-scale-y': String(SHEET_MOTION_SCALE_Y), '--sheet-exit-scale': String(SHEET_EXIT_SCALE), '--sheet-exit-scale-y': String(SHEET_EXIT_SCALE_Y), '--sheet-collapse-h': sheetCollapseHeight ? `${sheetCollapseHeight}px` : '326px' }"
+    :data-settings-open="displaySettingsOpen"
+    :data-searching="dockSearching"
   >
-    <div
-      ref="mobileSheetStageElement"
-      class="map-sheet-stage md:contents"
-      :data-stage-active="sheetStageActive ? 'on' : 'off'"
-      :data-stage-closing="sheetStageClosing ? 'on' : 'off'"
-      :style="mobileSheetStageStyle"
+    <MapSheet
+      v-if="!campus3dActive"
+      ref="mapSheet"
+      :desktop="panelIsDesktop"
+      :workspace="mapWorkspaceElement"
+      :view="mapSheetView"
+      :settings="displaySettingsOpen"
+      :state="mobileSheetState"
+      :place-id="selectedPoi?.id"
+      @closed="restoreSheetFocus"
+      @cancel="handleSheetCancel"
+      @close="closeMapSheet"
+      @snap="mobileSheetState = $event"
     >
+      <template #settings>
+        <MapDisplaySettingsPanel
+          :base-style="mapBaseStyle"
+          :display-options="mapDisplayOptions"
+          :source-summary="resolveMobileSourceSummary()"
+          @set-base-style="setMapBaseStyle"
+          @toggle-option="toggleDisplayOption"
+          @set-label-size="setLabelSize"
+        />
+      </template>
       <aside
-        ref="mobileSheetElement"
-        :data-glass-target="mapSheetView === 'transit' || mapSheetView === 'bus' ? undefined : 'sheet'"
-        class="map-glass-sheet pointer-events-auto relative flex w-full min-h-0 min-w-0 flex-col rounded-t-[26px] bg-[var(--surface)] [contain:layout] md:pointer-events-auto md:static md:order-1 md:h-auto md:rounded-none md:border-r md:border-t-0 md:shadow-none"
-        :style="mobileSheetStyle"
-        :class="[
-          !sheetStageActive
-            ? (mapSheetView === 'bus'
-              ? resolveBusSheetHeightClass(mobileSheetState)
-              : mapSheetView === 'transit'
-                ? resolveTransitSheetHeightClass(mobileSheetState)
-                : mapSheetView === 'activity'
-                  ? (mobileSheetDragging
-                    ? ''
-                    : mobileSheetState === 'expanded'
-                      ? 'max-md:!h-[max(0px,min(548px,calc(var(--map-workspace-h,100dvh)_-_5.75rem)))]'
-                      : SHEET_ACTIVITY_HALF)
-                  : mobileSheetHeightClass)
-            : '',
-          mapSheetView !== 'bus' && mapSheetView !== 'transit' && mapSheetView !== 'activity' && sheetHydrated && !mobileSheetDragging && !sheetStageActive && mobileSheetState === 'half' ? SHEET_HALF_326 : '',
-          mapSheetView !== 'bus' && !sheetStageActive && (!sheetHydrated || mobileSheetState === 'collapsed') ? 'max-md:!h-0 max-md:border-t-0 max-md:shadow-none' : '',
-          mapGlassActive ? 'map-glass-refracting' : 'map-glass-surface',
-          mobileSheetState === 'collapsed'
-            ? 'border-t border-[var(--sheet-hairline)]'
-            : 'border-t border-[var(--sheet-hairline)]',
-          'overflow-hidden',
-          mobileSheetDragging ? 'select-none' : '',
-          sidebarCollapsed ? 'md:hidden' : ''
-        ]"
-        @transitionstart="handleSheetTransitionStart"
-        @transitionend="handleSheetTransitionEnd"
-        @transitioncancel="handleSheetTransitionEnd"
-        @pointermove="handleMobileSheetPointerMove"
-        @pointerup="finishMobileSheetDrag($event.pointerId, $event.timeStamp)"
-        @pointercancel="cancelMobileSheetDrag($event.pointerId)"
-        @lostpointercapture="finishMobileSheetDrag(undefined, $event.timeStamp)"
+        class="map-sidebar relative flex h-full w-full min-h-0 min-w-0 flex-col overflow-hidden max-md:hidden"
+        :inert="panelIsDesktop && (sidebarCollapsed || campus3dActive)"
       >
         <template v-if="mapSheetView !== 'bus'">
-          <div
-            v-if="mapSheetView !== 'transit' && mapSheetView !== 'activity'"
-            data-sheet-drag-zone
-            class="relative flex h-14 shrink-0 touch-none cursor-ns-resize items-center justify-between gap-2 px-3 md:hidden"
-            :class="mobileSheetState === 'half' ? '!h-10' : ''"
-            @pointerdown="handleMobileSheetPointerDown"
-          >
-            <button
-              type="button"
-              data-sheet-drag-handle
-              class="absolute left-1/2 top-1 flex h-5 w-16 -translate-x-1/2 touch-none items-center justify-center rounded-md text-zinc-400 dark:text-zinc-500 active:bg-zinc-100 dark:active:bg-zinc-800 active:text-zinc-700 dark:active:text-zinc-200"
-              aria-label="上下拖动地点面板"
-              @pointerdown="handleMobileSheetPointerDown"
-              @keydown.enter.prevent="toggleMobileSheetHeight"
-              @keydown.space.prevent="toggleMobileSheetHeight"
-            >
-              <span
-                aria-hidden="true"
-                class="block h-1 w-10 rounded-full bg-zinc-300 dark:bg-zinc-700"
-              />
-            </button>
-            <div class="flex min-w-0 flex-1 items-center gap-1 pt-3">
-              <p class="truncate text-[15px] font-semibold text-zinc-900 dark:text-zinc-100">
-                我的地图
-              </p>
-            </div>
-            <!-- 三态入口收成一个文字按钮：mockup（18-地图页-真折射手机.png）里只有「收起 / 展开」；
-             三个 chevron 图标在 390px 宽下把标题挤掉，用户也分不清 minus 是三态里的哪个。 -->
-            <button
-              type="button"
-              class="shrink-0 rounded-md px-2 py-1 text-xs font-medium text-green-700 active:bg-green-50 dark:text-green-400 dark:active:bg-green-950"
-              :aria-label="mobileSheetState === 'collapsed' ? '展开地点面板' : '收起地点面板'"
-              :aria-pressed="mobileSheetState !== 'collapsed'"
-              @click="() => { mobileSheetState = mobileSheetState === 'collapsed' ? 'half' : 'collapsed' }"
-            >
-              {{ mobileSheetState === 'collapsed' ? '展开' : '收起' }}
-            </button>
-          </div>
-
           <!-- F23：搜索结果块移出「展开/收起」按钮，与头部行同级——按钮里不能再套按钮。 -->
           <div
             v-show="mapSheetSearching && (nativeSearchLoading || nativeSearchResults.length > 0)"
@@ -3861,53 +2514,32 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
             </template>
           </div>
           <div
-            v-if="mobileSheetState === 'collapsed'"
-            class="grid min-h-0 flex-1 place-items-center px-3 text-[11px] text-zinc-400 dark:text-zinc-500 md:hidden"
-            aria-hidden="true"
+            class="hidden shrink-0 px-3 pt-3 pb-2 md:block"
           >
-            上滑展开 · 收藏 / 最近 / 分类
-          </div>
-
-          <div
-            class="hidden shrink-0 border-b border-[var(--line)] px-3 py-2 md:block md:px-5 md:py-4"
-          >
-            <!-- 桌面端的搜索框与分类栏留在侧栏里（现状不变）；移动端这两块搬到顶部浮层，见下方 md:hidden 的浮层。 -->
-            <div class="hidden md:block">
-              <div class="hidden items-start justify-between gap-3 md:flex">
-                <div class="min-w-0">
-                  <p class="text-xs font-semibold text-green-700 dark:text-green-400">
-                    校园地图
-                  </p>
-                  <h1 class="mt-1 text-lg font-bold text-zinc-950 dark:text-zinc-100">
-                    校园与周边
-                  </h1>
+            <div>
+              <div class="flex items-center justify-between gap-1 pl-1">
+                <div>
+                  <h1 class="text-base font-bold text-[var(--ink)]">校园地图</h1>
+                  <p class="text-xs text-[var(--muted-ink)]">共 {{ filteredPois.length }} 个地点<template v-if="visibleAreas.length"> · {{ visibleAreas.length }} 个区域</template></p>
                 </div>
-                <div class="flex items-center gap-1">
-                  <UBadge
-                    color="warning"
-                    variant="soft"
-                    size="sm"
-                  >
-                    {{ mapDataLabel }}
-                  </UBadge>
-                  <UTooltip text="收起地点栏">
-                    <UButton
-                      icon="i-lucide-panel-left-close"
-                      color="neutral"
-                      variant="ghost"
-                      size="xs"
-                      class="justify-center hidden size-11 md:inline-flex"
-                      aria-label="收起地点栏"
-                      @click="() => { sidebarCollapsed = true }"
-                    />
-                  </UTooltip>
-                </div>
+                <button type="button" class="ml-auto min-h-10 text-xs font-medium text-[var(--map-accent)]" @click="fitToVisiblePois">
+                  查看全部
+                </button>
+                <UButton
+                  icon="i-lucide-panel-left-close"
+                  color="neutral"
+                  variant="ghost"
+                  class="size-10 justify-center rounded-full"
+                  title="收起地点栏"
+                  aria-label="收起地点栏"
+                  @click="toggleSidebar"
+                />
               </div>
 
               <UInput
                 :model-value="searchQuery"
                 size="md"
-                class="min-h-10 w-full md:mt-3 md:min-h-11"
+                class="desktop-map-search mt-3 min-h-11 w-full"
                 :ui="{ base: 'min-h-10 md:min-h-11' }"
                 icon="i-lucide-search"
                 placeholder="搜索地点或附近商家"
@@ -3934,8 +2566,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
               </UInput>
 
               <div
-                class="mt-2 grid grid-cols-4 gap-1 md:mt-3 md:flex md:overflow-x-auto md:pb-1"
-                :class="mobileSheetState === 'collapsed' ? 'hidden md:flex' : ''"
+                class="mt-2 grid grid-cols-4 gap-1"
                 aria-label="地点分类"
               >
                 <UButton
@@ -3943,10 +2574,10 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
                   :key="category.id"
                   :icon="category.icon"
                   :label="category.label"
-                  :color="activeCategory === category.id ? 'primary' : 'neutral'"
-                  :variant="activeCategory === category.id ? 'soft' : 'ghost'"
+                  color="neutral"
+                  variant="ghost"
                   size="xs"
-                  class="min-h-9 min-w-0 justify-center px-1 text-[11px] md:min-h-11 md:shrink-0 md:px-2.5 md:text-xs"
+                  class="min-h-9 min-w-0 justify-center map-option rounded-full px-1 text-[11px] gap-1 lg:text-xs"
                   :aria-pressed="activeCategory === category.id"
                   @click="setCategory(category.id)"
                 />
@@ -3955,7 +2586,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
 
             <p
               v-if="mapFallbackMessage"
-              class="map-sheet-hint mt-2 text-xs leading-5 text-blue-800"
+              class="map-sheet-hint mt-2 text-xs leading-5 text-[var(--map-accent)]"
               role="status"
             >
               {{ mapFallbackMessage }}
@@ -3997,6 +2628,27 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
             class="shell-fade-bottom shell-fade-bottom--map scrollbar-none min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-3 pb-3 pt-0 md:hidden"
             aria-label="收藏、最近去过与分类"
           >
+            <MapPlaceDetailsPanel
+              v-if="selectedPoi && !panelIsDesktop"
+              variant="mobile"
+              :place="selectedPoi"
+              :category-label="categoryLabel(selectedPoi.category)"
+              :category-icon="categoryIcon(selectedPoi.category)"
+              :status-text="poiStatusText(selectedPoi)"
+              :checklist="poiUseChecklist(selectedPoi)"
+              :details-target="placeDetailsTarget(selectedPoi)"
+              :feedback-target="placeFeedbackTarget(selectedPoi)"
+              :return-path="returnPath"
+              :route-planning="routePlanning"
+              :can-plan-route="canPlanMapWalkingRoute(activeMapProviderId, selectedPoi.point)"
+              :is-wechat="isWechat"
+              :favorite="isFavorite(selectedPoi.id)"
+              @close="clearPoi"
+              @toggle-favorite="toggleFavorite(selectedPoi.id)"
+              @copy="copyPoiLocation(selectedPoi)"
+              @plan-route="startWalkingRoute(selectedPoi.name, selectedPoi.point)"
+              @plan-route-manual="openManualStartPicker"
+            />
             <section
               id="map-sheet-category"
               class="map-sheet-overview"
@@ -4227,19 +2879,6 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
           </div>
 
           <div
-            class="hidden items-center justify-between border-b border-[var(--line)] px-3 py-1 text-xs text-zinc-500 dark:text-zinc-400 md:flex md:px-5 md:py-2"
-          >
-            <span>{{ filteredPois.length }} 个地点</span>
-            <button
-              class="min-h-9 min-w-11 px-2 font-medium text-green-700 dark:text-green-400 hover:text-green-800 dark:hover:text-green-300 md:min-h-11"
-              type="button"
-              @click="fitToVisiblePois"
-            >
-              查看全部
-            </button>
-          </div>
-
-          <div
             v-show="mapSheetShowsFullList && mapSheetView === 'all' && !mapSheetSearching"
             class="flex shrink-0 items-center justify-between border-b border-[var(--line)] px-3 py-1 md:hidden"
           >
@@ -4271,13 +2910,13 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
               :key="poi.id"
               :ref="poiRowRef(poi.id)"
               type="button"
-              class="flex w-full items-center gap-2.5 border-b border-zinc-100 dark:border-zinc-800 px-3 py-2 text-left transition hover:bg-zinc-50 dark:hover:bg-zinc-800/60 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-green-700 md:gap-3 md:px-5 md:py-3"
-              :class="selectedPoiId === poi.id ? 'bg-green-50 dark:bg-green-950' : 'bg-[var(--surface)] dark:bg-zinc-900'"
+              class="mx-2 flex w-[calc(100%-1rem)] items-center gap-2.5 rounded-2xl px-3 py-2.5 text-left transition hover:bg-[var(--map-highlight)] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-green-700"
+              :class="selectedPoiId === poi.id ? 'bg-[var(--map-highlight)]' : ''"
               @click="selectPoiFromSheet(poi)"
             >
               <span
-                class="grid size-8 shrink-0 place-items-center rounded-md md:size-9"
-                :class="selectedPoiId === poi.id ? 'bg-green-700 text-[var(--surface)]' : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300'"
+                class="grid size-8 shrink-0 place-items-center rounded-full md:size-9"
+                :class="selectedPoiId === poi.id ? 'bg-[var(--map-highlight)] text-[var(--map-accent)]' : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300'"
               >
                 <UIcon
                   :name="categoryIcon(poi.category)"
@@ -4286,7 +2925,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
               </span>
               <span class="min-w-0 flex-1">
                 <span class="block truncate text-sm font-semibold text-zinc-900 dark:text-zinc-100">{{ poi.name }}</span>
-                <span class="mt-0.5 block text-xs text-[var(--glass-muted-ink,var(--muted-ink))]">{{ categoryLabel(poi.category) }} · {{ poiStatusText(poi) }}</span>
+                <span class="mt-0.5 block text-xs text-[var(--glass-muted-ink,var(--muted-ink))]">{{ categoryLabel(poi.category) }} · {{ panelIsDesktop ? (poi.pointIsVerified ? '可导航' : poi.coordinateVerification === 'owner-map-only' ? '附近参考' : poi.referenceLabel || '待核验') : poiStatusText(poi) }}</span>
               </span>
               <UIcon
                 name="i-lucide-chevron-right"
@@ -4315,20 +2954,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
           class="flex min-h-0 flex-1 flex-col md:hidden"
           data-sheet-view="activity"
         >
-          <div
-            data-sheet-drag-zone
-            class="relative flex h-11 shrink-0 touch-none items-end justify-between gap-2 px-3 pb-1.5"
-            @pointerdown="handleMobileSheetPointerDown"
-          >
-            <button
-              type="button"
-              data-sheet-drag-handle
-              class="absolute left-1/2 top-1.5 h-2 w-10 -translate-x-1/2 touch-none rounded-full bg-zinc-300 active:bg-zinc-400 dark:bg-zinc-700 dark:active:bg-zinc-600"
-              aria-label="上下拖动活动面板"
-              @keydown.enter.prevent="toggleMobileSheetHeight"
-              @keydown.space.prevent="toggleMobileSheetHeight"
-              @pointerdown="handleMobileSheetPointerDown"
-            />
+          <div class="flex h-11 shrink-0 items-center justify-between gap-2 px-3">
             <p class="flex min-w-0 flex-1 items-baseline gap-1.5">
               <span class="truncate text-[15px] font-semibold text-zinc-900 dark:text-zinc-100">近期活动</span>
               <span class="shrink-0 text-[12px] tabular-nums text-zinc-500 dark:text-zinc-400">{{ activityHotspots.length }}<template v-if="activityListTruncated"> / {{ activityTotalCount }}</template> 个</span>
@@ -4390,7 +3016,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
                 <span class="flex w-11 shrink-0 flex-col items-start">
                   <span
                     class="text-[13px] font-semibold tabular-nums"
-                    :class="hotspotDayDiff(hotspot.startsAt) <= 0 ? 'text-[var(--rose-600,#be123c)] dark:text-rose-300' : 'text-[var(--ink)]'"
+                    :class="hotspotDayDiff(hotspot.startsAt) <= 0 ? 'text-[var(--color-rose-700)] dark:text-rose-300' : 'text-[var(--ink)]'"
                   >{{ hotspotTimeLabel(hotspot.startsAt) }}</span>
                   <span class="text-[11px] text-[var(--glass-muted-ink,var(--muted-ink))]">{{ hotspotDayLabel(hotspot.startsAt) }}</span>
                 </span>
@@ -4434,7 +3060,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
         >
           <LazyMapTransitPanel
             variant="sheet"
-            :glass-engine="glassEngine"
+            @vue:mounted="mapSheet?.focusView()"
             :open="false"
             :directions="transitDirections"
             :fetched-at="transitFetchedAt"
@@ -4462,12 +3088,9 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
             :buses="busVehicles"
             :fetched-at="busFetchedAt"
             class="md:hidden"
-            @sheet-raise="mobileSheetState = 'half'"
             @sheet-expand="mobileSheetState = 'expanded'"
             @sheet-collapse="mobileSheetState = 'half'"
-            @sheet-hide="hideBusSheet()"
             @sheet-back="mapSheetView = 'sections'"
-            @sheet-drag-start="handleMobileSheetPointerDown($event)"
           />
           <div
             v-if="transitVehicleFocus?.source === 'campus'"
@@ -4480,19 +3103,22 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
           </div>
         </template>
       </aside>
-    </div>
+    </MapSheet>
 
     <section
-      class="absolute inset-0 isolate min-h-0 min-w-0 overflow-hidden bg-[var(--page-bg)] md:relative md:inset-auto md:order-2"
+      class="absolute inset-0 isolate min-h-0 min-w-0 overflow-hidden bg-[var(--page-bg)]"
       aria-label="校园地图"
       @click="handleMapSurfaceClick"
     >
       <div
         v-show="mapViewMode === 'geographic'"
+        :inert="campus3dActive"
+        :class="{ invisible: campus3dActive }"
         class="absolute inset-0"
       >
         <div
           ref="mapElement"
+          data-show-navigation-control="false"
           tabindex="-1"
           class="h-full w-full outline-none"
         />
@@ -4557,21 +3183,6 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
         {{ mapOverlayFallbackNotice }}
       </p>
 
-      <!-- 玻璃折射画布：缺省由 useMapGlassRefraction.attach() 在这里建 canvas；
-           dev ?glass=new 时由 WebGpuGlassSurface 接管同一层。
-           必须在地图之上、所有浮层之下（z-18）；浮层自己只留白纱，弯折的底图由这一层画。 -->
-      <div
-        ref="glassLayerElement"
-        class="pointer-events-none absolute inset-0 z-[var(--z-glass)] md:hidden"
-        aria-hidden="true"
-      />
-      <div
-        v-if="glassFpsOverlayVisible"
-        data-glass-fps-overlay
-        class="pointer-events-none absolute left-3 top-3 z-[calc(var(--z-glass)+1)] rounded-md bg-slate-900/80 px-2 py-1 font-mono text-[11px] leading-none text-white"
-      >
-        {{ glassFpsDisplay.toFixed(1) }} fps · {{ glassEngine }}
-      </div>
       <!-- 校车 ETA 胶囊：只在折叠态浮在地图上方；位置由投影 seam 给出，半屏/展开不显示。 -->
       <div
         v-if="mobileSheetState === 'collapsed'"
@@ -4595,18 +3206,17 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
         :data-visible="floatBandVisible ? 'on' : 'off'"
         :inert="!floatBandVisible"
         :aria-hidden="!floatBandVisible ? 'true' : undefined"
-        class="map-float-band pointer-events-none absolute inset-x-3 bottom-[calc(var(--shell-dock-map-height,6.25rem)+var(--mobile-dock-inset,0.625rem)+0.875rem)] z-[var(--z-glass-top)] flex items-end justify-between md:hidden"
+        class="map-float-band pointer-events-none absolute inset-x-3 z-[var(--z-glass-top)] flex items-end justify-between md:hidden"
       >
         <button
           v-if="activityHotspots.length && mapSheetView !== 'bus'"
-          ref="floatLeftElement"
-          data-glass-target="float-left"
           type="button"
-          class="map-float-pill map-float-pill--left pointer-events-auto inline-flex h-11 items-center gap-1.5 rounded-full border border-white/70 px-3.5 text-[13px] font-medium text-[var(--ink)] shadow-lg dark:border-white/15"
-          :class="mapGlassActive ? 'map-float-pill--refracting' : 'map-float-pill--fallback'"
+          class="map-float-pill map-float-pill--left mb-[52px] pointer-events-auto inline-flex h-11 items-center gap-1.5 rounded-full border border-[var(--sheet-hairline)] px-3.5 text-[13px] font-medium text-[var(--ink)] shadow-lg"
+          data-sheet-opener="activity"
           aria-label="查看附近活动"
           @click="openActivitySheet"
         >
+          <LiquidSurface />
           <span
             class="size-1.5 rounded-full bg-rose-500"
             aria-hidden="true"
@@ -4614,14 +3224,13 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
           附近 {{ activityHotspots.length }} 个活动
         </button>
         <button
-          ref="floatRightElement"
-          data-glass-target="float-right"
           type="button"
-          class="map-float-pill map-float-pill--right pointer-events-auto ml-auto inline-flex h-11 items-center gap-1.5 rounded-full border border-[var(--bus-accent-line)] px-3.5 text-[13px] font-medium text-[color-mix(in_srgb,var(--bus-accent)_72%,black)] shadow-lg dark:text-[color-mix(in_srgb,var(--bus-accent)_75%,white)]"
-          :class="mapGlassActive ? 'map-float-pill--refracting map-float-pill--bus-refracting' : 'bg-[var(--bus-accent-soft)] backdrop-blur-[18px]'"
+          class="map-float-pill map-float-pill--right pointer-events-auto ml-auto inline-flex h-11 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-semibold text-[var(--ink)]"
+          data-sheet-opener="bus"
           aria-label="打开叮叮车"
           @click="openBusSheet"
         >
+          <LiquidSurface />
           <UIcon
             name="i-lucide-bus-front"
             class="size-4 shrink-0"
@@ -4631,9 +3240,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
       </div>
       <!-- 点位浮窗：常驻渲染由 open 驱动原生 popover 离散进退场，压在 ETA 胶囊与玻璃层之上 -->
       <MapPinPopover
-        ref="pinPopoverElement"
         :open="Boolean(pinCard && pinAnchor)"
-        :glass="mapGlassActive"
         :anchor="displayPinAnchor"
         :arrow="!pinDetached"
         :kind="displayPinKind"
@@ -4650,90 +3257,118 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
         @action="handlePinAction"
         @close="handlePinPopoverClosed"
       />
-      <!-- 移动端浮层（<768px）：分类 chips 与底图来源条。桌面端整块 md:hidden，侧栏保持原样。 -->
+      <section
+        v-if="dockSearching"
+        id="map-suggestions"
+        role="listbox"
+        aria-label="地点建议"
+        class="map-suggestions"
+      >
+        <LiquidSurface />
+        <template v-if="searchQuery.trim()">
+          <p class="px-3 text-sm font-semibold" role="status">
+            {{ suggestions.length ? '匹配地点' : nativeSearchLoading ? '正在搜索…' : '暂无匹配地点' }}
+          </p>
+          <button
+            v-for="(place, index) in suggestions"
+            :key="place.id"
+            :id="'map-suggestion-' + index"
+            role="option"
+            tabindex="-1"
+            :aria-selected="activeSuggestion === index"
+            type="button"
+            class="flex min-h-11 w-full items-center gap-2 rounded-xl px-3 text-sm"
+            @click="dockSearching = false; selectPoiFromSheet(place)"
+          >
+            <UIcon name="i-lucide-map-pin" class="shrink-0" />
+            <span class="truncate">{{ place.name }}</span>
+          </button>
+        </template>
+        <template v-else>
+          <p class="px-2 text-sm font-semibold">按分类探索</p>
+          <div class="mt-2 grid grid-cols-3 gap-2">
+            <button
+              v-for="(category, index) in categories.slice(1, 7)"
+              :key="category.id"
+              :id="'map-suggestion-' + index"
+              role="option"
+              tabindex="-1"
+              :aria-selected="activeSuggestion === index"
+              type="button"
+              class="map-option min-h-11 rounded-full bg-[var(--map-highlight)] text-sm"
+              @click="dockSearching = false; setCategory(category.id)"
+            >
+              {{ category.label }}
+            </button>
+          </div>
+        </template>
+      </section>
       <div
-        class="pointer-events-none absolute inset-x-0 top-0 z-[var(--z-overlay)] flex flex-col gap-2 px-[10px] pt-[calc(env(safe-area-inset-top)+8px)] md:hidden"
-        :class="campus3dActive ? 'campus-3d-switch-layer' : ''"
+        class="map-categories pointer-events-none absolute inset-x-0 top-0 z-[var(--z-overlay)] flex items-center gap-2 px-[10px] pt-2 md:hidden"
+        v-if="!campus3dActive"
       >
         <div
-          v-show="mobileSheetState === 'collapsed' && !campus3dActive"
-          ref="glassChipsElement"
-          data-glass-target="dock"
-          class="map-glass-shell pointer-events-auto grid w-full grid-flow-col auto-cols-[calc((100%_-_28px)/5)] grid-rows-1 gap-[7px] overflow-x-auto overscroll-x-contain rounded-[17px] p-1"
-          :class="mapGlassActive ? 'map-glass-refracting' : 'map-glass-surface'"
+          v-show="mobileSheetState === 'collapsed'"
+          class="map-category-scroll pointer-events-auto flex min-w-0 flex-1 gap-1 overflow-x-auto overscroll-x-contain rounded-full p-1"
           aria-label="地点分类"
         >
           <button
             v-for="category in categories"
             :key="category.id"
             type="button"
-            class="flex h-[34px] min-h-0 shrink-0 items-center justify-center gap-1 rounded-[17px] px-0 text-[13px] font-medium transition-colors"
-            :class="activeCategory === category.id
-              ? 'bg-[var(--ink)] text-[var(--surface)]'
-              : 'text-[var(--ink)]'"
+            class="map-option flex h-[34px] shrink-0 items-center justify-center gap-1 rounded-full text-[13px] font-medium"
             :aria-pressed="activeCategory === category.id"
             @click="setCategory(category.id)"
           >
             <span
               v-if="activeCategory === category.id"
-              class="size-1.5 shrink-0 rounded-full bg-[color-mix(in_srgb,var(--surface)_90%,transparent)]"
+              class="size-1.5 shrink-0 rounded-full bg-current"
               aria-hidden="true"
             />
             {{ category.label }}
           </button>
         </div>
 
-        <div class="flex items-center justify-between gap-2">
-          <div
-            v-show="!campus3dActive"
-            ref="glassSourceElement"
-            data-glass-target="source"
-            class="map-glass-shell pointer-events-auto flex w-fit items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium text-[var(--ink)]"
-            :class="mapGlassActive && !displaySettingsOpen && mobileSheetState === 'collapsed' ? 'map-glass-refracting' : 'map-glass-surface'"
-          >
-            <span
-              class="size-1.5 shrink-0 rounded-full bg-green-600 dark:bg-green-400"
-              aria-hidden="true"
-            />
-            {{ resolveMobileSourceSummary() }}
-          </div>
+        <div class="shrink-0 ml-auto">
           <button
-            v-show="!displaySettingsOpen || campus3dActive"
+            v-show="!displaySettingsOpen && mobileSheetState === 'collapsed'"
             type="button"
-            class="pointer-events-auto ml-auto flex min-h-9 items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold shadow-sm"
-            :class="campus3dActive
-              ? 'bg-[var(--ink)] text-[var(--surface)]'
-              : ['map-glass-shell text-[var(--ink)]', mapGlassActive && !displaySettingsOpen && mobileSheetState === 'collapsed' ? 'map-glass-refracting' : 'map-glass-surface']"
-            :aria-label="campus3dActive ? '返回 2D 地图' : '切换到 3D 校园'"
-            :aria-pressed="campus3dActive"
-            @click="setCampus3dActive(!campus3dActive)"
+            class="map-option map-campus-entry pointer-events-auto ml-auto flex min-h-9 items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold shadow-sm"
+            aria-label="切换到 3D 校园"
+            @click="setCampus3dActive(true)"
           >
             <UIcon
-              :name="campus3dActive ? 'i-lucide-map' : 'i-lucide-globe'"
+              name="i-lucide-globe"
               class="size-3.5 shrink-0"
             />
-            {{ campus3dActive ? '返回 2D' : '3D 校园' }}
+            3D 校园
           </button>
         </div>
       </div>
 
-      <div
-        v-show="!campus3dActive"
-        class="campus-3d-wrap"
-      >
-        <PublicPageViewStats
-          variant="map-dock"
-          class="map-view-stats-mini"
-        />
-      </div>
-
       <LazyMapOfficialCampusPlan
+        :inert="campus3dActive"
+        :class="{ invisible: campus3dActive }"
         v-if="canShowOfficialPlan && mapViewMode === 'official-plan'"
         :selected-map-number="selectedOfficialPlanNumber(selectedPoi)"
         :selected-reference-label="selectedPoi?.referenceLabel"
         :selected-place-name="selectedPoi?.name"
         @select-number="selectOfficialPlanNumber"
       />
+
+      <div
+        v-if="!campus3dActive && mapViewMode === 'geographic' && mapProvider?.setCamera"
+        class="map-zoom-dock absolute z-[var(--z-overlay)] flex flex-col rounded-full p-0.5"
+        role="group"
+        aria-label="地图缩放和方向"
+      >
+        <LiquidSurface :live="true" />
+        <button type="button" aria-label="放大地图" @click="zoomMap(1)"><UIcon name="i-lucide-plus" /></button>
+        <button type="button" aria-label="缩小地图" @click="zoomMap(-1)"><UIcon name="i-lucide-minus" /></button>
+        <button type="button" aria-label="恢复正北" @click="mapProvider?.setCamera?.({ bearing: 0, pitch: 0 })">
+          <UIcon name="i-lucide-navigation-2" :style="{ transform: 'rotate(' + -mapBearing + 'deg)' }" />
+        </button>
+      </div>
 
       <MapCampus3dView
         v-if="campus3dMounted"
@@ -4745,103 +3380,33 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
         @close="setCampus3dActive(false)"
       />
 
-      <!-- 徽章区：移动端左上角竖排不动；桌面端右下角，flex-col-reverse 使「长在下短在上」、底部对齐 -->
-      <!-- 移动端不再显示这排徽章：新浮层里的「来源条」已经报了同样三条信息（高德 / 公交 / 减速带），
-           两处并存会在 390px 宽度下压住搜索胶囊（实测徽章 top=12 与搜索框 top=61 重叠）。
-           桌面端位置与内容保持原样。 -->
-      <div
-        v-show="!campus3dActive"
-        class="pointer-events-none absolute inset-x-3 top-3 z-[var(--z-overlay)] hidden flex-col items-start md:inset-x-auto md:right-4 md:top-auto md:bottom-14 md:flex md:items-end"
+      <button
+        v-if="sidebarCollapsed && !campus3dActive"
+        type="button"
+        class="map-reopen absolute left-4 top-[var(--map-top)] z-[var(--z-overlay)] hidden h-11 items-center gap-2 rounded-full px-4 text-sm font-semibold text-[var(--ink)] md:flex"
+        aria-label="展开地点栏"
+        @click="toggleSidebar"
       >
-        <div class="map-provider-badges flex flex-col items-start gap-1.5 md:flex-col-reverse md:items-end">
-          <!-- 桌面端 DOM 顺序按实测宽度从长到短排列：reverse 后视觉上短在上、长在下 -->
-          <div
-            v-if="mapViewMode === 'geographic' && transitLinesOpen"
-            class="app-bar pointer-events-auto flex items-center gap-2.5 rounded-md border border-zinc-200/90 px-2.5 py-1.5 text-xs font-medium text-zinc-700 shadow-sm dark:border-zinc-700 dark:text-zinc-200"
-          >
-            <span class="flex items-center gap-1">
-              <i class="size-2 rounded-full bg-[#1a6cf5]" />
-              K2
-            </span>
-            <span class="flex items-center gap-1">
-              <i class="size-2 rounded-full bg-[#e8590c]" />
-              K6
-            </span>
-            <span class="text-zinc-500 dark:text-zinc-400">校外公交</span>
-          </div>
-          <UBadge
-            color="neutral"
-            variant="solid"
-            class="pointer-events-auto shadow-sm"
-          >
-            <UIcon
-              :name="mapViewMode === 'official-plan'
-                ? 'i-lucide-image'
-                : activeMapProviderId === 'amap'
-                  ? 'i-lucide-map'
-                  : 'i-lucide-flask-conical'"
-              class="mr-1 size-3.5"
-            />
-            {{ mapViewMode === 'official-plan'
-              ? '学校平面图'
-              : activeMapProviderId === 'amap'
-                ? '高德地图'
-                : '校园范围参考底图' }}
-          </UBadge>
-          <UBadge
-            v-if="mapViewMode === 'geographic' && activeMapProviderId !== 'amap'"
-            color="success"
-            variant="solid"
-            class="pointer-events-auto shadow-sm"
-          >
-            <UIcon
-              name="i-lucide-pentagon"
-              class="mr-1 size-3.5"
-            />
-            校园范围参考
-          </UBadge>
-          <div
-            v-if="mapViewMode === 'geographic' && speedBumpsVisible"
-            class="app-bar pointer-events-auto flex items-center gap-1.5 rounded-md border border-zinc-200/90 px-2.5 py-1.5 text-xs font-medium text-zinc-700 shadow-sm dark:border-zinc-700 dark:text-zinc-200"
-          >
-            <i class="h-2.5 w-4 rounded-sm border border-zinc-500 bg-[repeating-linear-gradient(135deg,#facc15_0_3px,#18181b_3px_6px)]" />
-            减速带 27
-          </div>
-        </div>
-      </div>
-
-      <!-- 展开地点栏：侧栏收起后桌面的唯一入口，固定在左上角（不放右下角徽章堆里） -->
-      <div class="pointer-events-none absolute left-3 top-3 z-[var(--z-overlay)] hidden md:left-4 md:top-4 md:block">
-        <UTooltip
-          v-if="sidebarCollapsed"
-          text="展开地点栏"
-        >
-          <UButton
-            icon="i-lucide-panel-left-open"
-            color="neutral"
-            variant="solid"
-            class="justify-center pointer-events-auto size-11 shadow-sm"
-            aria-label="展开地点栏"
-            @click="() => { sidebarCollapsed = false }"
-          />
-        </UTooltip>
-      </div>
+        <LiquidSurface />
+        <UIcon name="i-lucide-panel-left-open" class="size-4" />
+        地点栏
+      </button>
 
       <!-- 视图切换 + 右侧工具栏：保持在顶部一行（工具栏靠右） -->
-      <div class="campus-3d-switch-layer pointer-events-none absolute inset-x-3 top-3 z-[var(--z-overlay)] flex items-start justify-end gap-3 md:inset-x-4 md:top-4">
+      <div class="campus-3d-switch-layer pointer-events-none absolute inset-x-3 top-3 z-[var(--z-overlay)] flex items-start justify-end gap-3 md:inset-x-4 md:top-[var(--map-top)]">
         <div
-          v-show="!campus3dActive"
-          class="pointer-events-auto absolute left-1/2 top-0 hidden -translate-x-1/2 overflow-hidden rounded-md border border-white/40 bg-[var(--surface)] shadow-sm md:flex"
+          v-if="!campus3dActive"
+          class="map-mode pointer-events-auto absolute left-1/2 top-0 hidden -translate-x-1/2 rounded-full p-1 md:flex"
           role="group"
           aria-label="地图显示模式"
         >
+          <LiquidSurface :live="true" />
           <UButton
             icon="i-lucide-map"
             label="地图"
             size="sm"
-            :color="!campus3dActive && mapViewMode === 'geographic' ? 'primary' : 'neutral'"
-            :variant="!campus3dActive && mapViewMode === 'geographic' ? 'solid' : 'ghost'"
-            :class="['min-h-11 rounded-none px-3', !campus3dActive && mapViewMode === 'geographic' ? '!bg-green-800 !text-white' : '']"
+            variant="ghost"
+            class="map-option min-h-10 rounded-full px-3"
             :aria-pressed="!campus3dActive && mapViewMode === 'geographic'"
             @click="setCampus3dActive(false); setMapViewMode('geographic')"
           />
@@ -4850,9 +3415,8 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
             icon="i-lucide-image"
             label="平面图"
             size="sm"
-            :color="!campus3dActive && mapViewMode === 'official-plan' ? 'primary' : 'neutral'"
-            :variant="!campus3dActive && mapViewMode === 'official-plan' ? 'solid' : 'ghost'"
-            :class="['min-h-11 rounded-none px-3', !campus3dActive && mapViewMode === 'official-plan' ? '!bg-green-800 !text-white' : '']"
+            variant="ghost"
+            class="map-option min-h-10 rounded-full px-3"
             :aria-pressed="!campus3dActive && mapViewMode === 'official-plan'"
             @click="setCampus3dActive(false); setMapViewMode('official-plan')"
           />
@@ -4860,65 +3424,27 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
             icon="i-lucide-globe"
             label="3D 校园"
             size="sm"
-            :color="campus3dActive ? 'primary' : 'neutral'"
-            :variant="campus3dActive ? 'solid' : 'ghost'"
-            class="min-h-11 rounded-none px-3"
-            :class="campus3dActive ? '!bg-green-800 !text-white' : ''"
+            variant="ghost"
+            class="map-option min-h-10 rounded-full px-3"
             :aria-pressed="campus3dActive"
             @click="setCampus3dActive(true)"
           />
         </div>
         <div
           v-if="mapViewMode === 'geographic' && !campus3dActive"
-          class="app-bar pointer-events-auto flex flex-col divide-y divide-zinc-200 dark:divide-zinc-800 overflow-hidden rounded-xl border border-zinc-200/90 shadow-lg hidden md:flex"
+          class="map-rail pointer-events-auto relative hidden flex-col rounded-full p-0.5 md:flex"
         >
+          <LiquidSurface :live="true" />
           <UTooltip :text="transitLinesOpen ? '隐藏 K2 / K6 校外公交线路' : '显示 K2 / K6 校外公交线路'">
             <UButton
               icon="i-lucide-bus-front"
               color="neutral"
               variant="ghost"
               :loading="transitLoading"
-              class="justify-center map-control-btn size-10 rounded-none md:size-11"
-              :class="transitLinesOpen ? 'bg-green-50 dark:bg-green-950 text-green-800 dark:text-green-300' : ''"
+              class="justify-center map-control-btn map-option size-10 rounded-full md:size-11"
               aria-label="显示 K2 / K6 校外公交线路"
               :aria-pressed="transitLinesOpen"
               @click="toggleTransitLines"
-            />
-          </UTooltip>
-          <UTooltip :text="speedBumpsVisible ? '隐藏校园减速带（27 处）' : '显示校园减速带（27 处）'">
-            <UButton
-              icon="i-lucide-triangle-alert"
-              color="neutral"
-              variant="ghost"
-              class="justify-center map-control-btn size-10 rounded-none md:size-11"
-              :class="speedBumpsVisible ? 'bg-amber-50 dark:bg-amber-950 text-amber-700 dark:text-amber-300' : ''"
-              aria-label="显示校园减速带"
-              :aria-pressed="speedBumpsVisible"
-              @click="toggleSpeedBumps"
-            />
-          </UTooltip>
-          <UTooltip :text="basemapLabelsVisible ? '底图注记：全部显示（含校内）' : '底图注记：只显示校外'">
-            <UButton
-              icon="i-lucide-type"
-              color="neutral"
-              variant="ghost"
-              class="justify-center map-control-btn size-10 rounded-none md:size-11"
-              :class="basemapLabelsVisible ? 'bg-sky-50 dark:bg-sky-950 text-sky-700 dark:text-sky-300' : ''"
-              aria-label="切换底图注记显示范围"
-              :aria-pressed="basemapLabelsVisible"
-              @click="toggleBasemapLabels"
-            />
-          </UTooltip>
-          <UTooltip text="地图显示设置">
-            <UButton
-              icon="i-lucide-layers-3"
-              color="neutral"
-              variant="ghost"
-              class="justify-center map-control-btn size-10 rounded-none md:size-11"
-              :class="displaySettingsOpen ? 'bg-green-50 dark:bg-green-950 text-green-800 dark:text-green-300' : ''"
-              aria-label="地图显示设置"
-              :aria-expanded="displaySettingsOpen"
-              @click="toggleDisplaySettings($event)"
             />
           </UTooltip>
           <UTooltip text="显示全部地点">
@@ -4926,7 +3452,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
               icon="i-lucide-scan"
               color="neutral"
               variant="ghost"
-              class="justify-center map-control-btn size-10 rounded-none md:size-11"
+              class="justify-center map-control-btn map-option size-10 rounded-full md:size-11"
               aria-label="显示全部地点"
               @click="fitToVisiblePois"
             />
@@ -4937,53 +3463,70 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
               color="neutral"
               variant="ghost"
               :loading="locating"
-              class="justify-center map-control-btn size-10 rounded-none md:size-11"
-              :class="tracking ? 'bg-green-50 dark:bg-green-950 text-green-700 dark:text-green-300' : ''"
+              class="justify-center map-control-btn map-option size-10 rounded-full md:size-11"
               :aria-label="tracking ? '停止实时定位' : '开启实时定位'"
               :aria-pressed="tracking"
               @click="tracking ? toggleTracking() : locateUser()"
             />
           </UTooltip>
-          <UTooltip :text="following ? '暂停相机跟随' : '相机跟随我的位置'">
-            <UButton
-              icon="i-lucide-crosshair"
-              color="neutral"
-              variant="ghost"
-              :disabled="!tracking"
-              class="justify-center map-control-btn size-10 rounded-none md:size-11"
-              :class="following ? 'bg-green-50 dark:bg-green-950 text-green-700 dark:text-green-300' : ''"
-              aria-label="相机跟随我的位置"
-              :aria-pressed="following"
-              @click="toggleFollowing"
-            />
-          </UTooltip>
+          <ShellPopover
+            v-if="panelIsDesktop"
+            v-model="displaySettingsOpen"
+            label="地图显示设置"
+            side="left"
+            align="start"
+          >
+            <template #trigger><UIcon name="i-lucide-layers-3" class="size-5" /></template>
+            <MapDisplaySettingsPanel
+              :base-style="mapBaseStyle"
+              :display-options="mapDisplayOptions"
+              :source-summary="resolveMobileSourceSummary()"
+              @close="displaySettingsOpen = false"
+              @set-base-style="setMapBaseStyle"
+              @toggle-option="toggleDisplayOption"
+              @set-label-size="setLabelSize"
+            >
+              <div class="mt-3 flex flex-wrap gap-1 text-xs">
+                <button
+                  type="button"
+                  class="map-option rounded-full px-2 py-3"
+                  aria-label="显示校园减速带"
+                  :aria-pressed="speedBumpsVisible"
+                  @click="toggleSpeedBumps"
+                >
+                  减速带
+                </button>
+                <button
+                  type="button"
+                  class="map-option rounded-full px-2 py-3"
+                  aria-label="切换底图注记显示范围"
+                  :aria-pressed="basemapLabelsVisible"
+                  @click="toggleBasemapLabels"
+                >
+                  校内注记
+                </button>
+                <button
+                  type="button"
+                  class="map-option rounded-full px-2 py-3 disabled:opacity-60"
+                  aria-label="相机跟随我的位置"
+                  :disabled="!tracking"
+                  :aria-pressed="following"
+                  @click="toggleFollowing"
+                >
+                  相机跟随
+                </button>
+              </div>
+            </MapDisplaySettingsPanel>
+          </ShellPopover>
         </div>
       </div>
 
-      <Transition
-        name="pv-origin"
-        @before-enter="applyDisplaySettingsOrigin"
-      >
-        <MapDisplaySettingsPanel
-          v-if="!campus3dActive && mapViewMode === 'geographic' && displaySettingsOpen"
-          :base-style="mapBaseStyle"
-          :display-options="mapDisplayOptions"
-          :glass-refraction="glassEnabled"
-          :glass-engine="glassEngine"
-          @close="displaySettingsOpen = false"
-          @set-base-style="setMapBaseStyle"
-          @toggle-option="toggleDisplayOption"
-          @set-label-size="setLabelSize"
-          @set-glass-refraction="setGlassRefraction"
-        />
-      </Transition>
-
       <div
         v-if="!campus3dActive && mapViewMode === 'geographic' && routeSummary"
-        class="app-bar absolute left-1/2 z-[var(--z-overlay)] flex -translate-x-1/2 items-center gap-3 rounded-md border border-green-200 dark:border-green-800 px-4 py-3 shadow-lg md:bottom-14"
+        class="app-bar absolute left-1/2 z-[var(--z-overlay)] flex -translate-x-1/2 items-center gap-3 rounded-md border border-green-200 dark:border-green-800 px-4 py-3 shadow-lg md:bottom-16 md:left-[var(--map-center)]"
         :class="selectedPoi
-          ? 'bottom-[calc(var(--mobile-nav-height)+var(--mobile-dock-inset)+var(--mobile-dock-extra,0rem)+min(56dvh,30rem)+1rem)]'
-          : 'bottom-[calc(var(--mobile-nav-height)+var(--mobile-dock-inset)+var(--mobile-dock-extra,0rem)+5.5rem)]'"
+          ? 'bottom-[calc(var(--mobile-nav-height)+var(--mobile-dock-inset)+env(safe-area-inset-bottom)+min(56dvh,30rem)+1rem)]'
+          : 'bottom-[calc(var(--mobile-nav-height)+var(--mobile-dock-inset)+env(safe-area-inset-bottom)+5.5rem)]'"
         role="status"
       >
         <UIcon
@@ -5066,10 +3609,10 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
       <!-- 路口级步行指引（点路线条展开） -->
       <div
         v-if="!campus3dActive && mapViewMode === 'geographic' && routeSummary && routeStepsOpen && routeSteps.length"
-        class="app-bar absolute left-1/2 z-[var(--z-overlay)] w-72 max-w-[calc(100vw-2rem)] -translate-x-1/2 overflow-hidden rounded-md border border-green-200 dark:border-green-800 shadow-lg md:bottom-14"
+        class="app-bar absolute left-1/2 z-[var(--z-overlay)] w-72 max-w-[calc(100vw-2rem)] -translate-x-1/2 overflow-hidden rounded-md border border-green-200 dark:border-green-800 shadow-lg md:bottom-16 md:left-[var(--map-center)]"
         :class="selectedPoi
-          ? 'bottom-[calc(var(--mobile-nav-height)+var(--mobile-dock-inset)+var(--mobile-dock-extra,0rem)+min(56dvh,30rem)+3.5rem)]'
-          : 'bottom-[calc(var(--mobile-nav-height)+var(--mobile-dock-inset)+var(--mobile-dock-extra,0rem)+8rem)]'"
+          ? 'bottom-[calc(var(--mobile-nav-height)+var(--mobile-dock-inset)+env(safe-area-inset-bottom)+min(56dvh,30rem)+3.5rem)]'
+          : 'bottom-[calc(var(--mobile-nav-height)+var(--mobile-dock-inset)+env(safe-area-inset-bottom)+8rem)]'"
         role="list"
         aria-label="步行指引分段"
       >
@@ -5172,10 +3715,10 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
 
       <section
         v-if="selectedArea && !campus3dActive"
-        class="absolute left-3 z-[var(--z-sheet)] w-[min(22rem,calc(100%-1.5rem))] rounded-lg border border-zinc-200 dark:border-zinc-800 bg-[var(--surface)] p-4 shadow-xl md:bottom-12 md:left-4"
+        class="absolute left-3 z-[var(--z-sheet)] w-[min(22rem,calc(100%-1.5rem))] rounded-lg border border-zinc-200 dark:border-zinc-800 bg-[var(--surface)] p-4 shadow-xl md:left-[var(--map-credit-left)] md:max-w-[calc(100%-var(--map-credit-left)-5rem)]"
         :class="mobileSheetState === 'collapsed' || selectedPoi
-          ? 'bottom-[calc(var(--mobile-nav-height)+var(--mobile-dock-inset)+var(--mobile-dock-extra,0rem)+0.75rem)] md:bottom-12'
-          : 'bottom-[calc(44%+1rem)] md:bottom-12'"
+          ? 'bottom-[calc(var(--mobile-nav-height)+var(--mobile-dock-inset)+env(safe-area-inset-bottom)+0.75rem)] md:bottom-16'
+          : 'bottom-[calc(44%+1rem)] md:bottom-16'"
         aria-live="polite"
       >
         <div class="flex items-start justify-between gap-3">
@@ -5244,16 +3787,13 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
     </section>
 
     <!-- 掌上公交式校车面板：线路总览 + 车辆进度 + 预计距离 -->
-    <div
-      v-show="!campus3dActive"
-      class="campus-3d-wrap"
-    >
+    <div v-if="panelIsDesktop && !campus3dActive">
       <LazyMapBusRoutePanel
         v-model:open="busPanelOpen"
         :routes="busRoutes"
         :buses="busVehicles"
         :fetched-at="busFetchedAt"
-        :left-offset="sidebarCollapsed ? '1rem' : '19rem'"
+        left-offset="var(--map-bus-left)"
         :user-location="userLocation"
         @select-route="busSelectedRouteId = $event"
       />
@@ -5261,12 +3801,9 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
 
     <!-- 校外公交面板：K2/K6 方向可展开看站序 -->
 
-    <div
-      v-show="!campus3dActive"
-      class="campus-3d-wrap"
-    >
+    <div v-show="!campus3dActive">
       <LazyMapTransitPanel
-        v-if="transitLinesOpen && panelIsDesktop"
+        v-if="transitLinesOpen && panelIsDesktop && !campus3dActive"
         v-model:open="transitPanelOpen"
         :directions="transitDirections"
         :fetched-at="transitFetchedAt"
@@ -5275,8 +3812,7 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
         :live-error="transitLiveError"
         :selected-direction="transitSelectedDirection"
         :location="transitMyLocation"
-        :left-offset="sidebarCollapsed ? '1rem' : '19rem'"
-        :glass-engine="glassEngine"
+        left-offset="var(--map-credit-left)"
         @focus-stop="focusTransitStop"
         @focus-vehicle="focusTransitVehicleFromPanel"
         @select-direction="changeTransitDirection"
@@ -5287,8 +3823,14 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
 </template>
 
 <style>
+/* 注册为长度后，地图适配器能直接读取跟随地点栏变化的像素值。 */
+@property --map-fit-left {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 56px;
+}
+
 .map-workspace {
-  --map-workspace-h: calc(100dvh - var(--header-height, 2.75rem));
   height: 100%;
   min-height: 0;
   overscroll-behavior: none;
@@ -5305,69 +3847,39 @@ function openMapSheetCategory(id: MapSheetCategoryId): void {
   bottom: 0.5rem;
 }
 
-/*
- * 缩放/指南针控件（.map-zoom-dock，挂 top-right）。
- * 桌面端下移到右侧工具栏正下方：工具栏 top-4(16px) 起、7×44px + 6×1px ≈ 310px，
- * 21rem(336px) = 16 + 310 + 10px 间隙；margin-right 1rem 让右边缘与工具栏对齐。
- * 移动端同样下移到工具栏正下方（右边缘对齐，button 收到 40×40 与工具栏一致）：
- * margin-top 相对 .maplibregl-ctrl-top-right（该容器内缩到地图顶边，实测 top=49px），
- * 与视口坐标差一个地图顶边，所以用实测算式
- *   工具栏 bottom(343) − ctrl 容器 top(49) + 8px 间隙 = 302px = 18.875rem
- * （390×844 下工具栏 282px 高 = 7×40px button + 2px 容器边框，分隔线是
- *  border-box 内含的 1px 不额外占高；工具栏自 top-3 起于 61、止于 343）。
- * 顶栏高度从 65 改到 49 后（P-009），工具栏与 ctrl 容器同步上移 16px，两者差值不变，
- * 所以上面的 302px 仍然成立。
- * margin-right 0.75rem 与工具栏右边缘（right-3 = 12px）对齐。
- */
-.map-workspace .maplibregl-ctrl-top-right .map-zoom-dock {
-  margin-top: 21rem;
-  margin-right: 1rem;
+/* 工具栏高 180px，两组之间留 10px。 */
+.map-workspace .map-zoom-dock {
+  top: calc(var(--map-top) + 190px);
+  right: 16px;
+  color: var(--ink);
 }
+
+.map-zoom-dock button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  font-size: 19px;
+  border-radius: 50%;
+}
+
+.map-zoom-dock button:hover { background: var(--map-highlight); }
 
 @media (max-width: 767px) {
-  /*
-   * 窄屏：右侧已无 7 键垂直工具栏，缩放控件贴合画布内分类 chips（8px 上边距 + 42px 高）下方 10px 处；
-   * 44px 顶栏在 main.map-page 外部不叠加，因此 margin-top 取 3.75rem（60px）。
-   */
-  .map-workspace .maplibregl-ctrl-top-right .map-zoom-dock {
-    margin-top: 3.75rem;
-    margin-right: 0.75rem;
-  }
-
-  /* 覆盖后面 44px 的全局规则，保持移动端紧凑 40px 触控尺寸。 */
-  .map-workspace .maplibregl-ctrl-top-right .map-zoom-dock button {
-    width: 40px;
-    height: 40px;
+  .map-workspace .map-zoom-dock {
+    top: calc(var(--header-height) + 3.75rem);
+    right: 12px;
   }
 }
 
-/*
- * 宽 ≥768 但视口矮：桌面规则把 dock 顶边推到 409、底边 541，
- * 视口高 < 541 时会被地图 overflow 裁掉，844×390 下 visibleRatio 实测为 0。
- * 退回「贴右上、靠工具栏左侧」：桌面工具栏 right-4(16px) + 宽 46px → 左边缘 W−62，
- * 留 8px 间隙 → dock 右边缘 W−70 → margin-right 4.375rem。
- * 34.375rem(550px) 的由来：桌面 dock 底边 541 + 9px 余量，且不会误伤 1366×768 这类桌面。
- * 与下面的窄屏兜底块媒体条件互斥（min-width 768 vs max-width 767），互不覆盖。
- */
 @media (min-width: 768px) and (max-height: 34.375rem) {
-  .map-workspace .maplibregl-ctrl-top-right .map-zoom-dock {
-    margin-top: 0.75rem;
-    margin-right: 4.375rem;
+  .map-workspace .map-zoom-dock {
+    top: var(--map-top);
+    right: 4.375rem;
   }
 }
 
-/* 窄屏横屏矮视口：已无右侧工具栏，缩放控件继续贴合分类 chips 下方并右对齐。 */
-@media (max-width: 767px) and (max-height: 34.9375rem) {
-  .map-workspace .maplibregl-ctrl-top-right .map-zoom-dock {
-    margin-top: 3.75rem;
-    margin-right: 0.75rem;
-  }
-}
-
-/*
- * 版权条与比例尺现在都在左下角容器里：竖排（版权在上、比例尺在下）。
- * 版权条留在右下角会与「N 人看过」统计重叠（实测 168×20）。
- */
+/* 地图版权与比例尺竖排，共用左下角安全区。 */
 .map-workspace .maplibregl-ctrl-scale {
   background: color-mix(in srgb, var(--surface) 84%, transparent);
   color: var(--ink);
@@ -5395,6 +3907,10 @@ html.dark .map-workspace .maplibregl-ctrl-attrib {
   color: var(--ink);
 }
 
+html.dark .map-workspace .maplibregl-ctrl-attrib-button {
+  filter: invert(1);
+}
+
 html.dark .map-workspace .maplibregl-ctrl-attrib a {
   color: var(--ink);
 }
@@ -5406,14 +3922,106 @@ html.dark .map-workspace .maplibregl-ctrl-attrib a {
   gap: 4px;
 }
 
-.map-workspace .maplibregl-ctrl-group {
-  border-radius: 6px;
-  box-shadow: 0 1px 5px rgb(0 0 0 / 14%);
+.map-workspace .maplibregl-ctrl-bottom-left .maplibregl-ctrl {
+  margin: 0;
+  padding: 0 6px;
+  line-height: 17px;
+  font-size: 10px;
+  background: var(--map-glass);
+  backdrop-filter: blur(10px);
+  border-radius: 8px;
 }
 
-.map-workspace .maplibregl-ctrl button {
-  width: 44px;
-  height: 44px;
+.map-workspace .maplibregl-ctrl-scale {
+  border-width: 0 1px 2px;
+  text-align: center;
+}
+
+.map-workspace .maplibregl-ctrl-bottom-left .maplibregl-ctrl-attrib {
+  box-sizing: border-box;
+  min-height: 20px;
+  padding-block: 0;
+}
+
+.map-workspace .maplibregl-ctrl-attrib-button {
+  width: 20px;
+  height: 20px;
+  background-size: 20px;
+}
+
+.map-workspace .maplibregl-ctrl-bottom-left > .maplibregl-ctrl-attrib.maplibregl-compact-show {
+  padding: 0 8px 0 22px;
+}
+
+.map-workspace .maplibregl-ctrl-attrib-inner {
+  line-height: 20px;
+}
+
+@media (min-width: 768px) {
+  .map-workspace {
+    --map-top: calc(var(--header-height) + 8px);
+    --map-offset: 18rem;
+    --map-center: calc(50% + var(--map-offset) / 2);
+    --map-credit-left: calc(var(--map-offset) + 28px);
+    --map-fit-left: calc(var(--map-credit-left) + 40px);
+    --map-bus-left: var(--map-credit-left);
+  }
+
+  @media (min-width: 1024px) {
+    .map-workspace {
+      --map-offset: 20.5rem;
+    }
+  }
+
+  .map-workspace[data-sidebar-collapsed='true'] {
+    --map-center: 50%;
+    --map-credit-left: 16px;
+    --map-bus-left: 128px;
+  }
+
+  .map-workspace .map-sidebar {
+    position: absolute;
+    inset: var(--map-top) auto 16px 16px;
+    width: var(--map-offset);
+    height: auto;
+    border-radius: 28px;
+    background: var(--map-glass);
+    backdrop-filter: blur(24px) saturate(165%);
+    box-shadow: inset 0 1px 0 rgb(var(--shine-rgb) / 45%), 0 6px 24px rgb(var(--shadow-rgb) / 10%);
+    z-index: 1;
+  }
+
+  .map-workspace[data-sidebar-collapsed='true'] .map-sidebar {
+    display: none;
+  }
+
+  @media (width < 860px) {
+    .map-workspace .map-mode .iconify { display: none; }
+  }
+
+  .map-workspace :is(.map-mode, .map-rail, .map-reopen) {
+    color: var(--ink);
+  }
+
+  .map-workspace :is(.maplibregl-ctrl-bottom-left, .amap-logo, .amap-copyright) {
+    left: var(--map-credit-left) !important;
+    bottom: 14px !important;
+  }
+
+  .map-workspace .amap-copyright {
+    left: calc(var(--map-credit-left) + 74px) !important;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .map-workspace :is(.maplibregl-ctrl-bottom-left, .amap-logo, .amap-copyright) {
+      transition: left 180ms ease;
+    }
+  }
+
+  .map-workspace button.map-option:focus-visible {
+    outline: 2px solid var(--map-accent);
+    outline-offset: -2px;
+  }
 }
 
 .map-workspace .maplibregl-canvas:focus-visible {
@@ -5422,163 +4030,120 @@ html.dark .map-workspace .maplibregl-ctrl-attrib a {
 }
 
 .map-workspace .map-place-list {
+  overflow-x: hidden;
   overscroll-behavior-y: contain;
   -webkit-overflow-scrolling: touch;
   scrollbar-gutter: stable;
   touch-action: pan-y;
 }
 
-.map-workspace :deep(.map-float-btn),
-.map-workspace :deep(button.map-float-btn) {
-  background: var(--surface) !important;
-  background-color: var(--surface) !important;
-  color: var(--ink) !important;
-  border: 1px solid var(--line) !important;
-  box-shadow: 0 2px 12px rgb(0 0 0 / 18%) !important;
-  --ui-bg: var(--surface);
-  --ui-text: var(--ink);
-  --ui-border: var(--line);
+.map-workspace .map-float-btn {
+  color: var(--ink);
+  background: var(--map-glass);
+  backdrop-filter: blur(16px);
+  border-radius: 50%;
+  box-shadow: var(--map-shine);
 }
 
-.map-workspace :deep(.map-float-btn:hover),
-.map-workspace :deep(button.map-float-btn:hover) {
-  background: var(--surface-sunken) !important;
-  background-color: var(--surface-sunken) !important;
+.map-workspace .map-float-btn:hover {
+  background: var(--surface-sunken);
 }
 
-.map-workspace :deep(.map-float-btn:disabled),
-.map-workspace :deep(button.map-float-btn:disabled) {
-  background: var(--surface) !important;
-  opacity: 0.75;
-}
-
-.map-workspace :deep(.map-control-btn),
-.map-workspace :deep(button.map-control-btn) {
-  border: 0 !important;
-  background: transparent !important;
-  box-shadow: none !important;
-  color: var(--ink) !important;
-}
-
-.map-workspace :deep(.map-control-btn:hover),
-.map-workspace :deep(button.map-control-btn:hover) {
-  background: var(--surface-sunken) !important;
-}
-
-.map-workspace :deep(.map-control-btn:focus-visible),
-.map-workspace :deep(button.map-control-btn:focus-visible) {
-  position: relative;
-  z-index: 1;
-  outline: 2px solid var(--color-green-600);
-  outline-offset: -2px;
-}
-
-.map-workspace :deep(.map-float-btn .iconify),
-.map-workspace :deep(.map-float-btn svg),
-.map-workspace :deep(.map-float-btn [class*="i-lucide"]) {
-  color: var(--ink) !important;
-  opacity: 1 !important;
-}
-
-/* At 320px the provider badge and centered view switch share the same row. */
-@media (max-width: 359px) {
-  .map-workspace .map-provider-badges {
-    padding-top: 3.25rem;
-  }
-}
-
-/*
- * 移动端玻璃浮层（T-018）
- * 真折射由 useMapGlassRefraction 的 WebGL 层画（挂在地图 section 内、z-18），
- * DOM 这层只留一层白纱，所以 .map-glass-refracting 时不再叠 backdrop-filter ——
- * 叠了等于把弯折过的底图又糊一遍，08-WebGL全屏折射 那种「楼在玻璃里折」的观感就没了。
- * WebGL2 缺失 / 上下文丢失 / 用户关掉开关 → ready=false → 换回 .map-glass-surface。
- * 选择器都带 .map-workspace 前缀：这段 style 没有 scoped（原有的 .maplibregl-* 规则
- * 必须作用到 maplibre 自己建的 DOM），所以靠前缀把影响面锁在地图页。
- */
 @media (max-width: 767px) {
-  .map-workspace .map-glass-shell {
-    border: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
-    box-shadow: 0 6px 20px rgb(0 0 0 / 12%);
+  .map-workspace {
+    --map-credit-bottom: calc(var(--mobile-nav-height) + var(--mobile-dock-inset) + env(safe-area-inset-bottom) + 8px);
   }
 
-  .map-workspace .map-glass-surface {
-    background: color-mix(in srgb, var(--surface) 62%, transparent);
-    backdrop-filter: blur(12px) saturate(1.15);
+  /* 地图延伸到悬浮顶栏下方，抽屉的测量范围仍从顶栏下沿开始。 */
+  main.map-page:has(.map-workspace[data-campus-3d='off']) {
+    padding-top: var(--header-height);
   }
 
-  /* 分类条要横向滑动，但原生滚动条会压在玻璃下沿，看着像多出一条亮带。
-     改成隐藏滚动条 + 右端自然截断（第 6 个只露一半），滑动提示交给内容本身。 */
-  .map-workspace .map-glass-shell[aria-label='地点分类'] {
-    scrollbar-width: none;
-    -ms-overflow-style: none;
+  .map-workspace[data-campus-3d='off'] {
+    contain: layout;
+    overflow: visible;
   }
 
-  .map-workspace .map-glass-shell[aria-label='地点分类']::-webkit-scrollbar {
+  .map-workspace[data-campus-3d='off'] > section {
+    top: calc(-1 * var(--header-height));
+  }
+
+  .map-categories {
+    top: var(--header-height);
+  }
+
+  .map-workspace:not([data-sheet-state='collapsed']) .map-zoom-dock,
+  .map-workspace[data-settings-open=true] :is(.map-zoom-dock, .map-categories),
+  .map-workspace[data-searching=true] :is(.map-zoom-dock, .map-categories) {
     display: none;
-    width: 0;
-    height: 0;
   }
 
-  .map-workspace .map-glass-refracting {
-    background: color-mix(in srgb, var(--surface) 44%, transparent);
-    backdrop-filter: none;
+  .map-native-sheet aside {
+    display: flex;
   }
 
-  html.dark .map-workspace .map-glass-shell.map-glass-refracting {
-    background: color-mix(in srgb, var(--surface) 74%, transparent);
+  .map-suggestions [aria-selected=true] {
+    outline: 2px solid var(--map-accent);
+    background: var(--map-highlight);
   }
 
-  /* 底栏搜索框浮在地图上，占位文字要压得住底图（暗色尤其） */
-  /* T-031 B3：高度过渡只有 320ms，站列底部渐隐的 mask 会在这段时间里对面积不断变化的
-     整块面板重建合成层。过渡期先摘掉 mask，结束自动恢复；肉眼只差一条 24px 柔边。 */
-  .map-workspace[data-sheet-transition='on'] [data-bus-stops-fade] {
-    /* 面板的 mask 写在组件内联 style 上，普通声明会被内联压过，必须 !important 才真正摘掉 */
+  .map-suggestions {
+    position: absolute;
+    z-index: var(--z-overlay);
+    inset: calc(var(--map-visible-top, 0px) + var(--header-height) + 72px) 10px auto;
+    max-width: 26rem;
+    max-height: calc(var(--map-visible-height, 100dvh) - var(--header-height) - 9rem);
+    margin: auto;
+    padding: 14px;
+    overflow-y: auto;
+    scrollbar-width: none;
+    border-radius: 22px;
+    color: var(--ink);
+    background: var(--map-glass);
+    box-shadow: var(--map-shine);
+  }
+
+  .map-workspace .maplibregl-ctrl-bottom-left {
+    left: 10px;
+    display: grid;
+    justify-items: start;
+    gap: 3px;
+  }
+
+  .map-category-scroll,
+  .map-campus-entry {
+    background: color-mix(in srgb, var(--surface) 86%, transparent);
+    backdrop-filter: blur(14px);
+    box-shadow: 0 3px 12px rgb(var(--shadow-rgb) / 10%);
+  }
+
+  .map-category-scroll {
+    scroll-snap-type: x mandatory;
+    scroll-padding-inline: 4px;
+    scrollbar-width: none;
+  }
+
+  .map-category-scroll > button {
+    flex: 0 0 calc((100% - 12px) / 4);
+    scroll-snap-align: start;
+  }
+
+  .map-float-band {
+    bottom: var(--map-credit-bottom);
+  }
+
+  .map-float-pill {
+    position: relative;
+    isolation: isolate;
+  }
+
+  .map-native-sheet[data-dragging] [data-bus-stops-fade] {
     mask-image: none !important;
     -webkit-mask-image: none !important;
   }
 
   .map-workspace input[aria-label='搜索地图地点']::placeholder {
     color: color-mix(in srgb, var(--muted-ink) 82%, transparent);
-  }
-
-  /* 大面板均衡通透回落态（74% 浅 / 78% 深）；玻璃引擎接管时背景透明且关闭 backdrop-filter，杜绝双绘。
-     同时把面板内次级墨色收口到 --glass-muted-ink，保证亮/暗底图上对比度 >= 4.5:1。 */
-  .map-workspace .map-glass-sheet {
-    --muted-ink: var(--glass-muted-ink, #52525b);
-    background: color-mix(in srgb, var(--surface) 74%, transparent);
-    backdrop-filter: blur(14px) saturate(1.15);
-    -webkit-backdrop-filter: blur(14px) saturate(1.15);
-    box-shadow: inset 0 0 0 1px var(--sheet-hairline);
-  }
-
-  html.dark .map-workspace .map-glass-sheet {
-    background: color-mix(in srgb, var(--surface) 78%, transparent);
-  }
-
-  .map-workspace .map-glass-sheet.map-glass-refracting {
-    background: transparent;
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
-  }
-
-  /* 移动端抽屉双相舞台：稳态贴合真实高度，拖拽与 half ↔ expanded 过渡锁高并由内层 transform 驱动。 */
-  .map-workspace .map-sheet-stage {
-    position: absolute;
-    right: var(--mobile-dock-inline, 0.625rem);
-    bottom: calc(var(--map-float-gap, 0.625rem) + env(safe-area-inset-bottom));
-    left: var(--mobile-dock-inline, 0.625rem);
-    z-index: var(--z-sheet);
-    display: flex;
-    flex-direction: column;
-    justify-content: flex-end;
-    pointer-events: none;
-    transition: bottom 220ms var(--ease-sheet);
-  }
-
-  .map-workspace .map-sheet-stage[data-stage-active='on'] {
-    overflow: hidden;
-    border-radius: 0 0 26px 26px;
   }
 
   /* 折叠态双浮钮：液态透镜直通（零双绘）+ 抽屉抬起/收起错峰退入场。 */
@@ -5604,26 +4169,6 @@ html.dark .map-workspace .maplibregl-ctrl-attrib a {
 
   .map-workspace .map-float-band[data-visible='off'] .map-float-pill--right {
     transition-delay: 0ms;
-  }
-
-  .map-workspace .map-float-pill--fallback {
-    background: color-mix(in srgb, var(--surface) 84%, transparent);
-    backdrop-filter: blur(18px);
-    -webkit-backdrop-filter: blur(18px);
-  }
-
-  .map-workspace .map-float-pill--refracting {
-    background: transparent;
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
-  }
-
-  .map-workspace .map-float-pill--bus-refracting {
-    background: color-mix(in srgb, var(--bus-accent) 14%, transparent);
-  }
-
-  html.dark .map-workspace .map-float-pill--bus-refracting {
-    background: color-mix(in srgb, var(--bus-accent) 6%, color-mix(in srgb, var(--surface) 22%, transparent));
   }
 
   /* 移动端半屏首屏新排布：情境主条 + 横向直达轨道 + 非对称双功能卡 + 原生横滑分类芯片带。 */
@@ -5668,7 +4213,7 @@ html.dark .map-workspace .maplibregl-ctrl-attrib a {
   }
 
   .map-workspace .map-sheet-hero[data-tone='activity'] .map-sheet-hero__icon {
-    color: #e11d48;
+    color: var(--color-rose-600);
   }
 
   .map-workspace .map-sheet-hero[data-tone='transit'] .map-sheet-hero__icon {
@@ -5779,15 +4324,15 @@ html.dark .map-workspace .maplibregl-ctrl-attrib a {
   }
 
   .map-workspace .map-sheet-feature-card--transit {
-    border-color: color-mix(in srgb, #1d4ed8 35%, transparent);
-    background: color-mix(in srgb, #1d4ed8 8%, color-mix(in srgb, var(--surface) 74%, transparent));
-    color: #1d4ed8;
+    border-color: color-mix(in srgb, var(--accent-blue) 35%, transparent);
+    background: color-mix(in srgb, var(--accent-blue) 8%, color-mix(in srgb, var(--surface) 74%, transparent));
+    color: var(--accent-blue);
   }
 
   html.dark .map-workspace .map-sheet-feature-card--transit {
-    border-color: color-mix(in srgb, #93c5fd 35%, transparent);
-    background: color-mix(in srgb, #60a5fa 12%, color-mix(in srgb, var(--surface) 74%, transparent));
-    color: #93c5fd;
+    border-color: color-mix(in srgb, var(--color-blue-300) 35%, transparent);
+    background: color-mix(in srgb, var(--color-blue-400) 12%, color-mix(in srgb, var(--surface) 74%, transparent));
+    color: var(--color-blue-300);
   }
 
   .map-workspace .map-sheet-feature-dot {
@@ -5795,7 +4340,7 @@ html.dark .map-workspace .maplibregl-ctrl-attrib a {
     height: 8px;
     flex: none;
     border-radius: 999px;
-    background: #e11d48;
+    background: var(--color-rose-600);
   }
 
   .map-workspace .map-sheet-categories {
@@ -5811,27 +4356,35 @@ html.dark .map-workspace .maplibregl-ctrl-attrib a {
   .map-workspace .map-sheet-cat-chip {
     display: inline-flex;
     height: 36px;
-    flex: none;
+    flex: 0 0 calc((100% - 1.125rem) / 4);
+    justify-content: center;
+    white-space: nowrap;
     scroll-snap-align: start;
     align-items: center;
-    gap: 0.375rem;
+    gap: 0.25rem;
     border-radius: 999px;
     border: 1px solid var(--sheet-hairline);
     background: color-mix(in srgb, var(--surface) 72%, transparent);
-    padding: 0 0.75rem;
+    padding: 0;
     font-size: 12.5px;
     font-weight: 500;
     color: var(--ink);
   }
 
+  @media (width < 360px) {
+    .map-workspace .map-sheet-cat-chip {
+      flex-basis: calc((100% - 0.75rem) / 3);
+    }
+  }
+
   .map-workspace .map-sheet-cat-chip--hotspot {
-    border-color: color-mix(in srgb, #e11d48 34%, transparent);
-    background: color-mix(in srgb, #e11d48 10%, color-mix(in srgb, var(--surface) 72%, transparent));
-    color: #be123c;
+    border-color: color-mix(in srgb, var(--color-rose-600) 34%, transparent);
+    background: color-mix(in srgb, var(--color-rose-600) 10%, color-mix(in srgb, var(--surface) 72%, transparent));
+    color: var(--color-rose-700);
   }
 
   html.dark .map-workspace .map-sheet-cat-chip--hotspot {
-    color: #fda4af;
+    color: var(--color-rose-300);
   }
 
   /* 原生 search 的取消钮与自绘「清空搜索」会并成两个 ×；appearance:none 挡不住伪元素，只能显式隐藏。 */
@@ -5843,274 +4396,31 @@ html.dark .map-workspace .maplibregl-ctrl-attrib a {
     display: none;
   }
 
-  /*
-   * T-019：面板上沿之上的浮动带。--map-mobile-dock 由页面按面板实测高度写进根节点（152+12=164 起）。
-   * 三件（校车胶囊 / 浏览数 / 高德 attribution）共用同一条基线，确保零重叠：
-   *   1 档 = 基线（浏览数靠左、校车胶囊靠右）
-   *   2 档 = 基线上方 38px（高德 logo + 版权，抬出面板，避免被 72% 白纱压住）
-   */
-  .map-workspace .map-mobile-dock {
-    position: absolute;
-    left: 0.75rem;
-    z-index: 20;
-    bottom: var(--map-mobile-dock, 10.25rem);
+  /* 地图供应商会注入行内定位，版权与比例尺共用一条安全基线。 */
+  .map-workspace .amap-logo,
+  .map-workspace .amap-copyright,
+  .map-workspace .maplibregl-ctrl-bottom-left,
+  .map-workspace .maplibregl-ctrl-bottom-right {
+    bottom: var(--map-credit-bottom) !important;
   }
 
-  /* 组件根自己是 absolute bottom-3 right-3，这里让它在包装层里静态排版；
-     max-width 也要放开：它的 max-w-[calc(100%-7rem)] 原本按地图区宽度算，
-     进了包装层会按包装层宽度再减 112px，把胶囊压成 70px、文字溢出。 */
-  .map-workspace .map-mobile-dock > * {
-    position: static;
-    max-width: none;
+  .map-workspace[data-searching='true'] {
+    --map-credit-bottom: calc(env(safe-area-inset-bottom, 0px) + 8px);
   }
 
-  .map-workspace .amap-logo {
-    bottom: 3px;
-    z-index: 40;
-    opacity: 0.4;
-    pointer-events: none;
+  .map-workspace:not([data-sheet-state='collapsed']),
+  .map-workspace[data-settings-open=true] {
+    --map-credit-bottom: calc(var(--map-sheet-height, 0px) + 8px);
   }
 
-  .map-workspace .amap-copyright {
-    bottom: 6px;
-    z-index: 40;
-    font-size: 9px;
-    line-height: 1.2;
-    opacity: 0.4;
-    pointer-events: none;
-    background: transparent;
-  }
-
-  /* impl/05：折叠态面板收起，底栏搜索块占住底部，校车浮标上移让位 */
-  .map-workspace[data-sheet-state='collapsed'] .map-mobile-dock {
-    bottom: calc(var(--map-mobile-dock, 0px) + 87px);
-  }
-
-  /* 搜索胶囊右侧的玻璃方块：与胶囊同色系，不再是白圆片 */
-  .map-workspace .map-glass-square {
-    background: color-mix(in srgb, var(--surface) 62%, transparent);
-  }
-
-  .map-workspace .map-glass-square:hover {
-    background: color-mix(in srgb, var(--surface) 78%, transparent);
-  }
-
-  /* 面板展开（上沿已顶到搜索胶囊）时，浮动带没有空间，整条收起，避免穿模 */
-  .map-workspace[data-sheet-state='expanded'] .map-mobile-dock {
-    display: none;
-  }
-
-  /* 2026-11-23：面板变成浮起来的玻璃卡片后，压在它背后的两行小字会透过 66% 白纱显出来
-     （右下「N 人看过」统计 + maplibre 原生 © 条），看起来像脏字。收起态才需要它们，面板一开就藏。 */
-  .map-workspace[data-sheet-state='half'] .map-view-stats-mini,
-  .map-workspace[data-sheet-state='expanded'] .map-view-stats-mini,
-  .map-workspace[data-sheet-state='half'] .maplibregl-ctrl-bottom-left,
-  .map-workspace[data-sheet-state='expanded'] .maplibregl-ctrl-bottom-left {
-    visibility: hidden;
-  }
-
-  /* 用户 2026-11-23：展开态 dock 与面板合体（dock 成为面板底部一行导航），
-     面板滚动区留出导航行高度，最后一排分类/活动不被压住。 */
-  /* 用户 2026-11-23（D 方案）：「我下面要圆角呀，不要和屏幕底部接触」——
-     面板左右内收 10px 与 dock 同宽，整块离屏幕底留 --map-float-gap（10px + 安全区），
-     下两角交给 dock（0 0 26px 26px）：面板下沿必须是方的，否则两角会各留一个
-     26px 的缺口，和底栏对不上（用户 m04559「你这对齐了吗」）。 */
-  .map-workspace[data-sheet-state='half'] .map-glass-sheet,
-  .map-workspace[data-sheet-state='expanded'] .map-glass-sheet {
-    border-bottom-right-radius: 26px;
-    border-bottom-left-radius: 26px;
-  }
-
-  /* 用户 2026-11-23：dock 与面板是一整块，滚动区整块收在 dock 上沿，
-     中间不留任何空白条（否则透明 dock 下面会露出一条面板与原内容的缝）。 */
-  .map-workspace[data-sheet-state='half'] .shell-fade-bottom--map,
-  .map-workspace[data-sheet-state='half'] .map-sheet-results,
-  .map-workspace[data-sheet-state='half'] [aria-label='近期活动列表'] {
-    padding-bottom: 0.5rem;
-    /* 半屏起搜索行已隐藏，dock 只剩导航行（60px）；整块卡片已经离屏 10px，
-       这里只按卡片内部的导航行高度收边，不再重复加 --map-float-gap。 */
-    margin-bottom: calc(var(--mobile-nav-height, 3.25rem) + 0.5rem);
-    /* 用户 2026-11-23「不论什么时候都要没缝」：半屏可视窗只有 185px，
-       分类第二行必然被裁一半，被裁的那条硬边看起来就是一道缝。
-       用 mask 让内容自己淡出，底图玻璃透上来，切边就没有了。
-       guide: soft-edge-content-fade */
-    -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 40px), transparent 100%);
-    mask-image: linear-gradient(to bottom, #000 calc(100% - 40px), transparent 100%);
-  }
-
-  .map-workspace[data-sheet-state='expanded'] .shell-fade-bottom--map,
-  .map-workspace[data-sheet-state='expanded'] .map-sheet-results,
-  .map-workspace[data-sheet-state='expanded'] [aria-label='近期活动列表'] {
-    padding-bottom: 0.5rem;
-    margin-bottom: calc(var(--mobile-nav-height, 3.25rem) + 0.5rem);
-    /* 展开态同理：内容若还超一屏，底边也淡出而不是硬切（guide: soft-edge-content-fade）。 */
-    -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 40px), transparent 100%);
-    mask-image: linear-gradient(to bottom, #000 calc(100% - 40px), transparent 100%);
-  }
-
-  /* 「可查找 76 个地点和 8 个区域」在移动端整条收起：折叠态已有一行
-     「上滑展开 · 收藏 / 最近 / 分类」做入口提示，两行并列会顶出 152px 的折叠高度、
-     压在底栏上；半屏 / 展开态它又占一行把 header 挤离列表。桌面不受影响。 */
   .map-workspace .map-sheet-hint {
     display: none;
-  }
-
-  /* 半屏 / 展开时右列（定位 + 列表）会整个被面板盖住：面板上沿之上只剩 83px / 12px 的
-     地图带，塞不进 104px 的竖排，所以整列收起；折叠态恢复。列表按钮在半屏态本来就多余
-     （列表就是面板本身）。 */
-  .map-workspace[data-sheet-state='half'] .map-mobile-rail,
-  .map-workspace[data-sheet-state='expanded'] .map-mobile-rail {
-    display: none;
-  }
-
-  /* 展开态同理：attribution 抬到基线上方会被顶出地图区（负 y 被裁掉），回它自己的原位 */
-
-}
-
-  /* 浏览数：贴在搜索胶囊右下角，加半透明可读胶囊底以兼顾亮/暗底图对比度 */
-  .map-workspace .map-view-stats-mini {
-    position: absolute;
-    right: 0.875rem;
-    bottom: 2px;
-    left: auto;
-    z-index: 41;
-    border: 1px solid color-mix(in srgb, var(--ink) 14%, transparent);
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--surface) 84%, transparent);
-    box-shadow: none;
-    backdrop-filter: none;
-    padding: 2px 6px;
-    font-size: 9px;
-    line-height: 1.2;
-    color: var(--glass-muted-ink, var(--muted-ink));
-    pointer-events: none;
-    white-space: nowrap;
-  }
-
-  /* T-033 R9（F-50）：两个结果滚动器滚到底时，最后一行要停在悬浮 dock 之上。
-   dock 块高 6.25rem + 底部内缩 10px + 16px 呼吸位（≈126px）；变量取不到时按字面兜底。
-   只在手机断点生效：md+ 的结果列表在侧栏里，不压 dock，保持改前的内距。
-   guide: form-factor-adaptation —— 让可点击内容避开浮层与系统 UI 的遮挡区。 */
-@media (max-width: 767.98px) {
-  .map-workspace .map-sheet-results,
-  .map-workspace .map-place-list {
-    padding-bottom: calc(var(--shell-dock-map-height, 6.25rem) + var(--mobile-dock-inset, 0.625rem) + 1rem + env(safe-area-inset-bottom));
-  }
-}
-
-  /* 抽屉进出与双相舞台弹簧过渡：统一复用全局弹性 token，仅走合成层 transform / opacity（移除 height 与 border-radius 动画）。 */
-  .map-workspace[data-sheet-bloom='on'] .map-sheet-stage > aside.map-glass-sheet {
-    transform-origin: var(--sheet-origin-x, 50%) var(--sheet-origin-y, 100%);
-    transform: translate3d(var(--sheet-tx, 0px), var(--sheet-ty, 24px), 0) scale(var(--sheet-scale, 0.74), var(--sheet-scale-y, 0.68));
-    opacity: 0;
-    transition: none;
-  }
-
-  .map-workspace[data-sheet-bloom='off'] .map-sheet-stage > aside.map-glass-sheet {
-    transform-origin: var(--sheet-origin-x, 50%) var(--sheet-origin-y, 100%);
-    transform: translate3d(0, 0, 0) scale(1, 1);
-    opacity: 1;
-    transition:
-      transform var(--dur-spring-sheet, 440ms) var(--ease-sheet),
-      opacity 200ms var(--ease-soft-fade);
-  }
-
-  @supports (transition-timing-function: linear(0, 1)) {
-    .map-workspace[data-sheet-bloom='off'] .map-sheet-stage > aside.map-glass-sheet {
-      transition:
-        transform var(--dur-spring-sheet, 440ms) var(--ease-spring-sheet),
-        opacity 200ms var(--ease-soft-fade);
-    }
-  }
-
-@media (max-width: 767.98px) {
-  /* 离散收起：缩回入场触发锚点，仅驱动 transform 与末尾 opacity 淡出。 */
-  .map-workspace[data-sheet-collapse='on'] .map-sheet-stage > aside.map-glass-sheet {
-    transform-origin: var(--sheet-origin-x, 50%) var(--sheet-origin-y, 100%);
-    transform: translate3d(2px, 4px, 0) scale(var(--sheet-exit-scale, 0.12), var(--sheet-exit-scale-y, 0.12));
-    opacity: 0;
-    transition:
-      transform var(--dur-liquid-out, 340ms) var(--ease-sheet),
-      opacity 140ms linear 180ms;
-  }
-
-  @supports (transition-timing-function: linear(0, 1)) {
-    .map-workspace[data-sheet-collapse='on'] .map-sheet-stage > aside.map-glass-sheet {
-      transition:
-        transform var(--dur-liquid-out, 340ms) var(--ease-liquid-out),
-        opacity 140ms linear 200ms;
-    }
-  }
-}
-
-@layer utilities {
-  @media (max-width: 767.98px) {
-    .map-workspace[data-sheet-collapse='on'] .map-glass-sheet {
-      height: var(--sheet-collapse-h, 326px) !important;
-    }
-  }
-}
-
-/* 独立浮卡（叮叮车 / 附近活动）底边让开底栏 10px，四周圆角独立收圆。 */
-.map-workspace[data-detached-dock='on'] .map-sheet-stage {
-  bottom: calc(var(--mobile-nav-height, 3.25rem) + 0.5rem + var(--mobile-dock-inset, 0.625rem) + var(--map-float-gap, 0.625rem) + env(safe-area-inset-bottom));
-}
-
-.map-workspace[data-detached-dock='on'] .map-sheet-stage > aside.map-glass-sheet {
-  border-radius: 26px;
-}
-
-/* 浮卡不压 dock 了，滚动区不必给导航行留位（半屏/展开那两条是给「贴住底栏」的形态用的）。 */
-.map-workspace[data-detached-dock='on'] .shell-fade-bottom--map,
-.map-workspace[data-detached-dock='on'] .map-sheet-results,
-.map-workspace[data-detached-dock='on'] [aria-label='近期活动列表'] {
-  margin-bottom: 0.5rem;
-}
-
-/* 稳态与双相舞台落位：纯 transform + opacity，不触发布局 height 重排（排除拖拽收起态）。 */
-.map-workspace[data-sheet-bloom='off'][data-sheet-collapse='off'] .map-sheet-stage:not([data-stage-closing='on']) > aside.map-glass-sheet {
-  transition:
-    transform var(--dur-spring-sheet, 440ms) var(--ease-sheet),
-    opacity 200ms var(--ease-soft-fade);
-}
-
-@supports (transition-timing-function: linear(0, 1)) {
-  .map-workspace[data-sheet-bloom='off'][data-sheet-collapse='off'] .map-sheet-stage:not([data-stage-closing='on']) > aside.map-glass-sheet {
-    transition:
-      transform var(--dur-spring-sheet, 440ms) var(--ease-spring-sheet),
-      opacity 200ms var(--ease-soft-fade);
-  }
-}
-
-@media (max-width: 767.98px) {
-  /* 拖到底收起时走加速离场曲线，排在弹簧规则之后且与 :not([data-stage-closing='on']) 双重隔离。 */
-  .map-workspace .map-sheet-stage[data-stage-active='on'][data-stage-closing='on'] > aside.map-glass-sheet {
-    transition: transform var(--dur-liquid-out, 340ms) var(--ease-liquid-out);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .map-workspace .map-float-pill {
-    transition: opacity 100ms linear;
-    transition-delay: 0ms;
-  }
-
-  .map-workspace .map-float-band[data-visible='off'] .map-float-pill {
-    transform: none;
-  }
-
-  .map-workspace .map-sheet-stage > aside.map-glass-sheet {
-    transition: opacity 100ms linear !important;
-  }
-}
-
-@media (prefers-reduced-transparency: reduce) {
-  .map-workspace .map-glass-refracting,
-  .map-workspace .map-glass-shell,
-  .map-workspace .map-float-pill {
-    background: var(--surface) !important;
-    backdrop-filter: none !important;
-    -webkit-backdrop-filter: none !important;
+    transition: none;
   }
 }
 
@@ -6118,28 +4428,8 @@ html.dark .map-workspace .maplibregl-ctrl-attrib a {
   z-index: calc(var(--z-overlay) + 2);
 }
 
-.map-workspace .campus-3d-wrap {
-  display: contents;
-}
-
-@media (max-width: 767px), (pointer: coarse) and (max-height: 560px) {
-  header:has(+ main.map-page .map-workspace[data-campus-3d='on']),
-  body:has(.map-workspace[data-campus-3d='on']) .shell-dock-root,
-  .map-workspace[data-campus-3d='on'] .map-sheet-stage,
-  .map-workspace[data-campus-3d='on'] .campus-3d-switch-layer {
-    display: none;
-  }
-
-  main.map-page:has(.map-workspace[data-campus-3d='on']) {
-    height: 100dvh;
-  }
-
-  .map-workspace[data-campus-3d='on'] {
-    grid-template-columns: 1fr;
-  }
-
-  .map-workspace[data-campus-3d='on'] .campus-3d-layer {
-    inset: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
-  }
+body:has(.map-workspace[data-campus-3d='on']) :is(.shell-dock-root, [data-sheet-opener="settings"]),
+.map-workspace[data-campus-3d='on'] :is(.map-sidebar, .campus-3d-switch-layer) {
+  display: none;
 }
 </style>

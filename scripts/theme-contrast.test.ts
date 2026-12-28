@@ -2,8 +2,22 @@ import assert from 'node:assert/strict'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { test } from 'node:test'
 
-// 四套配色 × 浅/深 的可读性回归：值来自 main.css，改色若跌破阈值这里直接红。
+import { THEME_PALETTE_IDS } from '../app/utils/theme-mode'
+
+const PAGES = ['paper'] as const
+test('主题对比度只覆盖已发布的白纸配色', () => assert.deepEqual(THEME_PALETTE_IDS, PAGES))
+
+// 注册配色 × 浅/深 的可读性回归：值来自 main.css，改色若跌破阈值这里直接红。
 const CSS = readFileSync(new URL('../app/assets/css/main.css', import.meta.url), 'utf8')
+
+test('嵌入校园按宿主色板切换夜景，浮层不保留独立色值', () => {
+  const page = readFileSync(new URL('../public/campus-3d/v8/index.html', import.meta.url), 'utf8')
+  assert.ok(page.includes('<link rel="stylesheet" href="./embed.css">'))
+  const embedded = readFileSync(new URL('../public/campus-3d/v8/embed.css', import.meta.url), 'utf8')
+  assert.ok(embedded.includes('var(--night-surface, Canvas)'))
+  assert.doesNotMatch(embedded, /#[0-9a-f]{6,8}\b/i)
+  assert.doesNotMatch(CSS, /\.glass-native[^{}]*\{[^}]*color:\s*#/i)
+})
 
 type Tokens = Record<string, string>
 function collect(): Record<string, Tokens> {
@@ -21,6 +35,13 @@ function collect(): Record<string, Tokens> {
       out[cur][decl[1]] = decl[2].trim()
     if (line.trim() === '}' && cur)
       cur = ''
+  }
+  for (const [key, tokens] of Object.entries(out)) {
+    const palette = out[key.replace(/-dark$/, '-light')]
+    for (const [name, value] of Object.entries(tokens)) {
+      const alias = value.match(/^var\((--night-[a-z-]+)\)$/)?.[1]
+      if (alias) tokens[name] = palette?.[alias] ?? out['root-light'][alias]
+    }
   }
   return out
 }
@@ -52,10 +73,36 @@ function contrast(fg: string, bg: string) {
   return (hi + 0.05) / (lo + 0.05)
 }
 
-const PAGES = ['paper', 'mist', 'cream', 'berry'] as const
 const TEXT_MIN = 4.5
 
-test('四套 × 浅深：正文/次文/主色文字都过 4.5:1', () => {
+test('注册配色浅深模式下地图主色与普通、选中表面对比度至少 4.5:1', () => {
+  assert.ok(CSS.includes('--map-glass: color-mix(in srgb, var(--surface) 84%, transparent);'))
+  assert.ok(CSS.includes('--map-accent: var(--color-green-700);'))
+  assert.ok(CSS.includes('--map-highlight: color-mix(in srgb, var(--color-green-500) 12%, transparent);'))
+  assert.ok(CSS.includes('--map-highlight: color-mix(in srgb, var(--color-green-500) 12%, var(--surface));'))
+  const blocks = collect()
+  for (const palette of PAGES) {
+    for (const mode of ['light', 'dark']) {
+      const key = palette + '-' + mode
+      const tokens = blocks[key]
+      const accent = tokens['--color-green-700']
+      const surface = rgb(tokens['--surface'])!
+      const page = rgb(tokens['--page-bg'])!
+      const glass = surface.map((channel, i) => channel * 0.84 + page[i] * 0.16)
+      const tint = rgb(tokens['--color-green-500'])!
+      for (const base of [surface, glass]) {
+        const active = base.map((channel, i) => channel * 0.88 + tint[i] * 0.12)
+        for (const channels of [base, active]) {
+          const background = '#' + channels.map(channel => Math.round(channel).toString(16).padStart(2, '0')).join('')
+          const ratio = contrast(accent, background)
+          assert.ok(ratio !== null && ratio >= TEXT_MIN, key + ' 地图主色对比度 ' + ratio)
+        }
+      }
+    }
+  }
+})
+
+test('全部配色 × 浅深：正文/次文/主色文字都过 4.5:1', () => {
   const blocks = collect()
   const rows: string[] = []
   for (const id of PAGES) {
@@ -87,7 +134,7 @@ test('四套 × 浅深：正文/次文/主色文字都过 4.5:1', () => {
   assert.equal(rows.length, PAGES.length * 2 * 5 + PAGES.length)
 })
 
-test('四套 × 浅深：纯净白字压在主色 600 上过 4.5:1（bg-green-600 + text-white）', () => {
+test('全部配色 × 浅深：纯净白字压在主色 600 上过 4.5:1（bg-green-600 + text-white）', () => {
   const blocks = collect()
   for (const id of PAGES) {
     for (const mode of ['light', 'dark'] as const) {
@@ -104,7 +151,7 @@ test('选区文字用 --surface，不得写死白色（暗色主题下会瞎）'
 })
 
 // —— T-019 追加：暗色 zinc 文字档 + 禁止写死白底 ——
-// zinc 是全局灰阶，四套 palette 共用；主色阶 400/500 在浅底已提到 4.5:1 以上，
+// zinc 是全局灰阶，全部配色 palette 共用；主色阶 400/500 在浅底已提到 4.5:1 以上，
 // 但暗底上原本只有 2.3–2.7:1，所以在 main.css 末尾的 html.dark 块里单独提亮一次。
 
 function walkVue(dir: URL, prefix = ''): string[] {
@@ -121,7 +168,7 @@ function walkVue(dir: URL, prefix = ''): string[] {
   return out
 }
 
-test('四套暗色：zinc-400/500 文字压在 --surface 与 --page-bg 上都过 4.5:1', () => {
+test('全部配色暗色：zinc-400/500 文字压在 --surface 与 --page-bg 上都过 4.5:1', () => {
   const blocks = collect()
   const shared = blocks['root-dark']
   assert.ok(shared, '缺少 html.dark 公共暗色块（zinc 提亮应写在里面）')
@@ -165,7 +212,7 @@ test('组件不再写死白底：app/**/*.vue 不得出现 bg-white，白色只�
     assert.ok(existsSync(new URL('../app/' + rel, import.meta.url)), '白名单文件已不存在：' + rel)
 })
 
-test('四套暗色：--color-zinc-900 跟随该套 --surface（暗色卡片面不再钉死 #18181b）', () => {
+test('全部配色暗色：--color-zinc-900 跟随该套 --surface（暗色卡片面不再钉死 #18181b）', () => {
   const blocks = collect()
   for (const id of PAGES) {
     const t = blocks[id + '-dark']
@@ -200,7 +247,7 @@ test('浅渐变面板必须有暗色分支：class 串里出现 via-white 时同
   assert.deepEqual(broken, [], '浅渐变缺 dark 分支：' + broken.join(' | '))
 })
 
-test('品牌底不放白字：class 串同时出现 bg-green-700 与 text-white 即报红（四套暗色 green-700 全是浅色）', () => {
+test('品牌底不放白字：class 串同时出现 bg-green-700 与 text-white 即报红（全部配色暗色 green-700 全是浅色）', () => {
   const files = walkVue(new URL('../app/', import.meta.url))
   const broken: string[] = []
   for (const rel of files) {
@@ -218,7 +265,7 @@ test('品牌底不放白字：class 串同时出现 bg-green-700 与 text-white 
 // 背景：/singer、/singer/pre-register、/singer/register 三页原先有 128 处写死 hex
 // （34 种暖橙/暖灰），换主题或切暗色时不再跟随，深底上会白压白。这里锁三件事：
 // 1) 三页不允许再出现 hex 字面量（白名单是空的，一处都不放过）；
-// 2) 四套 × 浅深的正文/次文压在 --surface 与 --page-bg 上都过 4.5:1，主色 700 压在卡片面上同理；
+// 2) 全部配色 × 浅深的正文/次文压在 --surface 与 --page-bg 上都过 4.5:1，主色 700 压在卡片面上同理；
 // 3) 这三页的外壳必须是 .singer-canvas 主题壳层，且该壳层用主题变量画，不回退到写死渐变。
 
 function singerPages(): string[] {
@@ -237,7 +284,7 @@ test('歌手三页不得再写死颜色：app/pages/singer/**/*.vue 的 #hex 归
   assert.deepEqual(broken, [], '歌手三页仍有写死 hex：' + broken.join(' | '))
 })
 
-test('四套 × 浅深：--ink / --muted-ink 压 --surface 与 --page-bg 都过 4.5:1（歌手页正文底）', () => {
+test('全部配色 × 浅深：--ink / --muted-ink 压 --surface 与 --page-bg 都过 4.5:1（歌手页正文底）', () => {
   const blocks = collect()
   const rows: string[] = []
   for (const id of PAGES) {
@@ -318,7 +365,7 @@ test('歌手页 canvas 顶端（弱化文字实际落点）过 4.5:1：浅色 = 
   assert.equal(rows.length, PAGES.length * 2)
 })
 
-test('叮叮车暖橙 token：四套 palette × 浅深都过 4.5:1（橙压面板底、橙底文字各一遍）', () => {
+test('叮叮车暖橙 token：全部配色 palette × 浅深都过 4.5:1（橙压面板底、橙底文字各一遍）', () => {
   const blocks = collect()
   const lightAccent = CSS.match(/--bus-accent: (#[0-9a-f]{6});/i)?.[1]
   assert.ok(lightAccent, '--bus-accent 浅色 token 缺失')
@@ -377,7 +424,7 @@ function mixGlassRgb(
   ]
 }
 
-test('四套 × 浅深：--glass-muted-ink 压玻璃混叠暗卫星图(L=0.20)与亮路网(L=1.0)全过 4.5:1', () => {
+test('全部配色 × 浅深：--glass-muted-ink 压玻璃混叠暗卫星图(L=0.20)与亮路网(L=1.0)全过 4.5:1', () => {
   const blocks = collect()
   const rows: string[] = []
   for (const id of PAGES) {
@@ -444,9 +491,10 @@ test('液态弹簧 token、reduced-motion 与 reduced-transparency 降级规则�
 
   const reducedTransparency = CSS.match(/@media \(prefers-reduced-transparency: reduce\)\s*\{([\s\S]*?)\n\}/)?.[1] ?? ''
   assert.ok(reducedTransparency, 'main.css 缺少 prefers-reduced-transparency: reduce 回落块')
-  assert.match(reducedTransparency, /\.glass-shell__fill/)
-  assert.match(reducedTransparency, /\.map-glass-surface/)
-  assert.match(reducedTransparency, /\.map-glass-sheet/)
+  assert.match(reducedTransparency, /\.liquid-surface\[data-glass-host\]\[data-glass-ready\]/)
+  assert.match(reducedTransparency, /border-color:\s*var\(--sheet-hairline\) !important/)
+  assert.match(reducedTransparency, /\.liquid-surface > canvas,[^{]+\{\s*display: none/)
+  assert.match(reducedTransparency, /\.glass-tab-bar/)
   assert.match(reducedTransparency, /background:\s*var\(--surface\)/)
   assert.match(reducedTransparency, /backdrop-filter:\s*none/)
   assert.doesNotMatch(reducedTransparency, /--glass-[a-z0-9-]+\s*:/, 'reduced-transparency 不得重复声明 --glass-* 变量')

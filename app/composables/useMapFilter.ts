@@ -12,7 +12,6 @@ import {
   mapCategoryIds,
   resolveFitToVisiblePoisDecision,
   resolveInitialMapCategoryId,
-  resolveMapDataLabel,
   resolveMapFallbackMessage,
   resolveSetCategoryDecision
 } from '~/utils/map-presentation'
@@ -88,15 +87,8 @@ export function useMapFilter(options: UseMapFilterOptions) {
   }))
   const providerAreas = computed(() => filterMapAreasForProviderScope(amapImportedAreas, options.activeScope.value))
 
-  const mapDataLabel = computed(() => resolveMapDataLabel({
-    publishedCount: options.publishedPlacesInScope.value.length,
-    ownerMapCount: options.ownerMapPlacesInScope.value.length,
-    hasPublicPlaceError: options.hasPublicPlaceError.value,
-    activeScope: options.activeScope.value
-  }))
   const mapFallbackMessage = computed(() => resolveMapFallbackMessage({
     ownerMapCount: options.ownerMapPlacesInScope.value.length,
-    areaCount: filterMapAreasForProviderScope(amapImportedAreas, options.activeScope.value).length,
     hasPublicPlaceError: options.hasPublicPlaceError.value,
     activeScope: options.activeScope.value,
     publishedCount: options.publishedPlacesInScope.value.length
@@ -132,7 +124,6 @@ export function useMapFilter(options: UseMapFilterOptions) {
     filteredMapPois,
     filteredAreas,
     providerAreas,
-    mapDataLabel,
     mapFallbackMessage,
     onSearchQueryInput,
     onSearchCompositionStart,

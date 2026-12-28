@@ -6,8 +6,9 @@ import type {
   ApiBusLinesResponse,
   ApiBusLiveResponse
 } from '~~/shared/types/server'
+import type { MapSheetBackView, MobileSheetState } from '../utils/map-presentation'
 import type { Ref } from 'vue'
-import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import { computed, onBeforeUnmount, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { CAMPUS_SPEED_BUMPS } from '~~/shared/utils/campus-speed-bumps'
 import { haversineMeters, snapToPolyline } from '~~/shared/utils/bus-route-progress'
 import { wgs84ToGcj02 } from '~~/shared/utils/coordinate-convert'
@@ -21,6 +22,9 @@ interface MapTransitNotice {
 interface UseMapTransitOptions {
   mapProvider: Ref<MapProvider | null>
   userLocation: Ref<GeoPoint | null>
+  paused: Ref<boolean>
+  mapSheetView: Ref<MapSheetBackView>
+  mobileSheetState: Ref<MobileSheetState>
   notify: (notice: MapTransitNotice) => void
   /**
    * 跟车期间的镜头是否还允许移动。页面在面板抬起时返回 false，
@@ -40,14 +44,19 @@ export function useMapTransit(options: UseMapTransitOptions) {
 
   // 校车图层：路线 + 起终点 + 实时车位置（云一卡通 5s 轮询）；快照数据喂掌上公交面板
   const busSelectedRouteId = ref('')
-  const { routes: busRoutes, buses: busVehicles, fetchedAt: busFetchedAt } = useMapBusPositions({ mapProvider, activeRouteId: busSelectedRouteId })
+  const { routes: busRoutes, buses: busVehicles, fetchedAt: busFetchedAt } = useMapBusPositions({ mapProvider, activeRouteId: busSelectedRouteId, paused: options.paused })
   // 校车面板默认收起（桌面只显示紧凑单行条，移动端是浮钮）；
   // 展开时桌面是 320px 竖面板，移动端是全屏浮层。
   const busPanelOpen = ref(false)
 
   // 校外公交（K2/K6）：默认打开，静态快照，独立图层，不跟校车轮询重绘，也不影响校内校车线路
   const transitLinesOpen = ref(false)
-  const transitPanelOpen = ref(false)
+  // 首包到达前面板仍不可见，写入 false 也必须取消待打开状态。
+  const panelState = ref<'closed' | 'pending' | 'open'>('closed')
+  const transitPanelOpen = computed({
+    get: () => panelState.value === 'open',
+    set: (open: boolean) => { panelState.value = open ? 'open' : 'closed' }
+  })
   const transitLoading = ref(false)
   const transitRoutes = shallowRef<MapBusRoute[]>([])
   const transitDirections = shallowRef<ApiBusLineDirection[]>([])
@@ -114,6 +123,12 @@ export function useMapTransit(options: UseMapTransitOptions) {
   const transitLineFilter = ref<string>('all')
   /** 只显示某个方向（空串 = 双向都画）。 */
   const transitSelectedDirection = ref<string>('')
+  let disposed = false
+  let epoch = 0
+  let requestSeq = 0
+  let appliedSeq = 0
+  let loadingDepartures = false
+  const transitActive = () => !disposed && transitLinesOpen.value && !options.paused.value
   let transitLiveTimer: ReturnType<typeof setInterval> | null = null
   const TRANSIT_LINE_COLORS: Record<string, string> = { K2: '#1a6cf5', K6: '#e8590c' }
 
@@ -134,29 +149,36 @@ export function useMapTransit(options: UseMapTransitOptions) {
     }))
   }
 
+  function closeTransitPanel(): void {
+    transitPanelOpen.value = false
+  }
+
   async function toggleTransitLines(): Promise<void> {
+    if (disposed || options.paused.value) return
     if (transitLinesOpen.value) {
       transitLinesOpen.value = false
-      transitPanelOpen.value = false
       mapProvider.value?.setTransitRoutes?.([])
       stopTransitLive()
       mapProvider.value?.fitToPois()
       return
     }
-    if (!await ensureTransitRoutesLoaded()) return
+    panelState.value = 'pending'
     transitLinesOpen.value = true
-    transitPanelOpen.value = true
-    mapProvider.value?.setTransitRoutes?.(visibleTransitRoutes.value)
-    startTransitLive()
-    focusTransitRoutes(visibleTransitRoutes.value)
+    await startTransitLive()
   }
 
   /** 手机竖屏时两个面板都是全屏浮层，开一个就收另一个。 */
   function keepPanelsExclusive(next: 'bus' | 'transit'): void {
     if (typeof window === 'undefined' || window.innerWidth >= 768) return
     if (next === 'transit') busPanelOpen.value = false
-    else transitPanelOpen.value = false
+    else closeTransitPanel()
   }
+
+  watch(
+    () => options.mapSheetView.value === 'transit' && options.mobileSheetState.value !== 'collapsed',
+    active => { if (!active) closeTransitPanel() },
+    { flush: 'sync' }
+  )
 
   watch(transitPanelOpen, (open) => {
     if (open) keepPanelsExclusive('transit')
@@ -309,9 +331,6 @@ export function useMapTransit(options: UseMapTransitOptions) {
     )
   }, { deep: false })
 
-  let transitLoadPromise: Promise<boolean> | null = null
-
-  /** 线路快照只拉一次；默认打开时靠它把图层铺上，失败只提示一次。 */
   const transitDirectionScope = computed(() => transitSelectedDirection.value
     ? transitDirections.value.find(item => item.id === transitSelectedDirection.value) ?? null
     : null)
@@ -367,15 +386,23 @@ export function useMapTransit(options: UseMapTransitOptions) {
 
   /** 车辆走掌上公交的实时接口，20 秒一轮；只有图层打开时才轮询。 */
   async function refreshTransitLive(): Promise<void> {
+    if (!transitActive()) return
+    const current = epoch
+    const seq = ++requestSeq
     try {
-      transitLive.value = await fetchTransit<ApiBusLiveResponse>('/api/public/transit/live')
+      const data = await fetchTransit<ApiBusLiveResponse>('/api/public/transit/live')
+      if (!transitActive() || current !== epoch || seq <= appliedSeq) return
+      appliedSeq = seq
+      transitLive.value = data
       transitLiveError.value = ''
     } catch (error) {
-      transitLiveError.value = (error as Error)?.message || '实时车辆暂时取不到'
+      if (transitActive() && current === epoch && seq > appliedSeq) {
+        appliedSeq = seq
+        transitLiveError.value = (error as Error)?.message || '实时车辆暂时取不到'
+      }
+      return
     }
-    if (transitLinesOpen.value) {
-      mapProvider.value?.setTransitVehicles?.(transitVehiclesForMap(transitLive.value))
-    }
+    mapProvider.value?.setTransitVehicles?.(transitVehiclesForMap(transitLive.value))
     followTransitVehicle()
   }
 
@@ -404,17 +431,24 @@ export function useMapTransit(options: UseMapTransitOptions) {
   }
 
   async function loadTransitDepartures(): Promise<void> {
-    if (transitDepartures.value) return
+    if (transitDepartures.value || loadingDepartures) return
+    loadingDepartures = true
+    const current = epoch
     try {
-      transitDepartures.value = await fetchTransit<ApiBusDeparturesResponse>('/api/public/transit/departures')
+      const data = await fetchTransit<ApiBusDeparturesResponse>('/api/public/transit/departures')
+      if (transitActive() && current === epoch) transitDepartures.value = data
     } catch {
       // 时刻表拿不到只影响文字展示
+    } finally {
+      if (current === epoch) loadingDepartures = false
     }
   }
 
   /** 跟车卡片里的「GPS 更新」：每秒按数据源自带时间重算，跟车结束就停。 */
   function ensureAgeTimer(): void {
-    if (transitAgeTimer) return
+    // 校内校车可独立跟车，不依赖校外线路图层。
+    if (transitAgeTimer || disposed || options.paused.value || !transitVehicleFocus.value) return
+    if (transitVehicleFocus.value.source === 'transit' && !transitLinesOpen.value) return
     transitAgeTimer = globalThis.setInterval(() => {
       const focus = transitVehicleFocus.value
       if (!focus) return
@@ -427,7 +461,32 @@ export function useMapTransit(options: UseMapTransitOptions) {
     }, 1000)
   }
 
-  function startTransitLive(): void {
+  async function startTransitLive(): Promise<void> {
+    if (!transitActive() || transitLoading.value) return
+    if (!transitRoutes.value.length) {
+      const current = epoch
+      transitLoading.value = true
+      try {
+        const data = await fetchTransit<ApiBusLinesResponse>('/api/public/transit/lines')
+        if (!transitActive() || current !== epoch) return
+        transitRoutes.value = toTransitRoutes(data)
+        transitDirections.value = data.lines
+        transitFetchedAt.value = data.fetchedAt
+      } catch {
+        if (!transitActive() || current !== epoch) return
+        closeTransitPanel()
+        transitLinesOpen.value = false
+        options.notify({ title: '公交线路加载失败', description: '可重试，或看交通指南线路图', color: 'error' })
+        return
+      } finally {
+        if (current === epoch) transitLoading.value = false
+      }
+    }
+    if (!transitLiveTimer) mapProvider.value?.setTransitRoutes?.(visibleTransitRoutes.value)
+    if (panelState.value === 'pending') {
+      transitPanelOpen.value = true
+      focusTransitRoutes(visibleTransitRoutes.value)
+    }
     void loadTransitDepartures()
     ensureAgeTimer()
     void refreshTransitLive()
@@ -437,36 +496,37 @@ export function useMapTransit(options: UseMapTransitOptions) {
     }, 20_000)
   }
 
-  function stopTransitLive(): void {
+  function pauseTransitTimers(): void {
+    epoch++
+    appliedSeq = 0
+    loadingDepartures = false
+    transitLoading.value = false
     if (transitLiveTimer) clearInterval(transitLiveTimer)
     transitLiveTimer = null
     if (transitAgeTimer) clearInterval(transitAgeTimer)
     transitAgeTimer = null
+  }
+
+  watch(options.paused, paused => {
+    if (paused) pauseTransitTimers()
+    else if (transitLinesOpen.value) void startTransitLive()
+    else if (transitVehicleFocus.value) ensureAgeTimer()
+  }, { flush: 'sync' })
+
+  function stopTransitLive(): void {
+    closeTransitPanel()
+    pauseTransitTimers()
     transitVehicleFocus.value = null
     mapProvider.value?.setTransitVehicles?.([])
   }
 
-  async function ensureTransitRoutesLoaded(): Promise<boolean> {
-    if (transitRoutes.value.length) return true
-    if (!transitLoadPromise) {
-      transitLoading.value = true
-      transitLoadPromise = fetchTransit<ApiBusLinesResponse>('/api/public/transit/lines')
-        .then((data) => {
-          transitRoutes.value = toTransitRoutes(data)
-          transitDirections.value = data.lines
-          transitFetchedAt.value = data.fetchedAt
-          return true
-        })
-        .catch(() => {
-          transitLoadPromise = null
-          options.notify({ title: '公交线路加载失败', description: '可重试，或看交通指南线路图', color: 'error' })
-          return false
-        })
-        .finally(() => {
-          transitLoading.value = false
-        })
-    }
-    return transitLoadPromise
+  onScopeDispose(disposeTransit)
+
+  function disposeTransit(): void {
+    if (disposed) return
+    disposed = true
+    transitLinesOpen.value = false
+    stopTransitLive()
   }
 
   /** 打开图层时把视野拉到线路走廊，否则校园视角里只会看到起点站一个点。 */
@@ -488,15 +548,10 @@ export function useMapTransit(options: UseMapTransitOptions) {
     mapProvider.value?.flyToPoint({ lng: (minLng + maxLng) / 2, lat: (minLat + maxLat) / 2, crs: 'GCJ-02' }, zoom)
   }
 
-  // 底图就绪 / 重建后补画；默认打开时先把快照拉下来（不移动相机，保持校园视角）
+  // 底图就绪或重建后补画已加载的图层，不移动相机。
   watch(mapProvider, (provider) => {
     applySpeedBumps(provider)
-  }, { immediate: true })
-
-  watch(mapProvider, async (provider) => {
-    if (!provider || !transitLinesOpen.value) return
-    const loaded = await ensureTransitRoutesLoaded()
-    if (!loaded || !transitLinesOpen.value) return
+    if (!provider || !transitActive() || !transitRoutes.value.length) return
     provider.setTransitRoutes?.(visibleTransitRoutes.value)
     provider.setTransitVehicles?.(transitVehiclesForMap(transitLive.value))
   }, { immediate: true })
@@ -532,6 +587,7 @@ export function useMapTransit(options: UseMapTransitOptions) {
     toggleBasemapLabels,
     toggleSpeedBumps,
     toggleTransitLines,
+    closeTransitPanel,
     changeTransitLine,
     changeTransitDirection,
     distanceLabel,
@@ -539,6 +595,6 @@ export function useMapTransit(options: UseMapTransitOptions) {
     focusTransitVehicleFromPanel,
     closeVehicleDetails,
     startTransitLive,
-    stopTransitLive
+    disposeTransit
   }
 }

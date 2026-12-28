@@ -1,6 +1,6 @@
 export type ThemeMode = 'light' | 'dark' | 'system'
 
-export type ThemePalette = 'paper' | 'mist' | 'cream' | 'berry'
+export type ThemePalette = typeof THEME_PALETTES[number]['id']
 
 export const THEME_MODE_STORAGE_KEY = 'yeu-theme'
 
@@ -8,37 +8,20 @@ export const THEME_PALETTE_STORAGE_KEY = 'yeu-palette'
 
 export const DEFAULT_THEME_PALETTE: ThemePalette = 'paper'
 
-/* 2026-11-14 第二轮配色候选（用户：之前的都不满意，要四套，且要贴项目主题）。
-   项目主题＝本科/专升本新生报到 · 校园地图 · 宿舍 · 校园生活，所以四套从场景反推：
-   paper  白纸 ← 纯黑白灰，最克制（默认）
-   mist   雾蓝 ← 冷白底 + 一个克制的蓝，工具感
-   cream  奶油 ← 暖白底 + 深琥珀，像手账纸，最亲和
-   berry  莓红 ← 中性白 + 高饱和玫红，最跳、最年轻
-   四套 id 与 main.css 的 html[data-palette='…'] 块一一对应，默认 paper（2026-11-14 用户确认极光紫舍弃）。变量落地在 app/assets/css/main.css 末尾的
-   html[data-palette='…'] 块里。 */
-export const THEME_PALETTE_IDS: readonly ThemePalette[] = ['paper', 'mist', 'cream', 'berry']
+export const THEME_PALETTES = [
+  { id: 'paper', label: '白纸', swatchClass: 'text-[#171717] dark:text-[#f5f5f5]' }
+] as const
 
-export const THEME_PALETTES: ReadonlyArray<{ id: ThemePalette, label: string, swatchClass: string }> = [
-  { id: 'paper', label: '白纸', swatchClass: 'text-[#171717] dark:text-[#f5f5f5]' },
-  { id: 'mist', label: '雾蓝', swatchClass: 'text-[#2c5bd9]' },
-  { id: 'cream', label: '奶油', swatchClass: 'text-[#ab4f09]' },
-  { id: 'berry', label: '莓红', swatchClass: 'text-[#d01b43]' }
-]
+export const THEME_PALETTE_IDS: readonly ThemePalette[] = THEME_PALETTES.map(palette => palette.id)
 
 /** 浏览器 UI（地址栏、PWA 标题栏）跟随纸面色，不跟主色；这是浅色一套。 */
 export const THEME_PALETTE_THEME_COLORS: Readonly<Record<ThemePalette, string>> = {
-  paper: '#fcfcfc',
-  mist: '#f4f6f9',
-  cream: '#faf7f2',
-  berry: '#fcfbfc'
+  paper: '#fcfcfc'
 }
 
 /** 暗色下同样跟纸面色，否则地址栏会亮成一条白边（取各套 html.dark 的 --page-bg）。 */
 export const THEME_PALETTE_THEME_COLORS_DARK: Readonly<Record<ThemePalette, string>> = {
-  paper: '#0a0a0a',
-  mist: '#0d1015',
-  cream: '#131110',
-  berry: '#121013'
+  paper: '#0a0a0a'
 }
 
 /** 按当前明暗取浏览器 UI 色；SSR 拿不到明暗时按浅色。 */

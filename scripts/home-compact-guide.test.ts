@@ -21,20 +21,19 @@ const publicDetailSources = [
 
 test('homepage switches between full and compact modes without a separate route entry', () => {
   assert.match(homeSource, /HomeCompactWechatGuide/)
-  assert.match(layoutSource, />\s*完整\s*<\/button>/)
-  assert.match(layoutSource, />\s*简洁\s*<\/button>/)
+  assert.match(homeSource, />\s*完整\s*<\/button>/)
+  assert.match(homeSource, />\s*简洁\s*<\/button>/)
   assert.match(layoutSource, /useHomeMode\(\)/)
   assert.match(homeSource, /useHomeMode\(\)/)
 })
 
 test('mobile header keeps the centered mode switch clear of action buttons', () => {
-  assert.match(layoutSource, /min-w-10[^"]*sm:min-w-12/)
+  assert.match(homeSource, /min-w-10[^"]*lg:min-w-12/)
   // 手机顶栏品牌常显（13px 截断），sm 起放大到 text-base；副标在手机上收起，把宽度让给右侧动作区。
   assert.match(layoutSource, /truncate text-\[13px\] font-bold[^"]*sm:text-base/)
-  assert.match(layoutSource, /hidden shrink-0 whitespace-nowrap text-\[11px\][^"]*sm:inline/)
-  // 联系我们在非地图页小屏下仍走 hidden sm:inline-flex，图标容器保持 justify-center min-h-10 min-w-10。
-  assert.match(layoutSource, /to="\/contact"[\s\S]{0,260}?class="[^"]*justify-center[^"]*min-h-10[^"]*min-w-10/)
-  assert.match(layoutSource, /to="\/contact"[\s\S]{0,260}?:class="isMapPage \? 'hidden md:inline-flex' : 'hidden sm:inline-flex'"/)
+  assert.match(layoutSource, /hidden shrink-0 whitespace-nowrap text-\[11px\][^"]*xl:inline/)
+  assert.ok(layoutSource.includes("{ value: '/contact', label: '联系我们' }"))
+  assert.ok(layoutSource.includes("{ value: 'share', label: '分享当前页面' }"))
 })
 
 test('every header icon button centers its glyph', () => {
@@ -45,7 +44,7 @@ test('every header icon button centers its glyph', () => {
     .slice(1)
     .map(chunk => chunk.split('/>')[0] ?? '')
     .filter(block => /icon="/.test(block) && /min-w-1[01]/.test(block))
-  assert.ok(blocks.length >= 3, `顶栏 UButton 图标按钮至少 3 个，实际 ${blocks.length}`)
+  assert.ok(blocks.length === 1, `仅搜索保留为独立图标按钮，实际 ${blocks.length}`)
   const missing = blocks.filter(block => !/justify-center/.test(block))
   assert.deepEqual(
     missing.map(block => block.trim().split('\n')[0]),
@@ -134,7 +133,8 @@ test('outer navigation avoids a duplicate back action while detail modules retai
 })
 
 test('desktop home mode switch stays outside the main navigation space', () => {
-  assert.match(layoutSource, /md:static md:z-auto md:ml-auto md:shrink-0 md:translate-x-0 md:translate-y-0/)
+  assert.match(layoutSource, /desktop-navigation hidden md:block/)
+  assert.match(homeSource, /hidden w-fit shrink-0 grid-cols-2 rounded-full[^"]*md:grid/)
 })
 
 test('wechat guide reads live catalogs and keeps direct web media', () => {

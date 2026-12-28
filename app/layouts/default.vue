@@ -1,5 +1,7 @@
 <script setup lang="ts">
 const route = useRoute()
+// 标签在路由提交时交接选中态，不等待新页面的异步数据。
+const { currentRoute } = useRouter()
 const runtimeConfig = useRuntimeConfig()
 const { isAuthenticated, user } = useUserSession()
 const { sharePage } = useShareActions()
@@ -73,7 +75,7 @@ function sectionKeyForPath(rawPath: string): NavigationKey | null {
 }
 
 function resolveActiveKey(items: NavigationItem[]): NavigationKey | null {
-  const key = sectionKeyForPath(route.path)
+  const key = sectionKeyForPath(currentRoute.value.path)
   if (!key) return null
   if (items.some(item => item.key === key)) return key
   const fallback = sectionFallbacks[key]
@@ -91,29 +93,74 @@ const isMapPage = computed(() => route.path === '/map' || route.path.startsWith(
 const isSearchPage = computed(() => route.path === '/search' || route.path.startsWith('/search/'))
 const useCompactPageDensity = computed(() => !isHomePage.value && !isMapPage.value)
 const mapDisplaySettingsOpen = useState<boolean>('map:display-settings-open', () => false)
-const mapDisplaySettingsOrigin = useState<{ x: number, y: number } | null>('map:display-settings-origin', () => null)
+const GlassMenu = useGlassControl('GlassMenu')
+const mobileShell = ref(false)
+const menuItems = computed(() => [
+  ...(mobileShell.value || !isHomePage.value ? [
+    { value: 'mode', label: activeHomeMode.value === 'full' ? '切换到简洁首页' : '切换到完整首页' }
+  ] : []),
+  ...(mobileShell.value ? [
+    { value: '/checklist', label: '新生清单' },
+    { value: '/map', label: '校园地图' },
+    { value: '/procedures', label: '办事指南' },
+    { value: '/guides', label: '生活指南' },
+    { value: '/hot', label: '校园热点' },
+    { value: '/search', label: '站内搜索' }
+  ] : []),
+  ...(isMapPage.value ? [{ value: '/search?mode=ai', label: '站内 / AI 搜索' }] : []),
+  { value: '/contact', label: '联系我们' },
+  { value: 'share', label: '分享当前页面' },
+  { value: '/feedback', label: '反馈纠错' },
+  { value: '/sources', label: '信息来源' },
+  { value: '/about', label: '关于本站' }
+])
 
-function toggleMapDisplaySettings(event: MouseEvent): void {
-  const nextOpen = !mapDisplaySettingsOpen.value
-  if (nextOpen && event.currentTarget instanceof HTMLElement) {
-    const rect = event.currentTarget.getBoundingClientRect()
-    if (rect.width || rect.height) {
-      mapDisplaySettingsOrigin.value = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
-    }
+function selectAction(value: string) {
+  if (value === 'share') return void sharePage()
+  if (value === 'mode') {
+    setHomeMode(activeHomeMode.value === 'full' ? 'compact' : 'full')
+    if (!isHomePage.value) void navigateTo('/')
+  } else {
+    void navigateTo(value)
   }
-  mapDisplaySettingsOpen.value = nextOpen
 }
 
-watch(isMapPage, (onMap) => {
-  if (!onMap) {
-    mapDisplaySettingsOpen.value = false
-    mapDisplaySettingsOrigin.value = null
+const header = ref<HTMLElement | null>(null)
+
+// 等页面提交、底图显隐和主题样式生效后，只重采静态顶栏。
+function observeHeaderBackdrop() {
+  let frame = 0
+  function refresh() {
+    cancelAnimationFrame(frame)
+    frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
+        header.value?.querySelectorAll('[data-glass-host]').forEach(host => host.dispatchEvent(new Event('glass-refresh')))
+      })
+    })
   }
+  const observer = new MutationObserver(refresh)
+  observer.observe(document.documentElement, { attributeFilter: ['class', 'data-palette'] })
+  observer.observe(document.body, { subtree: true, attributeFilter: ['data-campus-3d'] })
+  watch(() => route.fullPath, refresh, { flush: 'post' })
+  onBeforeUnmount(() => {
+    observer.disconnect()
+    cancelAnimationFrame(frame)
+  })
+}
+
+// 首帧与服务端共用静态顶栏，宽屏不挂载仅供手机使用的玻璃组件。
+onMounted(() => {
+  observeHeaderBackdrop()
+  const viewport = window.matchMedia('(width < 768px)')
+  const syncViewport = () => { mobileShell.value = viewport.matches }
+  syncViewport()
+  viewport.addEventListener('change', syncViewport)
+  onBeforeUnmount(() => viewport.removeEventListener('change', syncViewport))
 })
 
-function shareCurrentPage(): void {
-  void sharePage()
-}
+watch(isMapPage, (onMap) => {
+  if (!onMap) mapDisplaySettingsOpen.value = false
+})
 </script>
 
 <template>
@@ -130,18 +177,21 @@ function shareCurrentPage(): void {
       class="pointer-events-none fixed -left-[9999px] -top-[9999px] size-px overflow-hidden opacity-0"
     >site index</a>
     <header
-      class="sticky top-0 z-40 border-b border-[var(--line)] bg-[var(--surface)]/95 dark:bg-zinc-900/95 backdrop-blur max-md:border-b-0 max-md:bg-[var(--page-bg)] max-md:backdrop-blur-none"
-      :style="isHomePage ? undefined : { height: 'var(--header-height)' }"
+      ref="header"
+      class="site-header pointer-events-none fixed inset-x-0 top-0 z-40 bg-transparent"
     >
       <div
-        class="page-shell app-header-shell relative flex min-h-16 flex-wrap items-center justify-between gap-2 py-2 md:h-[4.5rem] md:flex-nowrap md:gap-6 md:py-0"
-        :style="isHomePage ? undefined : { height: '100%', minHeight: '0px', paddingBlock: '0px' }"
+        class="page-shell app-header-shell relative flex items-center justify-between gap-1 max-md:pointer-events-auto"
       >
+        <ClientOnly>
+          <LiquidSurface v-if="mobileShell" :live="isMapPage" class="overflow-clip" />
+        </ClientOnly>
         <NuxtLink
           to="/"
-          class="flex min-h-11 min-w-0 flex-none items-center gap-2"
+          class="brand-island flex min-h-11 min-w-0 shrink items-center gap-2"
           aria-label="迎新指南首页"
         >
+          <LiquidSurface v-if="!mobileShell" class="hidden md:block" />
           <span class="flex min-w-0 items-center gap-2">
             <span class="grid size-9 shrink-0 place-items-center overflow-hidden rounded-md bg-transparent p-0">
               <!-- 两枚 logo 由 CSS 切：SSR 不知道用户存的是暗色，条件 src 会造成 hydration mismatch -->
@@ -161,69 +211,35 @@ function shareCurrentPage(): void {
               >
             </span>
             <span class="truncate text-[13px] font-bold text-zinc-950 dark:text-zinc-100 sm:text-base">迎新指南</span>
-            <span class="hidden shrink-0 whitespace-nowrap text-[11px] font-medium text-zinc-500 dark:text-zinc-400 sm:inline">学生整理 · 非官方</span>
+            <span class="hidden shrink-0 whitespace-nowrap text-[11px] font-medium text-zinc-500 dark:text-zinc-400 xl:inline">学生整理 · 非官方</span>
           </span>
         </NuxtLink>
 
-        <nav
-          class="hidden items-center gap-2 md:mr-auto md:ml-4 md:flex lg:gap-4"
-          aria-label="主导航"
-        >
-          <UButton
-            v-for="item in desktopNavigation"
-            :key="item.to"
-            :to="item.to"
-            color="neutral"
-            variant="ghost"
-            :aria-current="activeDesktopKey === item.key ? 'page' : undefined"
-            :class="activeDesktopKey === item.key ? 'rounded-none border-b-2 border-green-700 text-sm font-bold text-green-700 dark:text-green-400' : 'rounded-none border-b-2 border-transparent text-sm text-zinc-700 dark:text-zinc-200'"
-          >
-            {{ item.label }}
-          </UButton>
-        </nav>
-
-        <!-- 窄屏两行：品牌 + 右侧按钮占第一行，首页「完整/简洁」切换落第二行整宽，
-             避免绝对居中时压住右侧按钮（360px 实测重叠 34px）。
-             md 断点仍保留原来的 static/z-auto/translate 复位类，布局契约不变。 -->
-        <div
-          v-if="isHomePage"
-          class="order-3 grid w-full grid-cols-2 rounded-md bg-zinc-100 dark:bg-zinc-800 p-0.5 md:order-none md:static md:z-auto md:ml-auto md:shrink-0 md:translate-x-0 md:translate-y-0 md:w-auto"
-          aria-label="首页显示模式"
-        >
-          <button
-            type="button"
-            class="inline-flex min-h-8 min-w-10 items-center justify-center rounded px-2 text-[11px] font-semibold transition sm:min-w-12 sm:px-2.5"
-            :class="activeHomeMode === 'full' ? 'bg-[var(--surface)] dark:bg-zinc-900 text-zinc-950 dark:text-zinc-100 dark:text-zinc-100 shadow-sm' : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-100'"
-            :aria-pressed="activeHomeMode === 'full'"
-            @click="setHomeMode('full')"
-          >
-            完整
-          </button>
-          <button
-            type="button"
-            class="inline-flex min-h-8 min-w-10 items-center justify-center rounded px-2 text-[11px] font-semibold transition sm:min-w-12 sm:px-2.5"
-            :class="activeHomeMode === 'compact' ? 'bg-[var(--surface)] dark:bg-zinc-900 text-green-700 dark:text-green-400 dark:text-green-400 shadow-sm' : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-100'"
-            :aria-pressed="activeHomeMode === 'compact'"
-            @click="setHomeMode('compact')"
-          >
-            简洁
-          </button>
+        <div v-if="!mobileShell" class="desktop-navigation hidden md:block">
+          <ShellTabBar
+            compact
+            label="主导航"
+            :items="desktopNavigation"
+            :active-key="activeDesktopKey"
+          />
         </div>
 
         <div
-          class="relative z-20 flex shrink-0 items-center gap-1 max-md:-mr-2 md:gap-1.5 [&_.iconify]:size-5"
+          class="header-tools relative z-20 flex shrink-0 items-center lg:gap-0.5 [&_.iconify]:size-5"
           :data-map-header-actions="isMapPage ? 'compact' : undefined"
         >
+          <LiquidSurface v-if="!mobileShell" class="hidden md:block" />
           <ThemeModeToggle />
           <button
-            v-if="isMapPage"
+            v-if="mobileShell && isMapPage"
             type="button"
             class="header-action-btn header-action-btn--mobile-only md:hidden"
             :class="mapDisplaySettingsOpen ? 'header-action-btn--active' : ''"
+            data-sheet-opener="settings"
             aria-label="打开地图显示设置"
             aria-controls="map-display-settings-panel"
             :aria-expanded="mapDisplaySettingsOpen"
-            @click="toggleMapDisplaySettings($event)"
+            @click="mapDisplaySettingsOpen = !mapDisplaySettingsOpen"
           >
             <UIcon
               name="i-lucide-sliders-horizontal"
@@ -231,38 +247,33 @@ function shareCurrentPage(): void {
               aria-hidden="true"
             />
           </button>
-          <span :class="isMapPage ? 'hidden md:inline-flex' : 'inline-flex'">
-            <PublicNoticeCenter />
+          <span :class="isMapPage || isHomePage ? 'hidden md:inline-flex' : 'inline-flex'">
+            <PublicNoticeCenter :mobile="mobileShell" />
           </span>
           <UButton
-            to="/contact"
-            icon="i-lucide-phone"
-            color="primary"
-            variant="ghost"
-            aria-label="联系我们"
-            class="justify-center min-h-10 min-w-10 md:min-h-11 md:min-w-11"
-            :class="isMapPage ? 'hidden md:inline-flex' : 'hidden sm:inline-flex'"
-          >
-            <span class="hidden lg:inline">联系我们</span>
-          </UButton>
-          <UButton
+            v-if="!isMapPage"
             to="/search?mode=ai"
             icon="i-lucide-search"
             color="neutral"
             variant="ghost"
             aria-label="搜索"
             class="justify-center min-h-10 min-w-10 md:min-h-11 md:min-w-11"
-            :class="isMapPage ? 'hidden md:inline-flex' : 'inline-flex'"
+            :class="isHomePage ? 'hidden md:inline-flex' : 'inline-flex'"
           />
-          <UButton
-            icon="i-lucide-share-2"
-            color="neutral"
-            variant="ghost"
-            aria-label="分享当前页面"
-            class="justify-center min-h-11 min-w-11"
-            :class="isMapPage ? 'hidden md:inline-flex' : 'hidden sm:inline-flex'"
-            @click="shareCurrentPage"
-          />
+          <div v-if="!mobileShell || !isMapPage" class="header-menu" :class="{ 'max-md:hidden': !mobileShell }">
+            <GlassMenu v-if="GlassMenu" mode="dropdown" :items="menuItems" align="end" @select="selectAction">
+              <template #trigger>
+                <UIcon :name="mobileShell ? 'i-lucide-menu' : 'i-lucide-ellipsis'" />
+                <span class="sr-only">{{ mobileShell ? '打开菜单' : '更多操作' }}</span>
+              </template>
+            </GlassMenu>
+            <UDropdownMenu v-else :items="menuItems.map(item => ({ label: item.label, onSelect: () => selectAction(item.value) }))">
+              <button class="header-action-btn" type="button" :aria-label="mobileShell ? '打开菜单' : '更多操作'">
+                <UIcon :name="mobileShell ? 'i-lucide-menu' : 'i-lucide-ellipsis'" />
+              </button>
+            </UDropdownMenu>
+          </div>
+
           <NuxtLink
             :to="isAuthenticated ? '/me' : '/login'"
             class="header-account-btn"
@@ -294,7 +305,7 @@ function shareCurrentPage(): void {
             />
             <span
               v-if="!isAuthenticated"
-              class="hidden text-sm font-medium md:inline"
+              class="hidden text-sm font-medium lg:inline"
             >登录</span>
           </NuxtLink>
         </div>
@@ -305,8 +316,8 @@ function shareCurrentPage(): void {
       id="main-content"
       :class="[
         isMapPage
-          ? 'map-page min-h-0 overflow-hidden overscroll-none'
-          : 'safe-bottom shell-fade-bottom min-h-[calc(100dvh-var(--header-height))]',
+          ? 'map-page h-dvh min-h-0 overflow-hidden overscroll-none'
+          : 'safe-bottom shell-fade-bottom min-h-dvh pt-[var(--header-height)]',
         useCompactPageDensity ? 'compact-page-density' : ''
       ]"
       tabindex="-1"
@@ -372,21 +383,48 @@ function shareCurrentPage(): void {
     </footer>
 
     <ShellDock
+      v-if="mobileShell"
       :items="mobileNavigation"
       :active-key="activeMobileKey"
-      aria-label="移动端主导航"
+      label="移动端主导航"
     />
   </div>
 </template>
 
 <style scoped>
-/* 手机端顶栏按首页的内缩走：page-shell 默认两侧各 12px，首页栏是 16px，
-   不改 page-shell 本体，避免正文跟着变窄。 */
-@media (max-width: 767px) {
+@media (width < 768px) {
+  .site-header {
+    height: var(--header-height);
+    padding-top: calc(env(safe-area-inset-top) + 8px);
+  }
+
   .app-header-shell {
-    width: calc(100% - 2rem);
+    width: calc(100% - 1.25rem);
+    height: 52px;
+    padding-inline: 10px 6px;
+    border-radius: 26px;
+    color: var(--ink);
+  }
+  .header-menu { order: -1 }
+  .app-header-shell:not(:has(> .liquid-surface)) {
+    background: var(--surface);
   }
 }
+
+.header-tools :deep(button.glass-native) {
+  width: 40px;
+  height: 40px;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--ink);
+}
+
+.app-header-shell :deep(:focus-visible) {
+    outline: 2px solid var(--ink);
+    outline-offset: -2px;
+  }
 
 .header-action-btn,
 .header-account-btn {
@@ -408,14 +446,52 @@ function shareCurrentPage(): void {
 }
 
 @media (min-width: 768px) {
-  .header-action-btn--mobile-only {
-    display: none;
+  .site-header {
+    padding: 10px 16px;
   }
 
-  .header-action-btn,
-  .header-account-btn {
-    min-width: 2.75rem;
-    min-height: 2.75rem;
+  .app-header-shell {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    width: 100%;
+    max-width: none;
+    height: 52px;
+  }
+
+  .app-header-shell > * {
+    pointer-events: auto;
+  }
+
+  .brand-island,
+  .header-tools {
+    height: 48px;
+    border-radius: 999px;
+    position: relative;
+  }
+
+  .brand-island {
+    justify-self: start;
+    padding-inline: 7px 16px;
+  }
+
+  .desktop-navigation {
+    justify-self: center;
+    width: clamp(17rem, 34vw, 26rem);
+    height: 48px;
+  }
+
+  .header-tools {
+    justify-self: end;
+    padding-inline: 5px;
+  }
+
+  .header-tools :deep(:is(button, a)) {
+    border-radius: 999px;
+    color: var(--ink);
+  }
+
+  .header-tools :deep(:is(button, a):hover) {
+    background: var(--map-highlight);
   }
 
   .header-account-btn:not(.header-account-btn--authed) {
@@ -449,8 +525,10 @@ function shareCurrentPage(): void {
 
 .header-action-btn--active,
 .header-account-btn[aria-current='page'] {
-  background: var(--ink);
-  color: var(--surface);
+  color: var(--map-accent);
+  background: var(--map-highlight);
+  box-shadow: var(--map-shine);
+  border-radius: 999px;
 }
 
 .header-account-avatar {
@@ -467,11 +545,6 @@ function shareCurrentPage(): void {
   line-height: 1;
 }
 
-.header-account-btn[aria-current='page'] .header-account-avatar {
-  background: color-mix(in srgb, var(--surface) 18%, transparent);
-  color: var(--surface);
-}
-
 .header-account-dot {
   position: absolute;
   right: -1px;
@@ -481,10 +554,6 @@ function shareCurrentPage(): void {
   border-radius: 999px;
   background: var(--color-success-500);
   box-shadow: 0 0 0 2px var(--surface);
-}
-
-.header-account-btn[aria-current='page'] .header-account-dot {
-  box-shadow: 0 0 0 2px var(--ink);
 }
 
 @media (prefers-reduced-motion: reduce) {

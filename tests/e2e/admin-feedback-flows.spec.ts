@@ -138,8 +138,21 @@ async function exerciseOfflineCoordinateQueue(page: Page): Promise<void> {
   await expect(heading).toHaveCount(0)
 }
 
-test.beforeEach(async ({ page }) => {
-  await page.route(/^https?:\/\/(?!127\.0\.0\.1:4173(?:\/|$))/, route => route.abort())
+test.beforeEach(async ({ page, baseURL }) => {
+  if (!baseURL) throw new Error('后台用例需要配置 baseURL')
+  const { origin } = new URL(baseURL)
+  await page.route(url => /^https?:$/.test(url.protocol) && url.origin !== origin, route => route.abort())
+})
+
+test('后台地点拾取器保留原生缩放和指北控件', async ({ page }) => {
+  test.skip(page.viewportSize()!.width < 768)
+  await loginAdmin(page, '/admin')
+  await page.getByRole('link', { name: '新增地点', exact: true }).click()
+  const picker = page.getByLabel('地点坐标拾取地图')
+  await expect(picker.locator('.maplibregl-canvas')).toBeVisible()
+  for (const control of ['zoom-in', 'zoom-out', 'compass']) {
+    await expect(picker.locator('.maplibregl-ctrl-' + control)).toBeVisible()
+  }
 })
 
 test('管理员可登录、编辑、发布、公开检索并下线受控内容', async ({ page }, testInfo) => {
@@ -167,6 +180,24 @@ test('管理员可登录、编辑、发布、公开检索并下线受控内容',
   const publicResult = page.getByRole('link', { name: new RegExp(fixture.title) }).first()
   await expect(publicResult).toBeVisible()
   await expect(publicResult).toContainText(updatedSummary)
+  if (testInfo.project.name === 'desktop-chromium') {
+    const bell = page.getByRole('button', { name: '查看公告' })
+    const badge = bell.locator('[aria-label$="条未读公告"]')
+    await expect(badge).toBeVisible()
+    const bellIcon = bell.locator('.iconify')
+    await expect(bellIcon).toBeVisible()
+    const icon = (await bellIcon.boundingBox())!
+    const unread = (await badge.boundingBox())!
+    expect(unread.y + unread.height).toBeLessThan(icon.y + icon.height / 2)
+    await bell.click()
+    const entry = page.locator('.notice-list button').filter({ hasText: fixture.title })
+    await entry.click()
+    await expect(page.getByRole('dialog', { name: '公告详情' })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(entry).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(bell).toBeFocused()
+  }
 
   await page.goto('/admin/content')
   await searchAdminRecords(page, fixture.title)

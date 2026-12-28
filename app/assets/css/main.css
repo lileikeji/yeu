@@ -1,6 +1,131 @@
 @import "tailwindcss";
 @import "@nuxt/ui";
 
+@media (min-width: 768px) {
+  html { scrollbar-gutter: stable both-edges; }
+  html:has(.map-page) { scrollbar-gutter: auto; }
+}
+
+@layer base {
+  .glass-native {
+    font: inherit;
+    color: var(--ink);
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .dark .glass-native, [data-glass-tone="dark"] { color: var(--night-ink); }
+  [data-glass-tone="light"] { color: var(--glass-light-ink); }
+}
+
+.shell-popover > button:is(.glass-native, .glass-fallback) {
+  height: 44px;
+  padding-inline: 14px;
+  color: var(--ink);
+  background: var(--map-glass);
+  box-shadow: var(--map-shine);
+  border: 0;
+  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+:is(.header-tools, .map-rail) .shell-popover > button {
+  width: 44px;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+body :is(.header-tools, .map-rail, .campus-actions) button[aria-expanded=true],
+.shell-popover > button[aria-expanded=true].glass-native,
+.map-rail .shell-popover > button:hover {
+  background: var(--map-highlight) !important;
+  color: var(--map-accent);
+}
+
+/* 展开与收回时，触发器画布补齐浮层留出的连接区域。 */
+:is(.header-tools, .map-rail) button[data-glass-anchor]:not([aria-expanded=true], [data-glass-morphing]) > canvas {
+  visibility: hidden;
+  transition: visibility 0s 500ms;
+}
+
+/* 工具条自身保持静止，展开时只移动浮层。 */
+:is(.shell-popover, .header-tools, .map-rail, .campus-actions) [data-glass-anchor][data-glass-morphing] > :not(canvas) {
+  filter: none;
+  scale: none;
+  translate: none;
+}
+
+:is(.shell-popover, .header-tools, .map-rail, .campus-actions) [data-glass-anchor] :is(svg, [data-glass-char]) {
+  opacity: 1;
+  animation: none;
+}
+
+/* 标准属性会覆盖自定义滚动条，导致原生箭头重新出现。 */
+@supports not selector(::-webkit-scrollbar) {
+  body :where(*) {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, var(--ink) 23%, transparent) transparent;
+  }
+}
+
+body *::-webkit-scrollbar { width: 6px; height: 6px; }
+body *::-webkit-scrollbar-track { background: transparent; }
+body *::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+body *::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--ink) 23%, transparent);
+  border-radius: 999px;
+}
+
+.shell-select:not(.theme-toggle-root) {
+  overflow: clip;
+  padding: 2px;
+  margin: -2px;
+  border-radius: 24px;
+}
+
+.shell-select:not(.theme-toggle-root) button.glass-native {
+  width: 100%;
+  height: 40px;
+  justify-content: space-between;
+  font-size: 13px;
+}
+
+[data-glass-popup]:has(.map-popup, .notice-list, #map-display-settings-panel) {
+  width: 320px;
+  padding: 0;
+}
+
+[data-glass-popup]:has(.notice-list) {
+  width: min(390px, 96vw);
+}
+
+/* 公告从顶栏向外展开，轮廓与内容同步显隐，避免初始帧遮住相邻图标。 */
+[data-glass-popup]:not([data-glass-off]):has(.notice-list) {
+  opacity: var(--glass-out, 1);
+}
+
+/* 首次绘制前沿用组件实时计算的轮廓和透明度，画布接管后立即退场。 */
+[data-glass-popup]:not([data-glass-off]) > canvas:not([width]) ~ [data-glass-card-shadow] {
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+}
+
+body [data-glass-popup][data-glass-off] {
+  background: var(--map-glass);
+  color: var(--ink);
+  box-shadow: var(--map-shine);
+}
+
+.map-popup {
+  width: 320px;
+  max-height: min(65dvh, 580px);
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  border-radius: 26px;
+  color: var(--ink);
+}
+
 /* 站点主题切换：亮/暗/跟随系统。暗色挂在 <html class="dark">（Nuxt UI v3 组件
    主题同样以 .dark 类切换），Tailwind dark: 变体跟随类而不是系统偏好。 */
 @custom-variant dark (&:where(.dark, .dark *));
@@ -73,31 +198,22 @@
   /* T-033 R5（F-39）：面板上沿与地图的分界描边。深色下 --line 是 #262626，压在浅色底图上就是一条黑边，
      所以单开一条只给面板上沿用的 hairline：浅色 8% 黑、暗色 14% 白，圆角处也不再出现深色弧。 */
   --sheet-hairline: rgb(0 0 0 / 8%);
+  --map-accent: var(--color-green-700);
+  --map-highlight: color-mix(in srgb, var(--color-green-500) 12%, transparent);
+  --map-glass: color-mix(in srgb, var(--surface) 84%, transparent);
+  --map-shine: inset 0 0 0 1px var(--sheet-hairline), inset 0 1px 1px rgb(var(--shine-rgb) / 30%), 0 3px 12px rgb(var(--shadow-rgb) / 8%);
   --accent-warm: #c2410c;
   --accent-blue: #1d4ed8;
-  /* 叮叮车（校车实时）唯一暖橙来源：四套 palette 共用，暗色见 html.dark。
+  /* 叮叮车（校车实时）唯一暖橙来源：各配色 共用，暗色见 html.dark。
      浅色 #c2410c 压白面板 4.83:1 起，暗色 #fb923c 压深面板 7.6:1 起且橙底一律用深字。 */
   --bus-accent: #c2410c;
   --bus-accent-ink: #ffffff;
   --bus-accent-soft: color-mix(in srgb, var(--bus-accent) 12%, var(--surface));
   --bus-accent-line: color-mix(in srgb, var(--bus-accent) 30%, var(--surface));
-  --header-height: 2.75rem;
-  --mobile-nav-height: 3.25rem;
-  /* T-033：悬浮 dock 的左右/底部内缩与块内间距，52px 胶囊 + 10px 内缩 = 底部常驻 62px。 */
+  --header-height: calc(3.75rem + env(safe-area-inset-top));
+  --mobile-nav-height: 3.5rem;
   --mobile-dock-inset: 0.625rem;
-  --mobile-dock-gap: 0rem;
-  /* T-033 R2：块左右内缩（用户 22:48：宽度不用收，保持 10px），与底部 --mobile-dock-inset 解耦，便于单独调。 */
   --mobile-dock-inline: 0.625rem;
-  /* T-033 R2：/map 合成块总高 100px = 4 padding + 36 搜索行 + 4 gap + 52 导航行 + 4 padding。 */
-  --shell-dock-map-height: 6.25rem;
-  /* T-033：/map 合成块比胶囊高出的部分（114 - 52 = 62px），由 ShellDock 在路由变化时写到 <html>；
-     页面里的浮动元素统一用「nav-height + inset + extra」让开底栏，其他页 extra = 0。 */
-  --mobile-dock-extra: 0rem;
-
-  /* T-038：地图工作区的层叠与缓动 token。纯数值 / 纯曲线，浅色、暗色与四套 palette 共用，
-     不做主题覆盖。z 序：玻璃画布 < 玻璃顶层 < 浮层 < 面板 < 弹层 < toast。
-     每个值必须与替换前的裸值一一相等，否则地图视觉会变。 */
-  --z-glass: 18;
   --z-glass-top: 19;
   --z-overlay: 20;
   --z-sheet: 30;
@@ -126,7 +242,7 @@
   --dur-liquid-out: 340ms;
 
   /* 动效 token（P-017 motion.md §4）：六档时长 + 交错/编排延迟 + 三条曲线。
-     组件里不写字面量；M3 按压底色也在这里，四套 palette 与暗色共用。 */
+     组件里不写字面量；M3 按压底色也在这里，各配色 与暗色共用。 */
   --motion-quick: 120ms;
   --motion-fast: 160ms;
   --motion-base: 200ms;
@@ -144,20 +260,8 @@
   /* M3：行与瓦片按压底色。主值走 --surface-sunken（各 palette 覆盖），未定义时退回 6% 墨色混表面。 */
   --press-bg: var(--surface-sunken, color-mix(in oklab, var(--ink) 6%, var(--surface)));
 
-  /* 液态玻璃（glass.md §1.1）：强玻璃填充走 fill-top→bottom 渐变，中玻璃走 card-fill。
-     边框、rim 与颗粒由 GlassShell 分层绘制，这里只存可主题化的数值。 */
-  --glass-fill-top: 74%;
-  --glass-fill-bottom: 54%;
-  --glass-card-fill-top: 62%;
-  --glass-card-fill-bottom: 38%;
-  --glass-rim: 78%;
-  --glass-border: color-mix(in oklab, var(--ink) 13%, transparent);
-  --glass-grain: 3%;
-  --glass-blur: 18px;
-  --glass-refract-strength: 0.14;
-  --glass-refract-width: 0.18;
 
-  /* 表面下沉档：卡片内的凹槽、表头、分段控件的槽底。四套 palette 各自覆盖。 */
+  /* 表面下沉档：卡片内的凹槽、表头、分段控件的槽底。各配色 各自覆盖。 */
   --surface-sunken: #f4f4f4;
 }
 
@@ -201,13 +305,99 @@
   }
 }
 
+.map-option {
+  color: var(--ink);
+}
+
+button.map-primary,
+body .pin-popover .pin-popover__action--primary,
+button.map-option[aria-pressed='true'],
+button.map-option[aria-expanded='true'],
+body button:is(.mpro__chip, .mgal__chip, .msearch__tab, .msearch__pill).is-active,
+.msearch__form button[type='submit'] {
+  color: var(--map-accent);
+  background: color-mix(in srgb, var(--color-green-500) 12%, var(--map-glass));
+  box-shadow: var(--map-shine), inset 0 0 0 1px color-mix(in srgb, var(--map-accent) 20%, transparent);
+  font-weight: 600;
+}
+
+body :is(.mobile-search, .msearch__shell):focus-within {
+  outline: 2px solid var(--map-accent);
+  outline-offset: 2px;
+}
+
+body :is(.mobile-search, .msearch__shell, .desktop-map-search) input:focus {
+  outline: none;
+  box-shadow: none;
+}
+
+body :is(.msearch__shell, .desktop-map-search) input {
+  background: transparent;
+  box-shadow: none;
+}
+
+body :is(.desktop-map-search, .msearch__form button[type='submit']) {
+  border-radius: 999px;
+}
+
+body :is(.msearch__tabs, .mgal__chip, .mpro__chip, .msearch__pill) {
+  background: var(--map-glass);
+  box-shadow: var(--map-shine);
+}
+
+body .desktop-map-search {
+  background: color-mix(in srgb, var(--surface) 70%, transparent);
+  box-shadow: inset 0 1px 4px rgb(var(--shadow-rgb) / 9%), 0 1px 0 rgb(var(--shine-rgb) / 18%);
+}
+
+body .desktop-map-search:focus-within {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--map-accent) 45%, transparent),
+    0 0 0 4px color-mix(in srgb, var(--map-accent) 9%, transparent);
+}
+
 @media (prefers-reduced-transparency: reduce) {
-  .glass-shell__fill,
-  .map-glass-surface,
-  .map-glass-sheet {
+  body :is(.map-sidebar, .desktop-map-search) {
     background: var(--surface) !important;
     backdrop-filter: none !important;
+  }
+
+  :root {
+    --map-glass: var(--surface);
+    --night-glass: var(--night-surface);
+    --map-highlight: color-mix(in srgb, var(--color-green-500) 12%, var(--surface));
+  }
+
+  body [data-glass-popup], body button.glass-native {
+    background: var(--surface) !important;
+    backdrop-filter: none !important;
+  }
+
+  [data-glass-popup] canvas, .glass-native canvas { visibility: hidden; }
+
+  .map-option:not([aria-pressed=true], [aria-expanded=true]),
+  .glass-sheet-surface[data-glass-host][data-glass-ready] {
+    background: var(--surface) !important;
+    backdrop-filter: none !important;
+  }
+
+  .glass-sheet-surface canvas {
+    display: none;
+  }
+
+  .liquid-surface[data-glass-host][data-glass-ready],
+  .liquid-surface,
+  .glass-tab-bar .bar-track,
+  .glass-tab-bar .bar-search,
+  .map-category-scroll,
+  .map-campus-entry {
+    background: var(--surface) !important;
+    border-color: var(--sheet-hairline) !important;
+    backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
+  }
+  .liquid-surface > canvas,
+  .glass-tab-bar > canvas {
+    display: none;
   }
 }
 
@@ -269,33 +459,16 @@
   .min-h-dvh { min-height: 100vh; }
 }
 
-/* ===== 配色四套：paper / mist / cream / berry =====
-   学生自建站调性：现代、简洁，不成套的官方感。四套不只换 green 主色阶，还把整套
-   「纸面材质」一起换掉——`--page-bg` / `--surface` / `--ink` / `--line`，否则会出现
-   「换色壳 + 白底」的拼贴感。success 语义色不动。
-   默认 paper（兜底见文件末尾 `html:not([data-palette])`）。 */
-
 /* 暗色主题基础变量：与 .dark 类搭配（页面壳/正文/分隔线等 var() 引用点）。 */
 html.dark {
   --page-bg: #0a0a0a;
-  --surface: #171717;
-  --ink: #fafafa;
-  --muted-ink: #a3a3a3;
+  --surface: var(--night-surface);
+  --ink: var(--night-ink);
+  --muted-ink: var(--night-muted);
   --glass-muted-ink: #d4d4d8;
   --line: #262626;
   --sheet-hairline: rgb(255 255 255 / 14%);
   --surface-sunken: #0f0f0f;
-  /* 液态玻璃暗色覆盖（glass.md §1.1）：填充更透、模糊更大、颗粒更明显。 */
-  --glass-fill-top: 34%;
-  --glass-fill-bottom: 22%;
-  --glass-card-fill-top: 30%;
-  --glass-card-fill-bottom: 18%;
-  --glass-rim: 26%;
-  --glass-border: color-mix(in oklab, var(--ink) 22%, transparent);
-  --glass-grain: 4%;
-  --glass-blur: 22px;
-  --glass-refract-strength: 0.18;
-  --glass-refract-width: 0.18;
   --accent-warm: #ff7a45;
   --accent-blue: #6b9bff;
   /* 暗色暖橙：#c2410c 压深面板只有 3.3:1，换亮橙；白字压亮橙仅 2.26:1，故橙底用深字。 */
@@ -305,6 +478,17 @@ html.dark {
 }
 
 html {
+  /* 独立夜景与宿主深色模式共用色板，切换场景时无需改动全站主题。 */
+  --shadow-rgb: 0 0 0;
+  --shine-rgb: 255 255 255;
+  --glass-light-ink: var(--color-neutral-900);
+  --night-surface: #171717;
+  --night-ink: #fafafa;
+  --night-muted: #a3a3a3;
+  --night-accent: var(--night-ink);
+  --night-highlight: rgb(255 255 255 / 14%);
+  --night-line: rgb(255 255 255 / 15%);
+  --night-glass: color-mix(in srgb, var(--night-surface) 84%, transparent);
   background: var(--page-bg);
   color: var(--ink);
   scroll-behavior: smooth;
@@ -399,6 +583,10 @@ select {
   background: var(--surface);
 }
 
+main:has(.mhome__shell, .mpro__shell, .mgal__shell) {
+  background: var(--page-bg);
+}
+
 .safe-bottom {
   padding-bottom: calc(var(--mobile-nav-height) + var(--mobile-dock-inset) + env(safe-area-inset-bottom));
 }
@@ -410,7 +598,7 @@ select {
 .shell-fade-bottom {
   -webkit-mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - 84px), transparent 100%);
   mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - 84px), transparent 100%);
-  padding-bottom: calc(var(--mobile-nav-height) + var(--mobile-dock-inset));
+  padding-bottom: calc(var(--mobile-nav-height) + var(--mobile-dock-inset) + env(safe-area-inset-bottom) + 1.25rem);
 }
 
 /*
@@ -425,43 +613,9 @@ select {
 }
 
 .shell-fade-bottom--map {
-  padding-bottom: 124px;
-  /* 2026-11-17 用户 m00986「这里不要隐化了」：地图页抽屉最后一行是「叮叮车 / 校外公交」两个交通格，
-     84px 渐隐正好压在这一行上，读起来像半透明坏格。dock 已不透明（F-44）并且盖在这条带子上，
-     渐隐不再有任何遮挡价值 → 地图页只保 padding，不保 mask。 */
+  padding-bottom: 1rem;
   -webkit-mask-image: none;
   mask-image: none;
-}
-
-/*
- * The map is a viewport surface, not a page section. Keeping its height on
- * the main element reserves space below the sticky header. T-033 R2：底部不再
- * 减 nav + inset —— 那 62px 会变成 dock 下方的一条白底（用户 22:48「旧 dock 栏
- * 没删干净」）。地图铺到屏幕底，悬浮 dock 压在它上面。
- */
-main.map-page {
-  height: calc(100vh - var(--header-height));
-  min-height: 0;
-  overflow: hidden;
-  overscroll-behavior: none;
-}
-
-@supports (height: 100svh) {
-  main.map-page {
-    height: calc(100svh - var(--header-height));
-  }
-}
-
-@media (min-width: 768px) {
-  main.map-page {
-    height: calc(100vh - var(--header-height));
-  }
-
-  @supports (height: 100svh) {
-    main.map-page {
-      height: calc(100svh - var(--header-height));
-    }
-  }
 }
 
 .scrollbar-none {
@@ -589,35 +743,7 @@ main.map-page {
   }
 }
 
-/* .premium-card 与其 :hover、.glow-effect 在 app/ 已无任何组件引用（且 hover 值仍是旧绿），
-   T-019 修正轮整体删除（N3）；需要卡片描边时统一用 --line / --surface token。 */
-
-.premium-gradient-bg {
-  background: linear-gradient(135deg, #104830 0%, #166040 50%, #0d3c29 100%);
-  position: relative;
-  overflow: hidden;
-}
-
-.premium-gradient-bg::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: radial-gradient(circle at 80% 20%, rgba(251, 149, 51, 0.15) 0%, transparent 50%);
-  pointer-events: none;
-}
-
-/* ==========================================================================
-   配色候选 4 套 —— 学生自建站调性：现代、简洁、不成套的官方感。
-   参照的是当下工具类产品的配色语言（Linear 的冷灰、Geist 的纯黑白、Raycast 的
-   高对比点缀），而不是学校公文/录取通知书那种庄重配色。
-   - paper 白纸：无彩色，纯黑白灰，最克制
-   - mist  雾蓝：冷白底 + 一个克制的蓝，工具感
-   - cream 奶油：暖白底 + 深琥珀，像手账纸，最亲和
-   - berry 莓红：中性白 + 高饱和玫红，最跳、最年轻
-   默认 paper（首屏兜底见文件末尾 html:not([data-palette])）。覆盖中性层 + green 主色阶；success 语义色不动。
-   ========================================================================== */
-
-/* ---------- 1. paper 白纸：无彩色 ---------- */
+/* 每个注册配色分别定义明暗纸面、主色阶与文字色。 */
 html[data-palette='paper'] {
   --page-bg: #f4f4f5;
   --surface: #ffffff;
@@ -638,9 +764,9 @@ html[data-palette='paper'] {
 }
 html.dark[data-palette='paper'] {
   --page-bg: #0a0a0a;
-  --surface: #171717;
-  --ink: #fafafa;
-  --muted-ink: #a3a3a3;
+  --surface: var(--night-surface);
+  --ink: var(--night-ink);
+  --muted-ink: var(--night-muted);
   --glass-muted-ink: #d4d4d8;
   --line: #262626;
   --surface-sunken: #0f0f0f;
@@ -656,125 +782,7 @@ html.dark[data-palette='paper'] {
   --color-zinc-900: #171717;
 }
 
-/* ---------- 2. mist 雾蓝：冷白 + 克制的蓝 ---------- */
-html[data-palette='mist'] {
-  --page-bg: #e9eff7;
-  --surface: #f8fbff;
-  --ink: #14171c;
-  --muted-ink: #5b6472;
-  --glass-muted-ink: #454e5c;
-  --line: rgb(20 23 28 / 9%);
-  --surface-sunken: #eceff4;
-  --accent-warm: #b45309;
-  --accent-blue: #2c5bd9;
-  --color-green-50: #eff3fd;
-  --color-green-100: #dfe7fb;
-  --color-green-200: #c2d1f6;
-  --color-green-300: #9ab2ef;
-  --color-green-500: #2c5bd9;
-  --color-green-700: #1e3f99;
-  --color-green-900: #122758;
-}
-html.dark[data-palette='mist'] {
-  --page-bg: #0d1015;
-  --surface: #121821;
-  --ink: #e8ecf3;
-  --muted-ink: #94a0b3;
-  --glass-muted-ink: #c7d2e3;
-  --line: #232936;
-  --surface-sunken: #10141b;
-  --accent-warm: #e08a4f;
-  --accent-blue: #7ba0f5;
-  --color-green-50: #101a33;
-  --color-green-100: #16234a;
-  --color-green-200: #1e3066;
-  --color-green-300: #2b4384;
-  --color-green-500: #7ba0f5;
-  --color-green-700: #a5bffa;
-  --color-green-900: #cddafe;
-  --color-zinc-900: #121821;
-}
-
-/* ---------- 3. cream 奶油：暖白 + 深琥珀 ---------- */
-html[data-palette='cream'] {
-  --page-bg: #f4ebdd;
-  --surface: #fdf8ef;
-  --ink: #1b1917;
-  --muted-ink: #6f6760;
-  --glass-muted-ink: #554d47;
-  --line: rgb(27 25 23 / 9%);
-  --surface-sunken: #f2ede4;
-  --accent-warm: #b45309;
-  --accent-blue: #3f5f8f;
-  --color-green-50: #fdf3e7;
-  --color-green-100: #fae6cc;
-  --color-green-200: #f2cfa4;
-  --color-green-300: #e6b478;
-  --color-green-500: #ab4f09;
-  --color-green-700: #8a3f08;
-  --color-green-900: #542705;
-}
-html.dark[data-palette='cream'] {
-  --page-bg: #131110;
-  --surface: #201a14;
-  --ink: #f2ede6;
-  --muted-ink: #a89f96;
-  --glass-muted-ink: #d8cfc6;
-  --line: #2b2724;
-  --surface-sunken: #171412;
-  --accent-warm: #e8a15a;
-  --accent-blue: #93aecd;
-  --color-green-50: #2a1c10;
-  --color-green-100: #3a2716;
-  --color-green-200: #553920;
-  --color-green-300: #734d2b;
-  --color-green-500: #e8a15a;
-  --color-green-700: #f2bd8c;
-  --color-green-900: #fbdcc2;
-  --color-zinc-900: #201a14;
-}
-
-/* ---------- 4. berry 莓红：中性白 + 高饱和玫红 ---------- */
-html[data-palette='berry'] {
-  --page-bg: #f7ebef;
-  --surface: #fdf5f7;
-  --ink: #1a1217;
-  --muted-ink: #6d626a;
-  --glass-muted-ink: #564b53;
-  --line: rgb(26 18 23 / 9%);
-  --surface-sunken: #f6f0f3;
-  --accent-warm: #b45309;
-  --accent-blue: #1f5fd0;
-  --color-green-50: #fff1f4;
-  --color-green-100: #ffe0e7;
-  --color-green-200: #ffc2d0;
-  --color-green-300: #ff9db4;
-  --color-green-500: #d01b43;
-  --color-green-700: #be123c;
-  --color-green-900: #881337;
-}
-html.dark[data-palette='berry'] {
-  --page-bg: #121013;
-  --surface: #1e171b;
-  --ink: #f6eef1;
-  --muted-ink: #a89aa1;
-  --glass-muted-ink: #d9ccd3;
-  --line: #2b242a;
-  --surface-sunken: #161316;
-  --accent-warm: #e8a15a;
-  --accent-blue: #7ba0f5;
-  --color-green-50: #2e1018;
-  --color-green-100: #42151f;
-  --color-green-200: #5d1c2b;
-  --color-green-300: #83243a;
-  --color-green-500: #fb7185;
-  --color-green-700: #fda4af;
-  --color-green-900: #fecdd3;
-  --color-zinc-900: #1e171b;
-}
-
-/* 默认配色 = paper 白纸（2026-11-14 用户确认：只留四套，极光紫舍弃）。
-   :root 仍是 palette 之前的旧基线值，boot script 设置 data-palette 之前（SSR 首屏）由这里兜住。 */
+/* 首屏脚本执行前使用默认纸面。 */
 html:not([data-palette]) {
   --page-bg: #f4f4f5;
   --surface: #ffffff;
@@ -795,9 +803,9 @@ html:not([data-palette]) {
 }
 html.dark:not([data-palette]) {
   --page-bg: #0a0a0a;
-  --surface: #171717;
-  --ink: #fafafa;
-  --muted-ink: #a3a3a3;
+  --surface: var(--night-surface);
+  --ink: var(--night-ink);
+  --muted-ink: var(--night-muted);
   --glass-muted-ink: #d4d4d8;
   --line: #262626;
   --surface-sunken: #101010;
@@ -814,7 +822,7 @@ html.dark:not([data-palette]) {
 }
 
 /* 补全 green 阶梯：组件里 dark:text-green-400 / bg-green-600+text-white / bg-green-950
-   必须落到本主题的颜色，否则会漏出 Tailwind 默认绿（白纸/雾蓝主题里尤其明显）。 */
+   必须落到本主题的颜色，否则会漏出 Tailwind 默认绿。 */
 html[data-palette='paper'] {
   --color-green-400: #6e6e6e;
   --color-green-600: #0a0a0a;
@@ -826,42 +834,6 @@ html.dark[data-palette='paper'] {
   --color-green-600: #3f3f3f;
   --color-green-800: #ffffff;
   --color-green-950: #0f0f0f;
-}
-html[data-palette='mist'] {
-  --color-green-400: #4168bb;
-  --color-green-600: #2449b8;
-  --color-green-800: #1a3478;
-  --color-green-950: #0f1c3f;
-}
-html.dark[data-palette='mist'] {
-  --color-green-400: #7ba0f5;
-  --color-green-600: #2f5fd0;
-  --color-green-800: #dbe6fe;
-  --color-green-950: #0a1220;
-}
-html[data-palette='cream'] {
-  --color-green-400: #8d602b;
-  --color-green-600: #98450a;
-  --color-green-800: #6d3106;
-  --color-green-950: #2e1403;
-}
-html.dark[data-palette='cream'] {
-  --color-green-400: #e8a15a;
-  --color-green-600: #a46729;
-  --color-green-800: #fae2c8;
-  --color-green-950: #120d09;
-}
-html[data-palette='berry'] {
-  --color-green-400: #ac4a63;
-  --color-green-600: #c4163d;
-  --color-green-800: #9f1239;
-  --color-green-950: #4c0519;
-}
-html.dark[data-palette='berry'] {
-  --color-green-400: #fb7185;
-  --color-green-600: #c81e4a;
-  --color-green-800: #ffe4e6;
-  --color-green-950: #170a0e;
 }
 html:not([data-palette]) {
   --color-green-400: #6e6e6e;
@@ -881,7 +853,7 @@ zinc 阶梯用的是 Tailwind 默认值，400/500 两档是给浅底设计的深
 全站 3000+ 处 dark:text-zinc-400/500 压到 #17 / #201a14 这类深底上只有 2.3–2.7:1，
 暗色下一次要文字直接糊成一片。这里只提亮 400/500 这两个「文字档」到 6:1 以上；
 600–950 不动——它们多数当背景、描边、分割线用，提亮会把卡片和边框翻白。
-四套 palette 块都不重定义 zinc，所以一个 html.dark 覆盖四套暗色，无需逐套复制。 */
+各配色 块都不重定义 zinc，所以一个 html.dark 覆盖全部暗色，无需逐套复制。 */
 html.dark {
   --color-zinc-400: #a3a3ac;
   --color-zinc-500: #b0b0b9;
