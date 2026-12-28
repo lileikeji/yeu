@@ -110,6 +110,7 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
     'landmarks/basketball_slate.glb.gz': 'ba549a58e2dd9c6fd27eae8ff858ca17f74b0c30ae0089a03cb14cd6e4fa2c1b',
     'landmarks/basketball_south.glb.gz': '378989d0803f80d56d142ae379889ccad91b6ee9b7ef8cbdadf51b5365fc0e7f',
     'landmarks/bay_dorm_east.glb.gz': 'fd5d62b5d78adefdc96e0f8b411aa151bd477b2e3d993b1baf798c6cdb940227',
+    'landmarks/beiyuan_canteen_stairs.glb.gz': '83b6cd46cb30a8cd110fb622cfb1dfa1e3127597e8a7cfc1772c7920289c8873',
     'landmarks/bike_shed_106.glb.gz': '6117e70ef893aeaffb978c3ca759c30fe2a003bc6d3289d2604281f1d4cdd346',
     'landmarks/bike_shed_67.glb.gz': '3fe58b11f5800792daa1f451e792952eb6c087b2fb20f04baa0ad7c35b8122ad',
     'landmarks/bike_shed_75.glb.gz': '40ae09308aa7df93951cfebd41ed9ddcdbb1da4fe460c72021653089355bde0b',
@@ -123,6 +124,7 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
     'landmarks/ceremonial_garden.glb.gz': 'c2e901e071ce9929fff48f4a6365f5fa9aa9f395d466cade21b857bf7f9d4717',
     'landmarks/changan_hall.glb.gz': 'bfb1d76c61ff4302fcce0bf0281eeb55871bd88f23b5a3203b37e1089c53506b',
     'landmarks/changchun_hall.glb.gz': 'a93238fec642dc5869748c9293b7a8a4e1e891c1056577ab9bc29b210e587132',
+    'landmarks/court_29_30_walk.glb.gz': '6e1740a0388fdfd93a497c3b9e98cf55acaba02150f7b544e4652c5b89afab1c',
     'landmarks/dorm_bay.glb.gz': '0e8bfdce3bb36c59452e5c1d18d5f2da6d1e54659f3ee2836c05be64e8228fed',
     'landmarks/dorm_new_68.glb.gz': '339b163c89f7f817894b65e433e6460edc2ed426bdd170e007fd370f63859a91',
     'landmarks/dorm_new_70.glb.gz': 'c9d3998ecbc25b483d57f647028d3d331d6423d4e2a14e5ad93507476b8ff107',
@@ -147,7 +149,10 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
     'landmarks/girls_bay_courts.glb.gz': '34e4a4f4ec21aa09f390ccc538b332bc40139552e36efee380ca3c6240feeb96',
     'landmarks/girls_dorm_gatehouse.glb.gz': '4811feb2e412497e286ec40c53f62e48fbc216ce6f03181aeaa169f191c5af51',
     'landmarks/gonghe_hall.glb.gz': '578e308ab632d99e08405d1bf02f57c567d3202d026397dba7d0283d2367bf39',
+    'landmarks/hechang_bridge_stairs.glb.gz': '2aa543d46b581dec0548bb9705a7ae0c2455dbefe6bf5f0ab15c3230a1577672',
     'landmarks/hechang_north.glb.gz': '6c1b27739bff63845358a58e7da97f921d701d32f885bc2911bd5f9d4c457d77',
+    'landmarks/hechang_parking_lanes.glb.gz': 'fd984aa539071450edb0eb9a2fdde80a44a2af776bc732d5e2ebac39b8156887',
+    'landmarks/hillside_archway_pavilions.glb.gz': '360dfdbc467a3d1df076353c236e2b33ae3e77ad1aa0a1746ce63f6b080c9dd5',
     'landmarks/info_center.glb.gz': '78d140fd17456b942e3a6575b528cfa2fa645cb5a35866756457aad81171f75c',
     'landmarks/jilong_hall.glb.gz': '35e2cbc28bdd93f02c04c5769867b0a3f515b28769ff5b24ce945bffb3ba6b59',
     'landmarks/lakeside_annex.glb.gz': 'a50b9286ff8fc40b10044dcc84f1354cc1709e2ac21f7fbe4bcbd04ec059b732',
@@ -157,9 +162,11 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
     'landmarks/library.glb.gz': '971135e05b679d8697573f0edcfff044b6942f28da657fd25f7da055f9578662',
     'landmarks/library_entry_stones.glb.gz': 'c6ebe37f33be89b38f60d1603bccbff3fd9305f7f93786bef5b58b2e96b796d7',
     'landmarks/library_parterre.glb.gz': '3bc8ff3793c90e92dbbcf943ec8d0d84d1a502b74da1d4ef2fb62bac6163d3ab',
+    'landmarks/living_court_canopy.glb.gz': '311cfbb913dfe4d49caba49d94d608a4dbe84ceb1c96e3ce733468235cfea0b4',
     'landmarks/main_hall_entry_stones.glb.gz': 'cfba16f22acac64ca2a6a7d9d6d72c407f538b7b96731acbe615585c9d963e72',
     'landmarks/main_plaza_bougainvillea.glb.gz': 'bb34f6e5ad4e7297933ab64b1dcbde3c21642e390ae2e7f2597cc28e686e5974',
     'landmarks/nanyang_hall.glb.gz': '7beb1716e96812fd31c410896e6b61a0e4d7f0b93950aeb92972227a85d81165',
+    'landmarks/new_lakefront_boulevard.glb.gz': 'ee9fa26cf41c0c3f32c8866ca5816343da62c3e8e9af6b1b0bec07d2fe86c608',
     'landmarks/new_street_26_2f.glb.gz': 'e3caa8b4bc387fb3c1b43283cb2beb14784e60d5186f1873ec1151a81d33ee07',
     'landmarks/new_street_37_2f.glb.gz': '47fb75dcbbef786ad2f43bcec9441989af1290ae875e2372cbd1dc2a3e823f79',
     'landmarks/new_street_49_2f.glb.gz': '7fc7bbeff72384c630e197884ab782b0aa3bb85761614524bc4436bd9dffe305',
@@ -172,10 +179,12 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
     'landmarks/north_canteen.glb.gz': '34208a69de812730938149655d6c103f074954fb072db3db6da4033064f29f69',
     'landmarks/north_track_field.glb.gz': '20f55a7491b2e28588dff9468e930a9325a71753332912f6160febaed6a7d5e8',
     'landmarks/old_admin.glb.gz': 'efdb81e6602176f2f667e6f867790692d048a477e44f87b4fa8d6bc4de6426da',
+    'landmarks/old_core_granite_walk.glb.gz': '8b0fc5bd45aab2fbb5c415d33ff9a477d61a1bf0169b95d66b6d0d1bc08f01ae',
     'landmarks/old_dorm_east.glb.gz': '545c7fe2d5e396f09f82a3c736a7b94cca26fc4f6cbc7bd8464d16aa796f166d',
     'landmarks/old_dorm_waterside.glb.gz': 'aaf9392a5b88d43aa9a31c4d00b913e43fe760e549dcbaf7691e72ac8f9d45ba',
     'landmarks/old_faculty_tower.glb.gz': '86dce3c9c0e8b9a0564fdea4bbb86d3ec07751b2f9d9479fe858363983987f58',
     'landmarks/old_hechang_trefoil.glb.gz': 'c3c1ed080aa45b00f71a25cdb029ba53be795e0033e60dc21759740d049e4926',
+    'landmarks/old_lakeside_drive.glb.gz': 'ff7b4da3b4cf6f6a37463399c17802f903c4e658a7ed69883a5bfbb6d62f92bc',
     'landmarks/old_library.glb.gz': '984444bafcf2d77be401a53e8181f6fc5729a1d3d99d557fce20c9f12aaf9b78',
     'landmarks/old_street_1_1.glb.gz': 'c1dfbf51d8b347eb111896ede537a4954a7db5181a0dc6c26c768fcc2d3532ed',
     'landmarks/old_street_1_2.glb.gz': 'a6ece2ad51b45c608a3fa9e8f67de928a5a69bdd516af606416b76a791d87977',
@@ -184,6 +193,7 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
     'landmarks/old_street_4_1.glb.gz': '4cb04c9950ea8308fc095ff0f2225ea61274f5607b7b6ba341ff8d01bec55117',
     'landmarks/old_street_4_2.glb.gz': '57e67e948f0fcccfc05acd2a877e3568dda8bddf40f6402a641126c0c4f2d176',
     'landmarks/old_street_south.glb.gz': 'a00e063bb0d126388e26d458b37ccd2db041d6551e636208bc86c0b653597361',
+    'landmarks/puzhao_admin_apron.glb.gz': '97cb13c7a5c188a02a3e90709563c29a2b5dc9b2f80740b22eb55341524c3f96',
     'landmarks/puzhao_auditorium.glb.gz': '3d927afe77241d6003a6c51f669f287de1059066000fcc60d5f61e5d43aae039',
     'landmarks/puzhao_bridge.glb.gz': '47e4de3d6aaaf40ef4cbfa5c64e24a42fb24ee5457195059c539267be578e9b5',
     'landmarks/puzhao_courtyard.glb.gz': '5d262af7f72fe8f31fc0a30ad26ef75a655c124c020dc951ef8d2baad984cfee',
@@ -193,6 +203,7 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
     'landmarks/river_pavilion.glb.gz': 'a2ab623546fd34567393aab1cd42702d9ad42dccd993e03d0e24cb6fcc764c97',
     'landmarks/roadshow_hall.glb.gz': 'aedabaf2c1cfca5b6b11908eb6f3ab66dc47a214c81a8ae95f87c5b5a6ea2a24',
     'landmarks/roadshow_recycling_hydrant.glb.gz': '549366b247b1dee0562253359eeaf80b0ae6a9d0e10a678895cb419710b4600c',
+    'landmarks/roadshow_roadside_hedge.glb.gz': 'c1e72b9d0ff598d946b8216ac4dadf4d14891c15e12b5374e1a59392be097017',
     'landmarks/school_blue_annex.glb.gz': '3218ec5e60ffc5d88051c650804a857ecc030c1c28d9668daf485663e986848d',
     'landmarks/school_blue_gym.glb.gz': '7d7d67ca3af56cbd58d3dc14eb837edf15c774ea4c55e65d608a032805793d59',
     'landmarks/school_court_gallery.glb.gz': '21e1c7f965be4ea8de1dec45fe6a30d4f41718ef6e6821fc88f33d69d5d492d2',
@@ -239,9 +250,11 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
     'landmarks/west_strip_80.glb.gz': '2b4ac29998151be6e9a307b8823ff482f67402ea2c8fb8f3a42ae7f923227335',
     'landmarks/west_strip_86.glb.gz': '70c863fa65553eb69d71e288625c1b29cf1d052f77ce326e68709a26ea7a5e86',
     'landmarks/xiangxian_hall.glb.gz': '8e81d321b21040374e0a51e87cd08c6f0e519941822d68f1e218ef1dd2732bd9',
+    'landmarks/xiangxian_road_bridge.glb.gz': 'e78bce18122680c7082e962353b06342032c926b2a2dc3619aa51ff0ba59a965',
     'landmarks/yangen_lake_embankment.glb.gz': 'c84e48ec217a1ab939a0c62a143cfb0163c876c3d61629a6a695d62a6ff0ec1a',
     'landmarks/yangen_lake_railings.glb.gz': 'b39f4b8195bd9b7a593e01dc3ff023bdf3ad23e741998490d19f7b770ea3ecb5',
     'landmarks/yangen_pavilion.glb.gz': '0140b09e98ac3f16795c3ebb4865151762f07a3164c33a5bbaede818d4445b98',
+    'landmarks/yangen_plinth_courts.glb.gz': '4e1952867f5ade232b6d2d95ee77d08f914db9c3bb05c2c8bc995fd442d3d30f',
     'landmarks/yongan_hall.glb.gz': 'f13cdd6b89afbbc7dafb822e6a22adfc643a31f77e655d50d53a406c10614191',
     'landmarks/yongfu_hall.glb.gz': '9a38c90cace94b7e2c8d63fbc46250218942ab231a26c0725d54ca64a5b8b7e9',
     'landmarks/zechuan_center.glb.gz': '007d74363c0db916f5ad8841dd1290cb2e83e7527abf56730610e715c7f486de',
@@ -251,13 +264,13 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
     'south/lights.json': '2d4a57319854471a6c115356cfc450aa16d5a5e9596f2c8f4af49c9ecfc25ec8',
     'south/south.glb.gz': '4cd8a8373bf6aa25da22ba80502f2c3ba22b3d0f41d81da1cfb46d1a8374ee17'
   }
-  assert.equal(Object.keys(hashes).length, 158)
+  assert.equal(Object.keys(hashes).length, 171)
   const south = readFileSync(root + 'south/south.js', 'utf8')
   const specs = runInNewContext(south.split('const landmarkSpecs=')[1]!.split('\n  ]')[0] + ']') as { id: string, file: string }[]
-  assert.equal(specs.length, 290)
-  assert.equal(new Set(specs.map(s => s.id)).size, 290)
+  assert.equal(specs.length, 305)
+  assert.equal(new Set(specs.map(s => s.id)).size, 305)
   const packages = Object.keys(hashes).filter(name => name.startsWith('landmarks/'))
-  assert.equal(packages.length, 144)
+  assert.equal(packages.length, 157)
   assert.deepEqual([...new Set(specs.map(s => 'landmarks/' + s.file))].sort(), packages)
   for (const [file, hash] of Object.entries(hashes)) {
     const data = readFileSync(root + file)
@@ -266,8 +279,8 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
   }
   // 两个入口的机器可读清单均需覆盖发布脚本中的全部对象。
   for (const entry of [page, south]) {
-    const release = entry.match(/\/\* campus-objects v8r72 (\[.*?\]) \*\//)
-    assert.ok(release, '缺少 v8r72 对象清单')
+    const release = entry.match(/\/\* campus-objects v8r73 (\[.*?\]) \*\//)
+    assert.ok(release, '缺少 v8r73 对象清单')
     assert.deepEqual(JSON.parse(release[1]!), Object.keys(hashes))
   }
   for (const script of ['scripts/optimize-campus-v8.mjs', 'scripts/warm-cdn.sh']) {
@@ -278,14 +291,14 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
 
 test('第 55 轮航拍、湖面、路网和南门使用同一不可变资源目录', () => {
   for (const folder of ['assets', 'south']) {
-    assert.ok(page.includes(`https://cdn.huiliyill.cn/campus-3d/v8r72/${folder}/`))
+    assert.ok(page.includes(`https://cdn.huiliyill.cn/campus-3d/v8r73/${folder}/`))
   }
-  assert.ok(page.includes('./south/south.js?v=v8r72'))
+  assert.ok(page.includes('./south/south.js?v=v8r73'))
   assert.ok(page.includes("['outside','landscape','grade','street43','aerial55','lake55'].map(loadPack)"))
   assert.ok(page.includes('new Pr("aerial55",aerial)'))
   const aerial = inflateSync(readFileSync(root + 'assets/aerial55.bin'))
   assert.equal(JSON.parse(aerial.subarray(4, 4 + aerial.readUInt32LE()).toString()).uses.length, 43)
-  assert.ok(readFileSync(root + 'south/south.js', 'utf8').includes('v8r72'))
+  assert.ok(readFileSync(root + 'south/south.js', 'utf8').includes('v8r73'))
   assert.ok(page.includes('new Pr("street43",street)'))
   const street = inflateSync(readFileSync(root + 'assets/street43.bin'))
   const header = JSON.parse(street.subarray(4, 4 + street.readUInt32LE()).toString())
