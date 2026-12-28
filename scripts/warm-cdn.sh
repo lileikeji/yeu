@@ -111,15 +111,20 @@ list_static() {
     landmarks/girls_dorm_gatehouse.glb.gz
     landmarks/gonghe_hall.glb.gz
     landmarks/gonghe_playground_stairs_gallery.glb.gz
+    landmarks/gonghe_trackside_apron.glb.gz
     landmarks/hechang_bridge_stairs.glb.gz
+    landmarks/hechang_glazed_lobby.glb.gz
     landmarks/hechang_junction_dropoff.glb.gz
     landmarks/hechang_north.glb.gz
     landmarks/hechang_parking_lanes.glb.gz
     landmarks/hillside_archway_pavilions.glb.gz
     landmarks/info_center.glb.gz
+    landmarks/info_center_lintel_steps.glb.gz
     landmarks/jilong_eaves_beasts.glb.gz
     landmarks/jilong_hall.glb.gz
+    landmarks/jilong_inner_windows_piers.glb.gz
     landmarks/jilong_roof_ridges_balustrade.glb.gz
+    landmarks/jilong_upper_road_corner.glb.gz
     landmarks/lakeside_annex.glb.gz
     landmarks/lakeside_forecourt.glb.gz
     landmarks/lakeside_semicircle_plaza.glb.gz
@@ -161,10 +166,12 @@ list_static() {
     landmarks/old_street_4_1.glb.gz
     landmarks/old_street_4_2.glb.gz
     landmarks/old_street_south.glb.gz
+    landmarks/old_track_apron_sandpits.glb.gz
     landmarks/puzhao_admin_apron.glb.gz
     landmarks/puzhao_auditorium.glb.gz
     landmarks/puzhao_bridge.glb.gz
     landmarks/puzhao_courtyard.glb.gz
+    landmarks/puzhao_courtyard_garden_mep.glb.gz
     landmarks/puzhao_entry_stones.glb.gz
     landmarks/rainbow_bridge.glb.gz
     landmarks/residence_coaches.glb.gz
@@ -198,6 +205,8 @@ list_static() {
     landmarks/shunan_hall.glb.gz
     landmarks/south_bank_dorm.glb.gz
     landmarks/south_bank_track.glb.gz
+    landmarks/south_gate_palm_refined.glb.gz
+    landmarks/south_gate_purple_shrubs.glb.gz
     landmarks/south_gate_turnstile.glb.gz
     landmarks/south_rear_5f.glb.gz
     landmarks/south_stadium_bench_board.glb.gz
@@ -206,6 +215,8 @@ list_static() {
     landmarks/sports_center.glb.gz
     landmarks/stadium_stands.glb.gz
     landmarks/staff_turnover_dorm.glb.gz
+    landmarks/stand_top_curb_grates.glb.gz
+    landmarks/stand_top_nanyang_gutter.glb.gz
     landmarks/third_zone_signpost_slope.glb.gz
     landmarks/west_bay_a.glb.gz
     landmarks/west_bay_c.glb.gz
@@ -225,21 +236,24 @@ list_static() {
     landmarks/yangen_lake_railings.glb.gz
     landmarks/yangen_pavilion.glb.gz
     landmarks/yangen_plinth_courts.glb.gz
+    landmarks/yangen_roof_ac_unit.glb.gz
     landmarks/yangen_roof_mep_waterproof.glb.gz
     landmarks/yangen_stadium_side_wings.glb.gz
     landmarks/yongan_hall.glb.gz
     landmarks/yongfu_hall.glb.gz
     landmarks/zechuan_center.glb.gz
+    landmarks/zechuan_double_column_portico.glb.gz
     landmarks/zechuan_entry_stones.glb.gz
     landmarks/zechuan_lake_pavilion.glb.gz
     landmarks/zechuan_overlook.glb.gz
+    landmarks/zechuan_roof_machine_house.glb.gz
     south/lights.json
     south/south.glb.gz
   )
   cdn="$(grep -oE 'https://cdn\.huiliyill\.cn/campus-3d/v8r[0-9]+' "$dir/index.html" | sort -u)"
-  [[ "$cdn" == 'https://cdn.huiliyill.cn/campus-3d/v8r74' ]] || { echo '校园资源版本与 v8r74 不匹配' >&2; return 1; }
+  [[ "$cdn" == 'https://cdn.huiliyill.cn/campus-3d/v8r75' ]] || { echo '校园资源版本与 v8r75 不匹配' >&2; return 1; }
   for file in "${objects[@]}"; do
-    [[ -s "$dir/$file" ]] || { echo "缺少 v8r74 分包 $file" >&2; return 1; }
+    [[ -s "$dir/$file" ]] || { echo "缺少 v8r75 分包 $file" >&2; return 1; }
     printf '%s/%s\n' "$cdn" "$file"
   done
   printf '%s/south/south.js?v=%s\n' "$dir" "${cdn##*/}"

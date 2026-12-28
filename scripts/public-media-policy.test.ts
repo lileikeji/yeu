@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { join, resolve } from 'node:path'
 import test from 'node:test'
 
 const MAX_PUBLIC_RASTER_BYTES = 256 * 1024
@@ -36,6 +37,15 @@ test('public raster images stay below the direct-delivery budget', () => {
   assert.ok(rasterFiles.length > 0)
   for (const relativePath of rasterFiles) {
     const bytes = statSync(resolve(publicRoot, relativePath)).size
+    if (relativePath === join('campus-3d', 'v8', 'assets', 'radar.webp')) {
+      // 游戏雷达仅在首次进入游戏时下载，固定已验收的纹理和加载时机。
+      const page = readFileSync(resolve(publicRoot, 'campus-3d/v8/index.html'), 'utf8')
+      assert.match(page, /function enter\(\)\{\s*if \(!models\) \$\('playPlan'\)\.setAttribute\('href', assetRoot \+ 'radar\.webp'\)/)
+      assert.equal(bytes, 372474)
+      assert.equal(createHash('sha256').update(readFileSync(resolve(publicRoot, relativePath))).digest('hex'),
+        'd88cc17b04723b9777a6c865e76145aac7e53df2a644857a000b4f2297773a8b')
+      continue
+    }
     assert.ok(
       bytes <= MAX_PUBLIC_RASTER_BYTES,
       `${relativePath} is ${bytes} bytes; generate a thumbnail or use an explicit media loading strategy`

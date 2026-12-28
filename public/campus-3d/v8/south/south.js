@@ -1,10 +1,10 @@
-/* campus-objects v8r74 ["assets/aerial55.bin","assets/atlas.texture","assets/fold29.texture","assets/grade.bin","assets/interior.bin","assets/lake55.bin","assets/landscape.bin","assets/outside.bin","assets/radar.webp","assets/road29.texture","assets/street43.bin","assets/survey28.texture","landmarks/admin_center.glb.gz","landmarks/basketball_compact.glb.gz","landmarks/basketball_school.glb.gz","landmarks/basketball_slate.glb.gz","landmarks/basketball_south.glb.gz","landmarks/bay_dorm_east.glb.gz","landmarks/beiyuan_canteen_stairs.glb.gz","landmarks/bike_shed_106.glb.gz","landmarks/bike_shed_67.glb.gz","landmarks/bike_shed_75.glb.gz","landmarks/bike_shed_82.glb.gz","landmarks/bike_shed_90.glb.gz","landmarks/bike_shed_98.glb.gz","landmarks/campus_crosswalks.glb.gz","landmarks/campus_gate.glb.gz","landmarks/campus_parking_fleet.glb.gz","landmarks/campus_street_furniture.glb.gz","landmarks/ceremonial_garden.glb.gz","landmarks/changan_hall.glb.gz","landmarks/changan_roof_windows_antennas.glb.gz","landmarks/changchun_hall.glb.gz","landmarks/chuangye_junction_stairs.glb.gz","landmarks/court_29_30_walk.glb.gz","landmarks/dorm_bay.glb.gz","landmarks/dorm_new_68.glb.gz","landmarks/dorm_new_70.glb.gz","landmarks/dorm_old_court_43.glb.gz","landmarks/dorm_old_court_52.glb.gz","landmarks/dorm_old_court_slope.glb.gz","landmarks/dorm_old_river.glb.gz","landmarks/east_beam_bridge.glb.gz","landmarks/east_block_court.glb.gz","landmarks/east_block_gable.glb.gz","landmarks/east_block_garden.glb.gz","landmarks/east_block_ridge.glb.gz","landmarks/east_block_tall.glb.gz","landmarks/east_block_terrace.glb.gz","landmarks/east_block_veranda.glb.gz","landmarks/east_canteen.glb.gz","landmarks/east_river_dorm_paths.glb.gz","landmarks/faculty_tower.glb.gz","landmarks/football_seven.glb.gz","landmarks/foundation_stadium.glb.gz","landmarks/gate_15.glb.gz","landmarks/girls_bay_courts.glb.gz","landmarks/girls_dorm_gatehouse.glb.gz","landmarks/gonghe_hall.glb.gz","landmarks/gonghe_playground_stairs_gallery.glb.gz","landmarks/hechang_bridge_stairs.glb.gz","landmarks/hechang_junction_dropoff.glb.gz","landmarks/hechang_north.glb.gz","landmarks/hechang_parking_lanes.glb.gz","landmarks/hillside_archway_pavilions.glb.gz","landmarks/info_center.glb.gz","landmarks/jilong_eaves_beasts.glb.gz","landmarks/jilong_hall.glb.gz","landmarks/jilong_roof_ridges_balustrade.glb.gz","landmarks/lakeside_annex.glb.gz","landmarks/lakeside_forecourt.glb.gz","landmarks/lakeside_semicircle_plaza.glb.gz","landmarks/lakeside_theater.glb.gz","landmarks/library.glb.gz","landmarks/library_entry_stones.glb.gz","landmarks/library_parterre.glb.gz","landmarks/living_court_canopy.glb.gz","landmarks/main_hall_entry_stones.glb.gz","landmarks/main_plaza_bougainvillea.glb.gz","landmarks/nanyang_arc_track_details.glb.gz","landmarks/nanyang_hall.glb.gz","landmarks/new_lakefront_boulevard.glb.gz","landmarks/new_street_26_2f.glb.gz","landmarks/new_street_37_2f.glb.gz","landmarks/new_street_49_2f.glb.gz","landmarks/new_street_50_4f.glb.gz","landmarks/new_street_56_2f.glb.gz","landmarks/new_street_60_2f.glb.gz","landmarks/new_street_70_2f.glb.gz","landmarks/new_street_70_3f.glb.gz","landmarks/new_street_70_4f.glb.gz","landmarks/north_canteen.glb.gz","landmarks/north_track_battered_wall.glb.gz","landmarks/north_track_field.glb.gz","landmarks/north_track_wall_coping_shrubs.glb.gz","landmarks/old_admin.glb.gz","landmarks/old_core_granite_walk.glb.gz","landmarks/old_dorm_east.glb.gz","landmarks/old_dorm_waterside.glb.gz","landmarks/old_faculty_tower.glb.gz","landmarks/old_hechang_trefoil.glb.gz","landmarks/old_lakeside_drive.glb.gz","landmarks/old_library.glb.gz","landmarks/old_street_1_1.glb.gz","landmarks/old_street_1_2.glb.gz","landmarks/old_street_2_1.glb.gz","landmarks/old_street_3_1.glb.gz","landmarks/old_street_4_1.glb.gz","landmarks/old_street_4_2.glb.gz","landmarks/old_street_south.glb.gz","landmarks/puzhao_admin_apron.glb.gz","landmarks/puzhao_auditorium.glb.gz","landmarks/puzhao_bridge.glb.gz","landmarks/puzhao_courtyard.glb.gz","landmarks/puzhao_entry_stones.glb.gz","landmarks/rainbow_bridge.glb.gz","landmarks/residence_coaches.glb.gz","landmarks/river_pavilion.glb.gz","landmarks/roadshow_hall.glb.gz","landmarks/roadshow_recycling_hydrant.glb.gz","landmarks/roadshow_roadside_hedge.glb.gz","landmarks/school_blue_annex.glb.gz","landmarks/school_blue_gym.glb.gz","landmarks/school_court_gallery.glb.gz","landmarks/school_court_wing.glb.gz","landmarks/school_fence.glb.gz","landmarks/school_grove.glb.gz","landmarks/school_lake_42.glb.gz","landmarks/school_lake_48.glb.gz","landmarks/school_lake_56.glb.gz","landmarks/school_lake_white.glb.gz","landmarks/school_red_roof.glb.gz","landmarks/school_red_sidehall.glb.gz","landmarks/school_south_court_east.glb.gz","landmarks/school_south_court_gallery.glb.gz","landmarks/school_south_court_west.glb.gz","landmarks/school_track.glb.gz","landmarks/school_trefoil_hall.glb.gz","landmarks/school_twin_long.glb.gz","landmarks/school_twin_north.glb.gz","landmarks/school_twin_short.glb.gz","landmarks/school_twin_south.glb.gz","landmarks/security_office.glb.gz","landmarks/shunan_bend_stairs_wall.glb.gz","landmarks/shunan_hall.glb.gz","landmarks/south_bank_dorm.glb.gz","landmarks/south_bank_track.glb.gz","landmarks/south_gate_turnstile.glb.gz","landmarks/south_rear_5f.glb.gz","landmarks/south_stadium_bench_board.glb.gz","landmarks/south_street_6f.glb.gz","landmarks/south_street_7f.glb.gz","landmarks/sports_center.glb.gz","landmarks/stadium_stands.glb.gz","landmarks/staff_turnover_dorm.glb.gz","landmarks/third_zone_signpost_slope.glb.gz","landmarks/west_bay_a.glb.gz","landmarks/west_bay_c.glb.gz","landmarks/west_bay_causeway.glb.gz","landmarks/west_canteen.glb.gz","landmarks/west_canteen_gate16_island.glb.gz","landmarks/west_gate_street_paving.glb.gz","landmarks/west_pond_walk.glb.gz","landmarks/west_reservoir_walk.glb.gz","landmarks/west_strip_157.glb.gz","landmarks/west_strip_61.glb.gz","landmarks/west_strip_80.glb.gz","landmarks/west_strip_86.glb.gz","landmarks/xiangxian_hall.glb.gz","landmarks/xiangxian_road_bridge.glb.gz","landmarks/yangen_lake_embankment.glb.gz","landmarks/yangen_lake_railings.glb.gz","landmarks/yangen_pavilion.glb.gz","landmarks/yangen_plinth_courts.glb.gz","landmarks/yangen_roof_mep_waterproof.glb.gz","landmarks/yangen_stadium_side_wings.glb.gz","landmarks/yongan_hall.glb.gz","landmarks/yongfu_hall.glb.gz","landmarks/zechuan_center.glb.gz","landmarks/zechuan_entry_stones.glb.gz","landmarks/zechuan_lake_pavilion.glb.gz","landmarks/zechuan_overlook.glb.gz","south/lights.json","south/south.glb.gz"] */
+/* campus-objects v8r75 ["assets/aerial55.bin","assets/atlas.texture","assets/fold29.texture","assets/grade.bin","assets/interior.bin","assets/lake55.bin","assets/landscape.bin","assets/outside.bin","assets/radar.webp","assets/road29.texture","assets/street43.bin","assets/survey28.texture","landmarks/admin_center.glb.gz","landmarks/basketball_compact.glb.gz","landmarks/basketball_school.glb.gz","landmarks/basketball_slate.glb.gz","landmarks/basketball_south.glb.gz","landmarks/bay_dorm_east.glb.gz","landmarks/beiyuan_canteen_stairs.glb.gz","landmarks/bike_shed_106.glb.gz","landmarks/bike_shed_67.glb.gz","landmarks/bike_shed_75.glb.gz","landmarks/bike_shed_82.glb.gz","landmarks/bike_shed_90.glb.gz","landmarks/bike_shed_98.glb.gz","landmarks/campus_crosswalks.glb.gz","landmarks/campus_gate.glb.gz","landmarks/campus_parking_fleet.glb.gz","landmarks/campus_street_furniture.glb.gz","landmarks/ceremonial_garden.glb.gz","landmarks/changan_hall.glb.gz","landmarks/changan_roof_windows_antennas.glb.gz","landmarks/changchun_hall.glb.gz","landmarks/chuangye_junction_stairs.glb.gz","landmarks/court_29_30_walk.glb.gz","landmarks/dorm_bay.glb.gz","landmarks/dorm_new_68.glb.gz","landmarks/dorm_new_70.glb.gz","landmarks/dorm_old_court_43.glb.gz","landmarks/dorm_old_court_52.glb.gz","landmarks/dorm_old_court_slope.glb.gz","landmarks/dorm_old_river.glb.gz","landmarks/east_beam_bridge.glb.gz","landmarks/east_block_court.glb.gz","landmarks/east_block_gable.glb.gz","landmarks/east_block_garden.glb.gz","landmarks/east_block_ridge.glb.gz","landmarks/east_block_tall.glb.gz","landmarks/east_block_terrace.glb.gz","landmarks/east_block_veranda.glb.gz","landmarks/east_canteen.glb.gz","landmarks/east_river_dorm_paths.glb.gz","landmarks/faculty_tower.glb.gz","landmarks/football_seven.glb.gz","landmarks/foundation_stadium.glb.gz","landmarks/gate_15.glb.gz","landmarks/girls_bay_courts.glb.gz","landmarks/girls_dorm_gatehouse.glb.gz","landmarks/gonghe_hall.glb.gz","landmarks/gonghe_playground_stairs_gallery.glb.gz","landmarks/gonghe_trackside_apron.glb.gz","landmarks/hechang_bridge_stairs.glb.gz","landmarks/hechang_glazed_lobby.glb.gz","landmarks/hechang_junction_dropoff.glb.gz","landmarks/hechang_north.glb.gz","landmarks/hechang_parking_lanes.glb.gz","landmarks/hillside_archway_pavilions.glb.gz","landmarks/info_center.glb.gz","landmarks/info_center_lintel_steps.glb.gz","landmarks/jilong_eaves_beasts.glb.gz","landmarks/jilong_hall.glb.gz","landmarks/jilong_inner_windows_piers.glb.gz","landmarks/jilong_roof_ridges_balustrade.glb.gz","landmarks/jilong_upper_road_corner.glb.gz","landmarks/lakeside_annex.glb.gz","landmarks/lakeside_forecourt.glb.gz","landmarks/lakeside_semicircle_plaza.glb.gz","landmarks/lakeside_theater.glb.gz","landmarks/library.glb.gz","landmarks/library_entry_stones.glb.gz","landmarks/library_parterre.glb.gz","landmarks/living_court_canopy.glb.gz","landmarks/main_hall_entry_stones.glb.gz","landmarks/main_plaza_bougainvillea.glb.gz","landmarks/nanyang_arc_track_details.glb.gz","landmarks/nanyang_hall.glb.gz","landmarks/new_lakefront_boulevard.glb.gz","landmarks/new_street_26_2f.glb.gz","landmarks/new_street_37_2f.glb.gz","landmarks/new_street_49_2f.glb.gz","landmarks/new_street_50_4f.glb.gz","landmarks/new_street_56_2f.glb.gz","landmarks/new_street_60_2f.glb.gz","landmarks/new_street_70_2f.glb.gz","landmarks/new_street_70_3f.glb.gz","landmarks/new_street_70_4f.glb.gz","landmarks/north_canteen.glb.gz","landmarks/north_track_battered_wall.glb.gz","landmarks/north_track_field.glb.gz","landmarks/north_track_wall_coping_shrubs.glb.gz","landmarks/old_admin.glb.gz","landmarks/old_core_granite_walk.glb.gz","landmarks/old_dorm_east.glb.gz","landmarks/old_dorm_waterside.glb.gz","landmarks/old_faculty_tower.glb.gz","landmarks/old_hechang_trefoil.glb.gz","landmarks/old_lakeside_drive.glb.gz","landmarks/old_library.glb.gz","landmarks/old_street_1_1.glb.gz","landmarks/old_street_1_2.glb.gz","landmarks/old_street_2_1.glb.gz","landmarks/old_street_3_1.glb.gz","landmarks/old_street_4_1.glb.gz","landmarks/old_street_4_2.glb.gz","landmarks/old_street_south.glb.gz","landmarks/old_track_apron_sandpits.glb.gz","landmarks/puzhao_admin_apron.glb.gz","landmarks/puzhao_auditorium.glb.gz","landmarks/puzhao_bridge.glb.gz","landmarks/puzhao_courtyard.glb.gz","landmarks/puzhao_courtyard_garden_mep.glb.gz","landmarks/puzhao_entry_stones.glb.gz","landmarks/rainbow_bridge.glb.gz","landmarks/residence_coaches.glb.gz","landmarks/river_pavilion.glb.gz","landmarks/roadshow_hall.glb.gz","landmarks/roadshow_recycling_hydrant.glb.gz","landmarks/roadshow_roadside_hedge.glb.gz","landmarks/school_blue_annex.glb.gz","landmarks/school_blue_gym.glb.gz","landmarks/school_court_gallery.glb.gz","landmarks/school_court_wing.glb.gz","landmarks/school_fence.glb.gz","landmarks/school_grove.glb.gz","landmarks/school_lake_42.glb.gz","landmarks/school_lake_48.glb.gz","landmarks/school_lake_56.glb.gz","landmarks/school_lake_white.glb.gz","landmarks/school_red_roof.glb.gz","landmarks/school_red_sidehall.glb.gz","landmarks/school_south_court_east.glb.gz","landmarks/school_south_court_gallery.glb.gz","landmarks/school_south_court_west.glb.gz","landmarks/school_track.glb.gz","landmarks/school_trefoil_hall.glb.gz","landmarks/school_twin_long.glb.gz","landmarks/school_twin_north.glb.gz","landmarks/school_twin_short.glb.gz","landmarks/school_twin_south.glb.gz","landmarks/security_office.glb.gz","landmarks/shunan_bend_stairs_wall.glb.gz","landmarks/shunan_hall.glb.gz","landmarks/south_bank_dorm.glb.gz","landmarks/south_bank_track.glb.gz","landmarks/south_gate_palm_refined.glb.gz","landmarks/south_gate_purple_shrubs.glb.gz","landmarks/south_gate_turnstile.glb.gz","landmarks/south_rear_5f.glb.gz","landmarks/south_stadium_bench_board.glb.gz","landmarks/south_street_6f.glb.gz","landmarks/south_street_7f.glb.gz","landmarks/sports_center.glb.gz","landmarks/stadium_stands.glb.gz","landmarks/staff_turnover_dorm.glb.gz","landmarks/stand_top_curb_grates.glb.gz","landmarks/stand_top_nanyang_gutter.glb.gz","landmarks/third_zone_signpost_slope.glb.gz","landmarks/west_bay_a.glb.gz","landmarks/west_bay_c.glb.gz","landmarks/west_bay_causeway.glb.gz","landmarks/west_canteen.glb.gz","landmarks/west_canteen_gate16_island.glb.gz","landmarks/west_gate_street_paving.glb.gz","landmarks/west_pond_walk.glb.gz","landmarks/west_reservoir_walk.glb.gz","landmarks/west_strip_157.glb.gz","landmarks/west_strip_61.glb.gz","landmarks/west_strip_80.glb.gz","landmarks/west_strip_86.glb.gz","landmarks/xiangxian_hall.glb.gz","landmarks/xiangxian_road_bridge.glb.gz","landmarks/yangen_lake_embankment.glb.gz","landmarks/yangen_lake_railings.glb.gz","landmarks/yangen_pavilion.glb.gz","landmarks/yangen_plinth_courts.glb.gz","landmarks/yangen_roof_ac_unit.glb.gz","landmarks/yangen_roof_mep_waterproof.glb.gz","landmarks/yangen_stadium_side_wings.glb.gz","landmarks/yongan_hall.glb.gz","landmarks/yongfu_hall.glb.gz","landmarks/zechuan_center.glb.gz","landmarks/zechuan_double_column_portico.glb.gz","landmarks/zechuan_entry_stones.glb.gz","landmarks/zechuan_lake_pavilion.glb.gz","landmarks/zechuan_overlook.glb.gz","landmarks/zechuan_roof_machine_house.glb.gz","south/lights.json","south/south.glb.gz"] */
 // 南门与 Blender 写实地标包只含本地嵌入贴图、非交错顶点、三角面和 TRS 节点。格式由导出门禁校验。
 window.installCampusSouth = async h => {
   const T=window.__THREE__
   const base=window.CAMPUS_3D_ASSET_BASE
   const lmBase=base.replace(/south\/?$/,'landmarks/')
-  h.canvas.dataset.southVersion='v8r74'
+  h.canvas.dataset.southVersion='v8r75'
   const fetchGlb=async url=>{
     const response=await fetch(url)
     if(!response.ok)throw Error(url+' '+response.status)
@@ -861,7 +861,52 @@ window.installCampusSouth = async h => {
     {id:'yangen_roof_mep_waterproof',file:'yangen_roof_mep_waterproof.glb.gz',pos:[744,-650,0.24],yaw:39,owner:'r82_l225',maxDist:2100,
      hideLabels:['仰恩楼 · 防水与建筑机电']},
     {id:'hechang_junction_dropoff',file:'hechang_junction_dropoff.glb.gz',pos:[517,-307,0],yaw:142,owner:'r82_l2649',maxDist:1750,
-     hideLabels:['和昌楼前后路口 · 树岛、落客回车道、临街黄网格']}
+     hideLabels:['和昌楼前后路口 · 树岛、落客回车道、临街黄网格']},
+    // R75 共 340 处写实精模：共和楼场边与旧区田径场看台(r83) + 吉龙楼与南门绿化(r84) + 泽钏、网络信息中心与两区和昌门厅(r85) + 普照内院与仰恩楼屋面空调(r86)
+    {id:'gonghe_trackside_apron',file:'gonghe_trackside_apron.glb.gz',pos:[1611,-550,16],yaw:84.000002,owner:'r83_o229',maxDist:1700,
+     hideLabels:['共和教学楼 · 一层场边外坪与行道树']},
+    {id:'old_track_apron_sandpits',file:'old_track_apron_sandpits.glb.gz',pos:[1611,-550,16],yaw:84.000002,owner:'r83_o237',maxDist:1850,
+     hideLabels:['旧区田径场 · 起跑延伸区、草带、双沙坑与排水边砖']},
+    {id:'stand_top_curb_grates',file:'stand_top_curb_grates.glb.gz',pos:[1611,-550,16],yaw:84.000002,owner:'r83_l2642',maxDist:1600,
+     hideLabels:['看台上沿 · 路缘石、沟沿及横向铁箅']},
+    {id:'stand_top_nanyang_gutter',file:'stand_top_nanyang_gutter.glb.gz',pos:[1611,-550,16],yaw:84.000002,owner:'r83_l2643',maxDist:1600,
+     hideLabels:['看台上沿 · 南洋侧两排横砖、明沟与蓝漆磨痕']},
+    {id:'jilong_inner_windows_piers',file:'jilong_inner_windows_piers.glb.gz',pos:[1698.8465,-651.7398,19.84],yaw:5,owner:'r84_l2053',maxDist:1600,
+     hideLabels:['吉龙楼 · 校内侧横窗、砖柱与层间收边']},
+    {id:'jilong_upper_road_corner',file:'jilong_upper_road_corner.glb.gz',pos:[1698.8465,-651.7398,16],yaw:5,owner:'r84_o233',maxDist:2100,
+     hideLabels:['吉龙楼上路 · 转角、绿篱、消防牌与菱形楼梯窗']},
+    {id:'south_gate_palm_refined',file:'south_gate_palm_refined.glb.gz',pos:[1584,-712,0],yaw:31,owner:'r84_l2638',maxDist:940,
+     hideLabels:['树木精修 · 南门棕榈']},
+    {id:'south_gate_purple_shrubs',file:'south_gate_purple_shrubs.glb.gz',pos:[1584,-712,0],yaw:31,owner:'r84_l2639',maxDist:880,
+     hideLabels:['树木精修 · 南门紫花灌木']},
+    {id:'zechuan_double_column_portico',file:'zechuan_double_column_portico.glb.gz',pos:[1208.5,-491.5,0],yaw:-52.28895,owner:'r85_l1605',maxDist:1600,
+     hideLabels:['泽钏 · 双柱门廊与竖向窗带']},
+    {id:'zechuan_roof_machine_house',file:'zechuan_roof_machine_house.glb.gz',pos:[1208.5,-491.5,0],yaw:-52.292,owner:'r85_l258',maxDist:1600,
+     hideLabels:['泽钏楼 · 机房屋面']},
+    {id:'info_center_lintel_steps',file:'info_center_lintel_steps.glb.gz',pos:[1270,-516,7.4197],yaw:39,owner:'r85_l1610',maxDist:1600,
+     hideLabels:['网络信息中心 · 门楣与台阶']},
+    {id:'hechang_glazed_lobby_new',file:'hechang_glazed_lobby.glb.gz',pos:[517,-307,0],yaw:52,owner:'r85_l1615',maxDist:2100,
+     hideLabels:['和昌 · 通透门厅与石材饰面']},
+    {id:'hechang_glazed_lobby_old',file:'hechang_glazed_lobby.glb.gz',pos:[1995.5743453493849,-451.3269452589213,7.33],yaw:-54.709389,owner:'r85_l1620',maxDist:2200,
+     hideLabels:[]},
+    {id:'puzhao_courtyard_garden_mep',file:'puzhao_courtyard_garden_mep.glb.gz',pos:[752,-382,0],yaw:11,owner:'r86_l2665',maxDist:2100,
+     hideLabels:['普照内院 · 草坪、分块铺地、棕榈与屋面机组']},
+    {id:'yangen_roof_ac_01',file:'yangen_roof_ac_unit.glb.gz',pos:[715.71621,-660.85197,17.604],yaw:39,owner:'r86_l217',maxDist:1700,
+     hideLabels:['仰恩楼 · 屋面空调']},
+    {id:'yangen_roof_ac_02',file:'yangen_roof_ac_unit.glb.gz',pos:[714.01348,-662.23081,17.604],yaw:39,owner:'r86_l218',maxDist:1700,
+     hideLabels:[]},
+    {id:'yangen_roof_ac_03',file:'yangen_roof_ac_unit.glb.gz',pos:[712.31076,-663.60965,17.604],yaw:39,owner:'r86_l219',maxDist:1700,
+     hideLabels:[]},
+    {id:'yangen_roof_ac_04',file:'yangen_roof_ac_unit.glb.gz',pos:[710.60803,-664.98849,17.604],yaw:39,owner:'r86_l220',maxDist:1700,
+     hideLabels:[]},
+    {id:'yangen_roof_ac_05',file:'yangen_roof_ac_unit.glb.gz',pos:[760.49536,-624.59053,17.604],yaw:39,owner:'r86_l221',maxDist:1700,
+     hideLabels:[]},
+    {id:'yangen_roof_ac_06',file:'yangen_roof_ac_unit.glb.gz',pos:[762.19809,-623.21169,17.604],yaw:39,owner:'r86_l222',maxDist:1700,
+     hideLabels:[]},
+    {id:'yangen_roof_ac_07',file:'yangen_roof_ac_unit.glb.gz',pos:[763.90081,-621.83285,17.604],yaw:39,owner:'r86_l223',maxDist:1700,
+     hideLabels:[]},
+    {id:'yangen_roof_ac_08',file:'yangen_roof_ac_unit.glb.gz',pos:[765.60354,-620.45401,17.604],yaw:39,owner:'r86_l224',maxDist:1700,
+     hideLabels:[]}
   ]
 
   // city-sandbox 动态生态：3 群共 28 只视距自适应滑翔白鹭 + 2 艘仰恩湖实景画舫游船（纯 BufferGeometry + ShaderMaterial，零依赖）
@@ -989,6 +1034,8 @@ window.installCampusSouth = async h => {
   }
 
   const loadedLandmarks=[]
+  // 同一模板仅首条声明旧标签时，任一实例进入视野都要隐藏对应的旧网格。
+  const sharedOldMeshes=new Map(landmarkSpecs.filter(s=>!s.hideLabels.length).map(s=>[s.file,[]]))
   const select=h.selectLOD.bind(h)
   h.selectLOD=()=>{
     select()
@@ -1008,7 +1055,7 @@ window.installCampusSouth = async h => {
         cam.position.distanceToSquared(lm.center)<lm.maxDist**2&&
         frustum.intersectsBox(lm.bounds)
       if(lm.group.visible!==show){lm.group.visible=show;h.needDepth=true}
-      if(show){for(const oldMesh of lm.oldMeshes)oldMesh.visible=false}
+      if(show){for(const oldMesh of lm.hideMeshes)oldMesh.visible=false}
     }
     if(!visible||previous.distanceToSquared(here)<16)return
     previous.copy(here)
@@ -1043,7 +1090,7 @@ window.installCampusSouth = async h => {
     return glbCache.get(file)
   }
 
-  // 异步并行挂载全部 318 处 Blender 5.3 写实 PBR 地标（不阻塞南门与首屏）
+  // 异步并行挂载全部 340 处 Blender 5.3 写实 PBR 地标（不阻塞南门与首屏）
   Promise.all(landmarkSpecs.map(async spec=>{
     try{
       const gbin=await loadCachedGlb(spec.file)
@@ -1053,8 +1100,7 @@ window.installCampusSouth = async h => {
       group.rotation.set(Math.PI/2,0,spec.yaw*Math.PI/180,'ZXY')
       await parseGlb(gbin,group,true)
       const hideSet=new Set(spec.hideLabels)
-      // 八株三角梅共用一个实例网格，四段同名石径则需要按各自的锚点替换。
-      if(spec.file==='main_plaza_bougainvillea.glb.gz')hideSet.add('主楼前庭 · 三角梅')
+      // 四段同名石径需要按各自的锚点替换。
       const entryStones=spec.id.endsWith('_entry_stones')
       if(entryStones)hideSet.add('铺地 · 楼前石径')
       const oldMeshes=[]
@@ -1075,7 +1121,9 @@ window.installCampusSouth = async h => {
       const b=new T.Box3().setFromObject(group,true)
       const c=b.getCenter(new T.Vector3())
       h.scene.add(group)
-      loadedLandmarks.push({id:spec.id,owner:spec.owner,group,bounds:b,center:c,maxDist:spec.maxDist,oldMeshes})
+      const shared=sharedOldMeshes.get(spec.file)
+      if(shared)shared.push(...oldMeshes)
+      loadedLandmarks.push({id:spec.id,owner:spec.owner,group,bounds:b,center:c,maxDist:spec.maxDist,oldMeshes,hideMeshes:shared||oldMeshes})
       h.canvas.dataset.landmarks=`${loadedLandmarks.length}/${landmarkSpecs.length}`
       h.request(true)
     }catch(err){
