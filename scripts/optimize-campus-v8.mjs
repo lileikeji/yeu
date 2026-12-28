@@ -12,7 +12,7 @@ let html = readFileSync(join(input, 'index.html'), 'utf8').replaceAll('\r\n', '\
 const south = readFileSync(join(input, 'south/south.js'), 'utf8').replaceAll('\r\n', '\n')
 
 if (existsSync(join(input, 'assets/street43.bin'))) {
-  const version = 'v8r75'
+  const version = 'v8r76'
   const objects = [
     'assets/aerial55.bin',
     'assets/atlas.texture',
@@ -195,6 +195,7 @@ if (existsSync(join(input, 'assets/street43.bin'))) {
     'landmarks/west_strip_86.glb.gz',
     'landmarks/xiangxian_hall.glb.gz',
     'landmarks/xiangxian_road_bridge.glb.gz',
+    'landmarks/yangen_embankment_tree_belt.glb.gz',
     'landmarks/yangen_lake_embankment.glb.gz',
     'landmarks/yangen_lake_railings.glb.gz',
     'landmarks/yangen_pavilion.glb.gz',

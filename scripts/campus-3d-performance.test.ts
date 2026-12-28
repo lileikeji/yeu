@@ -273,6 +273,7 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
     'landmarks/west_strip_86.glb.gz': '70c863fa65553eb69d71e288625c1b29cf1d052f77ce326e68709a26ea7a5e86',
     'landmarks/xiangxian_hall.glb.gz': '8e81d321b21040374e0a51e87cd08c6f0e519941822d68f1e218ef1dd2732bd9',
     'landmarks/xiangxian_road_bridge.glb.gz': 'e78bce18122680c7082e962353b06342032c926b2a2dc3619aa51ff0ba59a965',
+    'landmarks/yangen_embankment_tree_belt.glb.gz': '26cb2828dfd79d93fb1acf1e8a5cdfc47377640c1e24b06f2b184bb1158ccbf7',
     'landmarks/yangen_lake_embankment.glb.gz': 'c84e48ec217a1ab939a0c62a143cfb0163c876c3d61629a6a695d62a6ff0ec1a',
     'landmarks/yangen_lake_railings.glb.gz': 'b39f4b8195bd9b7a593e01dc3ff023bdf3ad23e741998490d19f7b770ea3ecb5',
     'landmarks/yangen_pavilion.glb.gz': '0140b09e98ac3f16795c3ebb4865151762f07a3164c33a5bbaede818d4445b98',
@@ -291,11 +292,18 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
     'south/lights.json': '2d4a57319854471a6c115356cfc450aa16d5a5e9596f2c8f4af49c9ecfc25ec8',
     'south/south.glb.gz': '4cd8a8373bf6aa25da22ba80502f2c3ba22b3d0f41d81da1cfb46d1a8374ee17'
   }
-  assert.equal(Object.keys(hashes).length, 198)
+  assert.equal(Object.keys(hashes).length, 199)
   const south = readFileSync(root + 'south/south.js', 'utf8')
   const specs = runInNewContext(south.split('const landmarkSpecs=')[1]!.split('\n  ]')[0] + ']') as { id: string, file: string, hideLabels: string[] }[]
-  assert.equal(specs.length, 340)
-  assert.equal(new Set(specs.map(s => s.id)).size, 340)
+  assert.equal(specs.length, 341)
+  assert.equal(new Set(specs.map(s => s.id)).size, 341)
+  const belt = specs.find(s => s.id === 'yangen_embankment_tree_belt')
+  assert.ok(belt)
+  assert.deepEqual(structuredClone(belt), {
+    id: 'yangen_embankment_tree_belt', file: 'yangen_embankment_tree_belt.glb.gz',
+    pos: [0, 0, 0], yaw: 0, owner: 'r87_l2652', maxDist: 2900,
+    hideLabels: ['仰恩楼湖堤 · 球场外侧草带与弧岸树列'],
+  })
   for (const [file, owner, count] of [
     ['hechang_glazed_lobby.glb.gz', 'hechang_glazed_lobby_new', 2],
     ['yangen_roof_ac_unit.glb.gz', 'yangen_roof_ac_01', 8],
@@ -307,7 +315,7 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
     assert.ok(instances.slice(1).every(s => s.hideLabels.length === 0))
   }
   const packages = Object.keys(hashes).filter(name => name.startsWith('landmarks/'))
-  assert.equal(packages.length, 184)
+  assert.equal(packages.length, 185)
   assert.deepEqual([...new Set(specs.map(s => 'landmarks/' + s.file))].sort(), packages)
   for (const [file, hash] of Object.entries(hashes)) {
     const data = readFileSync(root + file)
@@ -316,8 +324,8 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
   }
   // 两个入口的机器可读清单均需覆盖发布脚本中的全部对象。
   for (const entry of [page, south]) {
-    const release = entry.match(/\/\* campus-objects v8r75 (\[.*?\]) \*\//)
-    assert.ok(release, '缺少 v8r75 对象清单')
+    const release = entry.match(/\/\* campus-objects v8r76 (\[.*?\]) \*\//)
+    assert.ok(release, '缺少 v8r76 对象清单')
     assert.deepEqual(JSON.parse(release[1]!), Object.keys(hashes))
   }
   for (const script of ['scripts/optimize-campus-v8.mjs', 'scripts/warm-cdn.sh']) {
@@ -328,14 +336,14 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
 
 test('第 55 轮航拍、湖面、路网和南门使用同一不可变资源目录', () => {
   for (const folder of ['assets', 'south']) {
-    assert.ok(page.includes(`https://cdn.huiliyill.cn/campus-3d/v8r75/${folder}/`))
+    assert.ok(page.includes(`https://cdn.huiliyill.cn/campus-3d/v8r76/${folder}/`))
   }
-  assert.ok(page.includes('./south/south.js?v=v8r75'))
+  assert.ok(page.includes('./south/south.js?v=v8r76'))
   assert.ok(page.includes("['outside','landscape','grade','street43','aerial55','lake55'].map(loadPack)"))
   assert.ok(page.includes('new Pr("aerial55",aerial)'))
   const aerial = inflateSync(readFileSync(root + 'assets/aerial55.bin'))
   assert.equal(JSON.parse(aerial.subarray(4, 4 + aerial.readUInt32LE()).toString()).uses.length, 43)
-  assert.ok(readFileSync(root + 'south/south.js', 'utf8').includes('v8r75'))
+  assert.ok(readFileSync(root + 'south/south.js', 'utf8').includes('v8r76'))
   assert.ok(page.includes('new Pr("street43",street)'))
   const street = inflateSync(readFileSync(root + 'assets/street43.bin'))
   const header = JSON.parse(street.subarray(4, 4 + street.readUInt32LE()).toString())
