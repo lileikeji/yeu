@@ -14,7 +14,7 @@ const southBytes = readFileSync(join(input, 'south/south.js'))
 const south = southBytes.toString('utf8').replaceAll('\r\n', '\n')
 
 if (existsSync(join(input, 'assets/street43.bin'))) {
-  const version = 'v8r77'
+  const version = 'v8r78'
   const objects = [
     'assets/aerial55.bin',
     'assets/atlas.texture',
@@ -74,6 +74,7 @@ if (existsSync(join(input, 'assets/street43.bin'))) {
     'landmarks/gate_15.glb.gz',
     'landmarks/girls_bay_courts.glb.gz',
     'landmarks/girls_dorm_gatehouse.glb.gz',
+    'landmarks/gonghe_arc_wing_plaza.glb.gz',
     'landmarks/gonghe_hall.glb.gz',
     'landmarks/gonghe_playground_stairs_gallery.glb.gz',
     'landmarks/gonghe_trackside_apron.glb.gz',
@@ -209,8 +210,10 @@ if (existsSync(join(input, 'assets/street43.bin'))) {
     'landmarks/yangen_roof_ac_unit.glb.gz',
     'landmarks/yangen_roof_mep_waterproof.glb.gz',
     'landmarks/yangen_stadium_side_wings.glb.gz',
+    'landmarks/yangguang_mangu_wings.glb.gz',
     'landmarks/yongan_hall.glb.gz',
     'landmarks/yongfu_hall.glb.gz',
+    'landmarks/yongkang_steps_court_edge.glb.gz',
     'landmarks/zechuan_center.glb.gz',
     'landmarks/zechuan_double_column_portico.glb.gz',
     'landmarks/zechuan_entry_stones.glb.gz',
@@ -225,7 +228,7 @@ if (existsSync(join(input, 'assets/street43.bin'))) {
   for (const file of objects) {
     if (!existsSync(join(input, file))) throw Error('第 55 轮缺少分包 ' + file)
   }
-  for (const marker of ['href="/lakeside.html?v=032"', 'pack.shellGroups', 'new Pr("street43",street)', 'new Pr("aerial55",aerial)', "new Pr('lake55',bytes)", 'function lighting44(']) {
+  for (const marker of ['href="/lakeside.html?v=033"', 'pack.shellGroups', 'new Pr("street43",street)', 'new Pr("aerial55",aerial)', "new Pr('lake55',bytes)", 'function lighting44(']) {
     if (!html.includes(marker)) throw Error('第 55 轮入口缺少 ' + marker)
   }
   const southHash = createHash('sha256').update(southBytes).digest('hex').slice(0, 12)

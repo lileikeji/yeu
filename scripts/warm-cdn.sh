@@ -109,6 +109,7 @@ list_static() {
     landmarks/gate_15.glb.gz
     landmarks/girls_bay_courts.glb.gz
     landmarks/girls_dorm_gatehouse.glb.gz
+    landmarks/gonghe_arc_wing_plaza.glb.gz
     landmarks/gonghe_hall.glb.gz
     landmarks/gonghe_playground_stairs_gallery.glb.gz
     landmarks/gonghe_trackside_apron.glb.gz
@@ -244,8 +245,10 @@ list_static() {
     landmarks/yangen_roof_ac_unit.glb.gz
     landmarks/yangen_roof_mep_waterproof.glb.gz
     landmarks/yangen_stadium_side_wings.glb.gz
+    landmarks/yangguang_mangu_wings.glb.gz
     landmarks/yongan_hall.glb.gz
     landmarks/yongfu_hall.glb.gz
+    landmarks/yongkang_steps_court_edge.glb.gz
     landmarks/zechuan_center.glb.gz
     landmarks/zechuan_double_column_portico.glb.gz
     landmarks/zechuan_entry_stones.glb.gz
@@ -256,9 +259,9 @@ list_static() {
     south/south.glb.gz
   )
   cdn="$(grep -oE 'https://cdn\.huiliyill\.cn/campus-3d/v8r[0-9]+' "$dir/index.html" | sort -u)"
-  [[ "$cdn" == 'https://cdn.huiliyill.cn/campus-3d/v8r77' ]] || { echo '校园资源版本与 v8r77 不匹配' >&2; return 1; }
+  [[ "$cdn" == 'https://cdn.huiliyill.cn/campus-3d/v8r78' ]] || { echo '校园资源版本与 v8r78 不匹配' >&2; return 1; }
   for file in "${objects[@]}"; do
-    [[ -s "$dir/$file" ]] || { echo "缺少 v8r77 分包 $file" >&2; return 1; }
+    [[ -s "$dir/$file" ]] || { echo "缺少 v8r78 分包 $file" >&2; return 1; }
     printf '%s/%s\n' "$cdn" "$file"
   done
   grep -oE 'lakeside\.html\?v=[0-9]+' "$dir/index.html"
