@@ -1,5 +1,6 @@
 // 支持第 55 轮全校文化教学与运动区地标精细美化、航拍、湖面及南门分包，也保留 R21 / R26 内嵌版的历史转换路径。
 import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { deflateSync } from 'node:zlib'
@@ -9,7 +10,8 @@ import { addCampusWeather } from './campus-3d-src/weather-page.mjs'
 const [, , input, output] = process.argv
 if (!input || !output) throw Error('用法：node scripts/optimize-campus-v8.mjs <校园源目录> <精细校园目录>')
 let html = readFileSync(join(input, 'index.html'), 'utf8').replaceAll('\r\n', '\n')
-const south = readFileSync(join(input, 'south/south.js'), 'utf8').replaceAll('\r\n', '\n')
+const southBytes = readFileSync(join(input, 'south/south.js'))
+const south = southBytes.toString('utf8').replaceAll('\r\n', '\n')
 
 if (existsSync(join(input, 'assets/street43.bin'))) {
   const version = 'v8r77'
@@ -223,11 +225,12 @@ if (existsSync(join(input, 'assets/street43.bin'))) {
   for (const file of objects) {
     if (!existsSync(join(input, file))) throw Error('第 55 轮缺少分包 ' + file)
   }
-  for (const marker of ['href="/lakeside.html"', 'pack.shellGroups', 'new Pr("street43",street)', 'new Pr("aerial55",aerial)', "new Pr('lake55',bytes)", 'function lighting44(']) {
+  for (const marker of ['href="/lakeside.html?v=032"', 'pack.shellGroups', 'new Pr("street43",street)', 'new Pr("aerial55",aerial)', "new Pr('lake55',bytes)", 'function lighting44(']) {
     if (!html.includes(marker)) throw Error('第 55 轮入口缺少 ' + marker)
   }
+  const southHash = createHash('sha256').update(southBytes).digest('hex').slice(0, 12)
   html = html.replace(/\/campus-3d\/v8r\d+\/(assets|south)\//g, `/campus-3d/${version}/$1/`)
-    .replace(/south\.js\?v=v8r\d+/, `south.js?v=${version}`)
+    .replace(/south\.js\?v=v8r\d+(?:-[a-f0-9]+)?/, `south.js?v=${version}-${southHash}`)
   cpSync(input, output, { recursive: true })
   writeFileSync(join(output, 'index.html'), html)
   console.log(version, '已同步湖面、道路、建筑、植被和南门分包')

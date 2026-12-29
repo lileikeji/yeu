@@ -378,7 +378,8 @@ test('第 55 轮航拍、湖面、路网和南门使用同一不可变资源目�
   for (const folder of ['assets', 'south']) {
     assert.ok(page.includes(`https://cdn.huiliyill.cn/campus-3d/v8r77/${folder}/`))
   }
-  assert.ok(page.includes('./south/south.js?v=v8r77'))
+  const hash = createHash('sha256').update(readFileSync(root + 'south/south.js')).digest('hex').slice(0, 12)
+  assert.ok(page.includes(`script.src = './south/south.js?v=v8r77-${hash}'`))
   assert.ok(page.includes("['outside','landscape','grade','street43','aerial55','lake55'].map(loadPack)"))
   assert.ok(page.includes('new Pr("aerial55",aerial)'))
   const aerial = inflateSync(readFileSync(root + 'assets/aerial55.bin'))
@@ -394,7 +395,7 @@ test('第 55 轮航拍、湖面、路网和南门使用同一不可变资源目�
   assert.ok(page.includes('fwidth(tUV.x)'))
   assert.ok(page.includes('this.environment44[t?0:1].texture'))
   assert.ok(page.includes('this.soft?1024:2048'))
-  assert.ok(page.includes('href="/lakeside.html"'))
+  assert.ok(page.includes('href="/lakeside.html?v=032"'))
   assert.match(header.uses[12][5], /树冠/)
   assert.match(header.uses[13][5], /斜纹灌木坡/)
   assert.ok(readFileSync('nuxt.config.ts', 'utf8').match(/globIgnores: \[[^\]]*'\*\*\/campus-3d\/\*\*'/))

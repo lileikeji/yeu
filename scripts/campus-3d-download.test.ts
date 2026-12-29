@@ -3,9 +3,10 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 
 test('校园三维入口和重建脚本都保留 Windows 下载页', () => {
+  const version = readFileSync('desktop/windows/lakeside.iss', 'utf8').match(/^AppVersion=(.+)$/m)![1]!.replaceAll('.', '')
   for (const source of ['public/campus-3d/v8/index.html', 'scripts/campus-3d-src/v8-embed.js']) {
     const text = readFileSync(source, 'utf8')
-    assert.equal(text.split('href="/lakeside.html"').length - 1, 1, source)
+    assert.equal(text.split(`href="/lakeside.html?v=${version}"`).length - 1, 1, source)
   }
 })
 

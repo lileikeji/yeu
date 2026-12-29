@@ -1,6 +1,6 @@
 # 湖畔 · 仰恩 0.32 破坏沙盒版
 
-[Windows 版下载与安装](https://yx.huiliyill.cn/lakeside.html)　·　[发布页](https://github.com/lileikeji/yeu/releases/tag/lakeside-v0.32)
+[Windows 版下载与安装](https://yx.huiliyill.cn/lakeside.html?v=032)　·　[发布页](https://github.com/lileikeji/yeu/releases/tag/lakeside-v0.32)
 
 安装包为 651 MiB（682,313,315 字节）。Windows 10/11 x64，使用本机 Vulkan 显卡渲染。安装时在临时目录重建 144 个高清地表分区，再由安装程序写入游戏目录。临时目录和目标目录各预留 4 GB，同盘预留 8 GB。安装后从开始菜单打开游戏，按回车进入，按 F2 调整画质。可从 Windows 已安装的应用中卸载。
 

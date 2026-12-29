@@ -47,7 +47,7 @@ SECOND="$TMP_DIR/verify.txt"
 
 list_static() {
   find _nuxt -type f
-  find . -maxdepth 1 -type f | sed 's#^\./##'
+  find . -maxdepth 1 -type f ! -name 'lakeside.html' | sed 's#^\./##'
   local dir=campus-3d/v8 cdn file
   [[ -f "$dir/index.html" ]] || return 0
   local objects=(
@@ -261,7 +261,8 @@ list_static() {
     [[ -s "$dir/$file" ]] || { echo "缺少 v8r77 分包 $file" >&2; return 1; }
     printf '%s/%s\n' "$cdn" "$file"
   done
-  printf '%s/south/south.js?v=%s\n' "$dir" "${cdn##*/}"
+  grep -oE 'lakeside\.html\?v=[0-9]+' "$dir/index.html"
+  printf '%s/south/south.js?v=%s-%.12s\n' "$dir" "${cdn##*/}" "$(sha256sum "$dir/south/south.js")"
 }
 
 list_local() {
