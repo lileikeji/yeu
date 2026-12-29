@@ -57,7 +57,7 @@ for package in ('numpy','opencv-python','pyinstaller'):
     (notices/(package+'-LICENSE.txt')).write_text('\n\n'.join(license_text),encoding='utf8')
 shutil.copy2(Path(sys.base_prefix)/'LICENSE.txt',notices/'python-LICENSE.txt')
 readme=(source/'win64-0.11'/'使用说明.txt').read_text(encoding='utf8')
-readme=readme.replace('0.11','0.33',1)
+readme=readme.replace('0.11','0.34',1)
 readme=readme.replace('解压整个文件夹，双击 YEU-Lakeside.exe。','在开始菜单中打开「湖畔 · 仰恩」，也可在安装目录中双击 YEU-Lakeside.exe。')
 readme=readme.split('仅供本地非商业体验。')[0]+'仅供非商业体验。角色作者 lanlanyangyang，追逐音效由程序合成。详见许可说明目录。\n'
 readme+='\n破坏沙盒模式\n关闭地图后，按 Tab 在漫游与破坏沙盒之间切换，按 R 一键复原。\n'

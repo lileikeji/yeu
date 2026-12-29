@@ -14,7 +14,7 @@ const southBytes = readFileSync(join(input, 'south/south.js'))
 const south = southBytes.toString('utf8').replaceAll('\r\n', '\n')
 
 if (existsSync(join(input, 'assets/street43.bin'))) {
-  const version = 'v8r78'
+  const version = 'v8r79'
   const objects = [
     'assets/aerial55.bin',
     'assets/atlas.texture',
@@ -69,6 +69,7 @@ if (existsSync(join(input, 'assets/street43.bin'))) {
     'landmarks/east_canteen.glb.gz',
     'landmarks/east_river_dorm_paths.glb.gz',
     'landmarks/faculty_tower.glb.gz',
+    'landmarks/flag_plaza_terraces.glb.gz',
     'landmarks/football_seven.glb.gz',
     'landmarks/foundation_stadium.glb.gz',
     'landmarks/gate_15.glb.gz',
@@ -94,6 +95,7 @@ if (existsSync(join(input, 'assets/street43.bin'))) {
     'landmarks/jilong_upper_road_corner.glb.gz',
     'landmarks/lakeside_annex.glb.gz',
     'landmarks/lakeside_forecourt.glb.gz',
+    'landmarks/lakeside_road_018.glb.gz',
     'landmarks/lakeside_semicircle_plaza.glb.gz',
     'landmarks/lakeside_theater.glb.gz',
     'landmarks/library.glb.gz',
@@ -135,6 +137,7 @@ if (existsSync(join(input, 'assets/street43.bin'))) {
     'landmarks/old_street_4_2.glb.gz',
     'landmarks/old_street_south.glb.gz',
     'landmarks/old_track_apron_sandpits.glb.gz',
+    'landmarks/outer_hillside_road.glb.gz',
     'landmarks/puzhao_admin_apron.glb.gz',
     'landmarks/puzhao_auditorium.glb.gz',
     'landmarks/puzhao_bridge.glb.gz',
@@ -228,7 +231,7 @@ if (existsSync(join(input, 'assets/street43.bin'))) {
   for (const file of objects) {
     if (!existsSync(join(input, file))) throw Error('第 55 轮缺少分包 ' + file)
   }
-  for (const marker of ['href="/lakeside.html?v=033"', 'pack.shellGroups', 'new Pr("street43",street)', 'new Pr("aerial55",aerial)', "new Pr('lake55',bytes)", 'function lighting44(']) {
+  for (const marker of ['href="/lakeside.html?v=034"', 'pack.shellGroups', 'new Pr("street43",street)', 'new Pr("aerial55",aerial)', "new Pr('lake55',bytes)", 'function lighting44(']) {
     if (!html.includes(marker)) throw Error('第 55 轮入口缺少 ' + marker)
   }
   const southHash = createHash('sha256').update(southBytes).digest('hex').slice(0, 12)
