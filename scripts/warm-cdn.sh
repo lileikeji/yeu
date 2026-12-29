@@ -112,6 +112,7 @@ list_static() {
     landmarks/gonghe_hall.glb.gz
     landmarks/gonghe_playground_stairs_gallery.glb.gz
     landmarks/gonghe_trackside_apron.glb.gz
+    landmarks/gonghe_west_wall_road.glb.gz
     landmarks/hechang_bridge_stairs.glb.gz
     landmarks/hechang_glazed_lobby.glb.gz
     landmarks/hechang_junction_dropoff.glb.gz
@@ -130,6 +131,7 @@ list_static() {
     landmarks/lakeside_semicircle_plaza.glb.gz
     landmarks/lakeside_theater.glb.gz
     landmarks/library.glb.gz
+    landmarks/library_central_road_surface.glb.gz
     landmarks/library_entry_stones.glb.gz
     landmarks/library_parterre.glb.gz
     landmarks/living_court_canopy.glb.gz
@@ -212,11 +214,13 @@ list_static() {
     landmarks/south_stadium_bench_board.glb.gz
     landmarks/south_street_6f.glb.gz
     landmarks/south_street_7f.glb.gz
+    landmarks/south_uphill_fork_detail.glb.gz
     landmarks/sports_center.glb.gz
     landmarks/stadium_stands.glb.gz
     landmarks/staff_turnover_dorm.glb.gz
     landmarks/stand_top_curb_grates.glb.gz
     landmarks/stand_top_nanyang_gutter.glb.gz
+    landmarks/student_bus_apron_infill.glb.gz
     landmarks/third_zone_signpost_slope.glb.gz
     landmarks/west_bay_a.glb.gz
     landmarks/west_bay_c.glb.gz
@@ -252,9 +256,9 @@ list_static() {
     south/south.glb.gz
   )
   cdn="$(grep -oE 'https://cdn\.huiliyill\.cn/campus-3d/v8r[0-9]+' "$dir/index.html" | sort -u)"
-  [[ "$cdn" == 'https://cdn.huiliyill.cn/campus-3d/v8r76' ]] || { echo '校园资源版本与 v8r76 不匹配' >&2; return 1; }
+  [[ "$cdn" == 'https://cdn.huiliyill.cn/campus-3d/v8r77' ]] || { echo '校园资源版本与 v8r77 不匹配' >&2; return 1; }
   for file in "${objects[@]}"; do
-    [[ -s "$dir/$file" ]] || { echo "缺少 v8r76 分包 $file" >&2; return 1; }
+    [[ -s "$dir/$file" ]] || { echo "缺少 v8r77 分包 $file" >&2; return 1; }
     printf '%s/%s\n' "$cdn" "$file"
   done
   printf '%s/south/south.js?v=%s\n' "$dir" "${cdn##*/}"

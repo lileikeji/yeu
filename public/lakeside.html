@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#103e37">
-  <title>湖畔 · 仰恩 | Windows 离线版下载</title>
+  <title>湖畔 · 仰恩 0.32 破坏沙盒版 | Windows 离线版下载</title>
   <link rel="icon" href="data:,">
   <style>
     *{box-sizing:border-box}
@@ -18,6 +18,9 @@
     header:before{content:"";z-index:-1;background:linear-gradient(90deg,#022a27ed,rgba(1,34,31,.6) 45%,transparent 95%)}
     h1{font:700 clamp(42px,6vw,76px)/1.25 "STSong","SimSun",serif;margin:12px 0;letter-spacing:.04em}
     header p{margin:0 0 28px}
+    kbd{display:inline-block;padding:0 7px;margin:0 2px;border:1px solid #ffffff9c;border-bottom-width:2px;border-radius:5px;color:#e4f899;font:600 14px/1.5 system-ui}
+    .checksum{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline;margin:-14px 0 26px;font-size:13px;color:#45655d}
+    code{font:13px/1.6 Consolas,monospace;overflow-wrap:anywhere}
     .download{display:inline-flex;align-items:center;gap:12px;background:#e4f899;color:#102f25;padding:13px 20px;border-radius:10px;text-decoration:none;font-weight:bold}
     .download:hover{background:white}
     .links{justify-content:flex-start;margin-top:14px}
@@ -33,20 +36,21 @@
 </head>
 <body>
   <main>
-    <nav><a href="/campus-3d/v8/">← 校园三维地图</a><span>Windows x64 · 0.31</span></nav>
+    <nav><a href="/campus-3d/v8/">← 校园三维地图</a><span>Windows x64 · 0.32</span></nav>
     <header>
       <img src="/lakeside/campus.webp" alt="从湖面俯瞰仰恩校园的游戏实景">
-      仰恩大学 · 非官方校园漫游
+      仰恩大学 · 非官方校园漫游　/　0.32 破坏沙盒版
       <h1>湖畔 · 仰恩</h1>
-      <p>沿湖骑行，搭一班叮叮车，看看雨后的校园。<br>下载一次，离线畅玩。</p>
-      <a class="download" title="624,962,735 字节" href="https://github.com/lileikeji/yeu/releases/download/lakeside-v0.31/YEU-Lakeside-0.31-Setup.exe"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>下载 Windows 安装包 · 596 MiB</a>
-      <div class="links"><a href="https://github.com/lileikeji/yeu/releases/tag/lakeside-v0.31">GitHub 发布页</a><a href="https://github.com/lileikeji/yeu/releases/download/lakeside-v0.31/YEU-Lakeside-0.31-Setup.exe.sha256">SHA-256 校验文件</a></div>
+      <p>沿湖骑行，搭一班叮叮车，离线探索 345 处校园精模。<br>按 <kbd>Tab</kbd> 切换破坏沙盒模式，试试 7 套装备与载具。<br>开推土机拆一段围墙，再按 <kbd>R</kbd> 一键复原。</p>
+      <a class="download" title="682,313,315 字节" href="https://github.com/lileikeji/yeu/releases/download/lakeside-v0.32/YEU-Lakeside-0.32-Setup.exe"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>下载 Windows 安装包 · 651 MiB</a>
+      <div class="links"><a href="https://github.com/lileikeji/yeu/releases/tag/lakeside-v0.32">GitHub 发布页</a><a href="https://github.com/lileikeji/yeu/releases/download/lakeside-v0.32/YEU-Lakeside-0.32-Setup.exe.sha256">SHA-256 校验文件</a></div>
     </header>
+    <p class="checksum">SHA-256 <code id="setup-sha256">f9b0955ba0d6983d0e3a327b00762d74da97fd9c0b3ebba5afcae0ff812fd6d1</code></p>
     <h2>从安装到出发</h2>
     <ol>
       <li><b><span>01</span>准备空间</b>使用 Windows 10 或 11 64 位电脑和支持 Vulkan 的显卡。临时目录和安装目录各需约 4 GB，同盘请预留 8 GB。</li>
       <li><b><span>02</span>运行安装向导</b>安装包未签名，请先核对校验值。双击下载的 EXE，选择安装位置。程序会在本机生成 144 块高清地表，请等待几分钟。</li>
-      <li><b><span>03</span>进入校园</b>在桌面或开始菜单打开「湖畔 · 仰恩」，按回车出发。用 WASD 移动，E 上下车，M 打开地图，F2 调整画质。</li>
+      <li><b><span>03</span>进入校园</b>在桌面或开始菜单打开「湖畔 · 仰恩」，按回车出发。用 WASD 移动，E 上下车，M 打开地图，F2 调整画质。关闭地图后可切换沙盒。</li>
     </ol>
     <footer>仅供非商业体验。场景依据实拍和地图估建，部分室内需按 I 单独参观。<a href="https://github.com/lileikeji/yeu/issues">反馈问题 ↗</a></footer>
   </main>

@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { runInNewContext } from 'node:vm'
 import { inflateSync } from 'node:zlib'
+import { Box3, Frustum, Matrix4, PerspectiveCamera, Vector3 } from 'three'
 
 const root = 'public/campus-3d/v8/'
 const page = readFileSync(root + 'index.html', 'utf8')
@@ -153,6 +154,7 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
     'landmarks/gonghe_hall.glb.gz': '578e308ab632d99e08405d1bf02f57c567d3202d026397dba7d0283d2367bf39',
     'landmarks/gonghe_playground_stairs_gallery.glb.gz': '9aaab21c9e3ab556f963a24f0e09d3a69bc453e420004d68415ab7f33476beb5',
     'landmarks/gonghe_trackside_apron.glb.gz': '338c7fa79e4bc4433237b1104e6d321910e234dca68fc6dbaf9f63bdbf395c67',
+    'landmarks/gonghe_west_wall_road.glb.gz': 'de68d2f0faad7b3236e4ac2e4df798dc189be684e98ba4ecac81458d69dcbefb',
     'landmarks/hechang_bridge_stairs.glb.gz': '2aa543d46b581dec0548bb9705a7ae0c2455dbefe6bf5f0ab15c3230a1577672',
     'landmarks/hechang_glazed_lobby.glb.gz': 'ba8dc575bdd706cffeb09afd23d3c5d8345307fe7515bdaf79b52ec80da63a02',
     'landmarks/hechang_junction_dropoff.glb.gz': '10a3a059a4b826475579586b50eedf9e75cc366109a7f7be1d96acb14eebbbb7',
@@ -171,6 +173,7 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
     'landmarks/lakeside_semicircle_plaza.glb.gz': 'cf811c3c3aca3e5d2be4c2372a5955476ba36dd4ab3c79d4fc46ca4d5cc8e33b',
     'landmarks/lakeside_theater.glb.gz': '062ab668cceed8611433b3c49fae3cd5a1786d372520c3c6288218756d260483',
     'landmarks/library.glb.gz': '971135e05b679d8697573f0edcfff044b6942f28da657fd25f7da055f9578662',
+    'landmarks/library_central_road_surface.glb.gz': 'aedcf176ef99feadde7d2b56d96f304705700b1bd4ae110af87c8fd30f186383',
     'landmarks/library_entry_stones.glb.gz': 'c6ebe37f33be89b38f60d1603bccbff3fd9305f7f93786bef5b58b2e96b796d7',
     'landmarks/library_parterre.glb.gz': '3bc8ff3793c90e92dbbcf943ec8d0d84d1a502b74da1d4ef2fb62bac6163d3ab',
     'landmarks/living_court_canopy.glb.gz': '311cfbb913dfe4d49caba49d94d608a4dbe84ceb1c96e3ce733468235cfea0b4',
@@ -253,11 +256,13 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
     'landmarks/south_stadium_bench_board.glb.gz': '9a5c5979bf8b117bd04a81194eb6fa996c7e8e088f84181607c63442477a0b72',
     'landmarks/south_street_6f.glb.gz': '2c38daf69eddd4ff64033f5bdd03a432cb34374ecaff0e285ae84e2472718af6',
     'landmarks/south_street_7f.glb.gz': '411015f80057a7112c8d218ee49a0d628081d7779ce061e52290bc51ec71cd6b',
+    'landmarks/south_uphill_fork_detail.glb.gz': '7854ddf2c25368caf22c1c5fb919df48666c84e2d38117b7a11428fdfafb5f8a',
     'landmarks/sports_center.glb.gz': 'be3010e95e71c9b1543c2ac44b63bf17a382f807bc001133b1958307f06816ad',
     'landmarks/stadium_stands.glb.gz': 'b4451e4237571b801325de8b605584ad307c3b4472f89e8fbed3eddb152c507a',
     'landmarks/staff_turnover_dorm.glb.gz': 'aa9ff1a4c62400300463a6ac79b2c0f285ec2028dad8adf2156ff50157d71d10',
     'landmarks/stand_top_curb_grates.glb.gz': 'cfed2fd19f1931b97ed14a14485434409926bf335834c55a519c02959acf23e6',
     'landmarks/stand_top_nanyang_gutter.glb.gz': 'd2c467f580e9597a4217b94789bf02d2484dc5ccdea84ee5a8c9c9646113123c',
+    'landmarks/student_bus_apron_infill.glb.gz': '179c0fa316ec4b0d3f760a30daee2f9421ab94574b259d604ae7edaf363552b1',
     'landmarks/third_zone_signpost_slope.glb.gz': 'b145696dafd32907728c44c305be0d1478ccfa2ef02b6f1d5c85e0105ba7766c',
     'landmarks/west_bay_a.glb.gz': '5f4546ee75e8af5657a54364d323e750d3c96745580d4b11217436b22ca5e76a',
     'landmarks/west_bay_c.glb.gz': '8f1784dce393f8cc2fcfd78fe7e1a67be159242313123cde7658bf21ec6b606e',
@@ -292,11 +297,46 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
     'south/lights.json': '2d4a57319854471a6c115356cfc450aa16d5a5e9596f2c8f4af49c9ecfc25ec8',
     'south/south.glb.gz': '4cd8a8373bf6aa25da22ba80502f2c3ba22b3d0f41d81da1cfb46d1a8374ee17'
   }
-  assert.equal(Object.keys(hashes).length, 199)
+  assert.equal(Object.keys(hashes).length, 203)
   const south = readFileSync(root + 'south/south.js', 'utf8')
   const specs = runInNewContext(south.split('const landmarkSpecs=')[1]!.split('\n  ]')[0] + ']') as { id: string, file: string, hideLabels: string[] }[]
-  assert.equal(specs.length, 341)
-  assert.equal(new Set(specs.map(s => s.id)).size, 341)
+  assert.equal(specs.length, 345)
+  assert.equal(new Set(specs.map(s => s.id)).size, 345)
+  assert.deepEqual(structuredClone(specs.slice(-4)), [
+    {
+      id: 'south_uphill_fork_detail', file: 'south_uphill_fork_detail.glb.gz',
+      pos: [0, 0, 0], yaw: 0, owner: 'r88_survey', maxDist: 1000,
+      hideLabels: [
+        '路测43 · 开缝雨箅及井盖',
+        '路测43 · 双旗灯、标牌和蓝顶宣传栏',
+        '南门47 · 上坡分流口圆角三角绿岛及花岗岩缘石',
+        '仰光楼外侧 · 下路与旗台路口',
+        '南门47 · 配楼南侧高路',
+      ],
+    },
+    {
+      id: 'gonghe_west_wall_road', file: 'gonghe_west_wall_road.glb.gz',
+      pos: [0, 0, 0], yaw: 0, owner: 'r89_survey', maxDist: 1300,
+      hideLabels: [
+        '南门47 · 坡顶直行与西侧沿墙长路',
+        '南门47 · 石砌挡墙与白墙压顶',
+        '南门47 · 西墙压顶、泄水孔及挑台栏杆',
+      ],
+    },
+    {
+      id: 'student_bus_apron_infill', file: 'student_bus_apron_infill.glb.gz',
+      pos: [0, 0, 0], yaw: 0, owner: 'r90_survey', maxDist: 165,
+      hideLabels: [], bindVisibility: 'south',
+    },
+    {
+      id: 'library_central_road_surface', file: 'library_central_road_surface.glb.gz',
+      pos: [0, 0, 0], yaw: 0, owner: 'r91_survey', maxDist: 1600,
+      hideLabels: [
+        '路网 · 主干路 012',
+        '路网 · 车道 017',
+      ],
+    },
+  ])
   const belt = specs.find(s => s.id === 'yangen_embankment_tree_belt')
   assert.ok(belt)
   assert.deepEqual(structuredClone(belt), {
@@ -315,7 +355,7 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
     assert.ok(instances.slice(1).every(s => s.hideLabels.length === 0))
   }
   const packages = Object.keys(hashes).filter(name => name.startsWith('landmarks/'))
-  assert.equal(packages.length, 185)
+  assert.equal(packages.length, 189)
   assert.deepEqual([...new Set(specs.map(s => 'landmarks/' + s.file))].sort(), packages)
   for (const [file, hash] of Object.entries(hashes)) {
     const data = readFileSync(root + file)
@@ -324,8 +364,8 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
   }
   // 两个入口的机器可读清单均需覆盖发布脚本中的全部对象。
   for (const entry of [page, south]) {
-    const release = entry.match(/\/\* campus-objects v8r76 (\[.*?\]) \*\//)
-    assert.ok(release, '缺少 v8r76 对象清单')
+    const release = entry.match(/\/\* campus-objects v8r77 (\[.*?\]) \*\//)
+    assert.ok(release, '缺少 v8r77 对象清单')
     assert.deepEqual(JSON.parse(release[1]!), Object.keys(hashes))
   }
   for (const script of ['scripts/optimize-campus-v8.mjs', 'scripts/warm-cdn.sh']) {
@@ -336,14 +376,14 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
 
 test('第 55 轮航拍、湖面、路网和南门使用同一不可变资源目录', () => {
   for (const folder of ['assets', 'south']) {
-    assert.ok(page.includes(`https://cdn.huiliyill.cn/campus-3d/v8r76/${folder}/`))
+    assert.ok(page.includes(`https://cdn.huiliyill.cn/campus-3d/v8r77/${folder}/`))
   }
-  assert.ok(page.includes('./south/south.js?v=v8r76'))
+  assert.ok(page.includes('./south/south.js?v=v8r77'))
   assert.ok(page.includes("['outside','landscape','grade','street43','aerial55','lake55'].map(loadPack)"))
   assert.ok(page.includes('new Pr("aerial55",aerial)'))
   const aerial = inflateSync(readFileSync(root + 'assets/aerial55.bin'))
   assert.equal(JSON.parse(aerial.subarray(4, 4 + aerial.readUInt32LE()).toString()).uses.length, 43)
-  assert.ok(readFileSync(root + 'south/south.js', 'utf8').includes('v8r76'))
+  assert.ok(readFileSync(root + 'south/south.js', 'utf8').includes('v8r77'))
   assert.ok(page.includes('new Pr("street43",street)'))
   const street = inflateSync(readFileSync(root + 'assets/street43.bin'))
   const header = JSON.parse(street.subarray(4, 4 + street.readUInt32LE()).toString())
@@ -454,4 +494,30 @@ test('航拍关系库按同一地点关联原图、三维控制点和机位', ()
     assert.ok(median < 17 && Math.abs(median - db.photos[k].medianErrorPx) < .02, k)
   }
   assert.ok(readFileSync('app/pages/campus-3d.vue', 'utf8').includes('/campus-3d/v8/?embed=1'))
+})
+
+test('公交前场增补在南门层隐藏或超过 165 米时同步退出，独立路面不受影响', () => {
+  const south = readFileSync(root + 'south/south.js', 'utf8')
+  const mount = south.match(/loadedLandmarks\.push\(\{id:spec\.id,.*\}\)/)
+  const select = south.match(/const show=h\.world\.visible[\s\S]+?(?=\n      if\(lm\.group\.visible)/)
+  assert.ok(mount && select)
+  const c = new Vector3(1654.675, -777.958, 2.086)
+  const b = new Box3().setFromCenterAndSize(c, new Vector3(46, 26, 3))
+  const cam = new PerspectiveCamera(45, 16 / 9, 0.1, 2000)
+  const frustum = new Frustum()
+  for (const [distance, visible, expected] of [[40, true, true], [40, false, false], [166, true, false], [40, true, true]] as const) {
+    cam.position.copy(c).add(new Vector3(0, 0, distance))
+    cam.lookAt(c)
+    cam.updateMatrixWorld()
+    frustum.setFromProjectionMatrix(new Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse))
+    const context = { cam, frustum, c, b, visible, h: { world: { visible: true } }, inRoom: '' }
+    for (const bound of [true, false]) {
+      const spec = { maxDist: 165, owner: 'survey', bindVisibility: bound ? 'south' : undefined }
+      const show = runInNewContext([
+        'const loadedLandmarks=[],group={},oldMeshes=[],shared=undefined',
+        mount[0], 'const lm=loadedLandmarks[0]', select[0], 'show',
+      ].join('\n'), { ...context, spec })
+      assert.equal(show, bound ? expected : distance < 165)
+    }
+  }
 })

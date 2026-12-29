@@ -134,3 +134,13 @@ test('verify-secrets.mjs 在 REQUIRE_GITLEAKS=1 且缺少 gitleaks 时硬报错�
   assert.equal(result.status, 1)
   assert.match(result.stderr, /REQUIRE_GITLEAKS=1/)
 })
+
+test('GHSA-vjh5-4x84-xrqp 误报记录只适用于已复核的 Nuxt 与 Nitro 版本', () => {
+  if (!readFileSync('osv-scanner.toml', 'utf8').includes('id = "GHSA-vjh5-4x84-xrqp"')) return
+  const lock = readFileSync('pnpm-lock.yaml', 'utf8').split('\nsnapshots:')[0]!
+  const packages = [...lock.matchAll(/^  '?(@nuxt\/nitro-server|nuxt)@([^':\s]+)'?:$/gm)]
+  assert.deepEqual(packages.map(([, name, version]) => [name, version]).sort(), [
+    ['@nuxt/nitro-server', '4.6.4'],
+    ['nuxt', '4.6.4']
+  ], '版本变化后须重新核对上游 4.6.2 修复范围并移除或更新误报记录')
+})

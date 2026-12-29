@@ -1,14 +1,18 @@
-# 湖畔 · 仰恩 0.31
+# 湖畔 · 仰恩 0.32 破坏沙盒版
 
-[Windows 版下载与安装](https://yx.huiliyill.cn/lakeside.html)　·　[发布页](https://github.com/lileikeji/yeu/releases/tag/lakeside-v0.31)
+[Windows 版下载与安装](https://yx.huiliyill.cn/lakeside.html)　·　[发布页](https://github.com/lileikeji/yeu/releases/tag/lakeside-v0.32)
 
-安装包为 596 MiB（624,962,735 字节）。Windows 10/11 x64，使用本机 Vulkan 显卡渲染。安装时在临时目录重建 144 个高清地表分区，再由安装程序写入游戏目录。临时目录和目标目录各预留 4 GB，同盘预留 8 GB。安装后从开始菜单打开游戏，按回车进入，按 F2 调整画质。可从 Windows 已安装的应用中卸载。
+安装包为 651 MiB（682,313,315 字节）。Windows 10/11 x64，使用本机 Vulkan 显卡渲染。安装时在临时目录重建 144 个高清地表分区，再由安装程序写入游戏目录。临时目录和目标目录各预留 4 GB，同盘预留 8 GB。安装后从开始菜单打开游戏，按回车进入，按 F2 调整画质。可从 Windows 已安装的应用中卸载。
+
+安装包的 SHA-256 为 `f9b0955ba0d6983d0e3a327b00762d74da97fd9c0b3ebba5afcae0ff812fd6d1`。
+
+本版包含 345 处精模和 189 份独立模型。关闭地图后按 Tab 切换破坏沙盒模式，按 R 一键复原。7 套装备与载具分别是 1 双翼喷气背包、2 敞篷跑车、3 履带推土机、5 火箭筒、6 连发冲击炮、7 重力榴弹炮和 8 夜鸢。
 
 ## 构建离线安装包
 
-仓库中的 desktop/game 保存 Godot 运行代码和导出配置。构建还需要独立保存的 0.11 资产工作目录。仓库不包含原始照片、第三方音轨、模型数据、工具链和导出文件。发布版用 chase_sound.py 生成追逐音效，角色及依赖的许可随安装包提供。仅供非商业体验。
+构建使用独立工作目录中已验收的 game 工程、导出配置和资产。暂存时保留 sandbox 的运行脚本、着色器、模型和媒体，排除 source、tests、录制入口及其镜头脚本。仓库不包含原始照片、第三方音轨、模型数据、工具链和导出文件。发布版用 chase_sound.py 生成追逐音效，角色及依赖的许可随安装包提供。仅供非商业体验。
 
-在 Windows 上安装 Godot 4.5.1、Inno Setup 6、Python 3.11、Pillow、numpy 2.4.6、opencv-python 5.0.0.93 及 PyInstaller 6.21.0。工作目录应包含已导入的 game/assets 和 game/.godot/imported、win64-0.11 的使用说明和许可说明、tools 下的 Godot 控制台程序及 tools/templates/windows_release_x86_64.exe。使用新的临时目录，确保 ISCC 位于 PATH 中。在仓库根目录运行下列 PowerShell 命令。
+在 Windows 上安装 Godot 4.5.1、Inno Setup 6、Python 3.11、Pillow、numpy 2.4.6、opencv-python 5.0.0.93 及 PyInstaller 6.21.0。工作目录应包含 0.32.0 的 game 工程（含 game/sandbox、已导入的 game/assets 和 game/.godot/imported）、win64-0.11 的使用说明和许可说明、tools 下的 Godot 控制台程序及 tools/templates/windows_release_x86_64.exe。使用新的临时目录，确保 ISCC 位于 PATH 中。在仓库根目录运行下列 PowerShell 命令。
 
 ```powershell
 $src = Resolve-Path ..\lakeside-assets
@@ -16,7 +20,7 @@ $out = (New-Item -Type Directory ..\lakeside-build).FullName
 python desktop/windows/stage.py $src $out
 python -m PyInstaller --onedir --noconsole --noupx --name BakeGround --specpath $out --workpath "$out/obj" --distpath "$out/pack" --exclude-module matplotlib --exclude-module scipy --exclude-module pandas --exclude-module torch --exclude-module PIL --exclude-module tkinter --exclude-module IPython --exclude-module pytest --exclude-module setuptools --exclude-module PyQt5 --exclude-module PySide6 desktop/windows/ground.py
 ISCC "/DStage=$out\pack" desktop/windows/lakeside.iss
-Get-FileHash "$out\pack\output\YEU-Lakeside-0.31-Setup.exe" -Algorithm SHA256
+Get-FileHash "$out\pack\output\YEU-Lakeside-0.32-Setup.exe" -Algorithm SHA256
 ```
 
-发布时将安装器及同名 .sha256 校验文件作为 GitHub Release 附件上传。安装后检查 ground 下所有分区的哈希、桌面和开始菜单快捷方式、游戏启动、骑行追逐及卸载。网页入口源文件是 scripts/campus-3d-src/v8-embed.js 和 v8-embed.css，更新后同步 public/campus-3d/v8/index.html。
+发布时将安装器及同名 .sha256 校验文件作为 GitHub Release 附件上传。安装后检查 ground 下所有分区的哈希、桌面和开始菜单快捷方式、游戏启动、骑行追逐、沙盒切换与复原及卸载。网页入口源文件是 scripts/campus-3d-src/v8-embed.js 和 v8-embed.css，更新后同步 public/campus-3d/v8/index.html。

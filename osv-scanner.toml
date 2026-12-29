@@ -34,8 +34,8 @@ reason = "false positive: vendored shim delegates to brace-expansion@5.0.9"
 
 [[IgnoredVulns]]
 id = "GHSA-vjh5-4x84-xrqp"
-ignoreUntil = 2026-12-09
-reason = "nuxt@4.6.4 自身公告，上游 FIXED VERSION 为空（尚无补丁版）；每30天复查，上游发布修复后立即升级并移除本豁免。"
+ignoreUntil = 2027-01-28
+reason = "发布维护组 2026-12-29 复核。GHSA-vjh5-4x84-xrqp 的 Nuxt 4 与 @nuxt/nitro-server 4 已在 4.6.2 修复。OSV 将 3.x 区间延伸至 4.x，误报 4.6.4。architecture-guardrails.test.ts 校验两项锁定版本，30 天内复查。"
 
 [[IgnoredVulns]]
 id = "GHSA-6j4f-fj2g-mc7p"
