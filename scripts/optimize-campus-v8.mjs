@@ -14,7 +14,7 @@ const southBytes = readFileSync(join(input, 'south/south.js'))
 const south = southBytes.toString('utf8').replaceAll('\r\n', '\n')
 
 if (existsSync(join(input, 'assets/street43.bin'))) {
-  const version = 'v8r79'
+  const version = 'v8r80'
   const objects = [
     'assets/aerial55.bin',
     'assets/atlas.texture',
@@ -105,8 +105,10 @@ if (existsSync(join(input, 'assets/street43.bin'))) {
     'landmarks/living_court_canopy.glb.gz',
     'landmarks/main_hall_entry_stones.glb.gz',
     'landmarks/main_plaza_bougainvillea.glb.gz',
+    'landmarks/memorial_octagon_pavilion.glb.gz',
     'landmarks/nanyang_arc_track_details.glb.gz',
     'landmarks/nanyang_hall.glb.gz',
+    'landmarks/new_campus_lane_walk_junction.glb.gz',
     'landmarks/new_lakefront_boulevard.glb.gz',
     'landmarks/new_street_26_2f.glb.gz',
     'landmarks/new_street_37_2f.glb.gz',
@@ -176,6 +178,7 @@ if (existsSync(join(input, 'assets/street43.bin'))) {
     'landmarks/shunan_hall.glb.gz',
     'landmarks/south_bank_dorm.glb.gz',
     'landmarks/south_bank_track.glb.gz',
+    'landmarks/south_gate_curbs_markings_walls.glb.gz',
     'landmarks/south_gate_palm_refined.glb.gz',
     'landmarks/south_gate_purple_shrubs.glb.gz',
     'landmarks/south_gate_turnstile.glb.gz',
@@ -231,7 +234,7 @@ if (existsSync(join(input, 'assets/street43.bin'))) {
   for (const file of objects) {
     if (!existsSync(join(input, file))) throw Error('第 55 轮缺少分包 ' + file)
   }
-  for (const marker of ['href="/lakeside.html?v=034"', 'pack.shellGroups', 'new Pr("street43",street)', 'new Pr("aerial55",aerial)', "new Pr('lake55',bytes)", 'function lighting44(']) {
+  for (const marker of ['href="/lakeside.html?v=035"', 'pack.shellGroups', 'new Pr("street43",street)', 'new Pr("aerial55",aerial)', "new Pr('lake55',bytes)", 'function lighting44(']) {
     if (!html.includes(marker)) throw Error('第 55 轮入口缺少 ' + marker)
   }
   const southHash = createHash('sha256').update(southBytes).digest('hex').slice(0, 12)

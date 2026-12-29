@@ -182,8 +182,10 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
     'landmarks/living_court_canopy.glb.gz': '311cfbb913dfe4d49caba49d94d608a4dbe84ceb1c96e3ce733468235cfea0b4',
     'landmarks/main_hall_entry_stones.glb.gz': 'cfba16f22acac64ca2a6a7d9d6d72c407f538b7b96731acbe615585c9d963e72',
     'landmarks/main_plaza_bougainvillea.glb.gz': 'bb34f6e5ad4e7297933ab64b1dcbde3c21642e390ae2e7f2597cc28e686e5974',
+    'landmarks/memorial_octagon_pavilion.glb.gz': '52a75a50b11f418c565ab1bbf46247fa5023ded965d4c0df5984b29707e17c6b',
     'landmarks/nanyang_arc_track_details.glb.gz': '15689f6712fa3ebc66ce43a20b6f140dd65c2a59e6fd9704b2e944e2b2994607',
     'landmarks/nanyang_hall.glb.gz': '7beb1716e96812fd31c410896e6b61a0e4d7f0b93950aeb92972227a85d81165',
+    'landmarks/new_campus_lane_walk_junction.glb.gz': 'cbf8c96666d1a3322fa4d851a0467d520bf20e3bab79ed7b024eadaa334f4317',
     'landmarks/new_lakefront_boulevard.glb.gz': 'ee9fa26cf41c0c3f32c8866ca5816343da62c3e8e9af6b1b0bec07d2fe86c608',
     'landmarks/new_street_26_2f.glb.gz': 'e3caa8b4bc387fb3c1b43283cb2beb14784e60d5186f1873ec1151a81d33ee07',
     'landmarks/new_street_37_2f.glb.gz': '47fb75dcbbef786ad2f43bcec9441989af1290ae875e2372cbd1dc2a3e823f79',
@@ -253,6 +255,7 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
     'landmarks/shunan_hall.glb.gz': 'f20d3987f72c554b02f93a834bac14fb9a871fa3ae06b9852d53cb16845be567',
     'landmarks/south_bank_dorm.glb.gz': '4c742d231b154385b632ed0083dd51643936d1e0253cb68263c11b8bcc4b9cae',
     'landmarks/south_bank_track.glb.gz': '1cb4edce4b6455d4fcfd6d2109cbb1feb7b83e5d7a0f97754137ca1377ea53f5',
+    'landmarks/south_gate_curbs_markings_walls.glb.gz': '2c1b1fc3ddec1b32d4cb198b49901f12b928cb5599dcfc496715c15190e5f7e5',
     'landmarks/south_gate_palm_refined.glb.gz': '81524322438711361c73f89c9957bb68742160f009b538de82c61b7a50d5d109',
     'landmarks/south_gate_purple_shrubs.glb.gz': '2011eff53591289f8138ed5201193030782f923e3f26fc7cd0db7da6790e714d',
     'landmarks/south_gate_turnstile.glb.gz': '3fbf754deadcd7d68b6abaedfc676e28fcc1ca17cd6cd04a8c8f36b947fc8cc2',
@@ -303,11 +306,11 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
     'south/lights.json': '2d4a57319854471a6c115356cfc450aa16d5a5e9596f2c8f4af49c9ecfc25ec8',
     'south/south.glb.gz': '4cd8a8373bf6aa25da22ba80502f2c3ba22b3d0f41d81da1cfb46d1a8374ee17'
   }
-  assert.equal(Object.keys(hashes).length, 209)
+  assert.equal(Object.keys(hashes).length, 212)
   const south = readFileSync(root + 'south/south.js', 'utf8')
   const specs = runInNewContext(south.split('const landmarkSpecs=')[1]!.split('\n  ]')[0] + ']') as { id: string, file: string, hideLabels: string[] }[]
-  assert.equal(specs.length, 351)
-  assert.equal(new Set(specs.map(s => s.id)).size, 351)
+  assert.equal(specs.length, 354)
+  assert.equal(new Set(specs.map(s => s.id)).size, 354)
   assert.deepEqual(structuredClone(specs.slice(341, 345)), [
     {
       id: 'south_uphill_fork_detail', file: 'south_uphill_fork_detail.glb.gz',
@@ -375,7 +378,7 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
       ],
     },
   ])
-  assert.deepEqual(structuredClone(specs.slice(348)), [
+  assert.deepEqual(structuredClone(specs.slice(348, 351)), [
     {
       id: 'outer_hillside_road', file: 'outer_hillside_road.glb.gz',
       pos: [0, 0, 0], yaw: 0, owner: 'r95_survey', maxDist: 1300,
@@ -402,6 +405,32 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
       ],
     },
   ])
+  assert.deepEqual(structuredClone(specs.slice(351)), [
+    {
+      id: 'south_gate_curbs_markings_walls', file: 'south_gate_curbs_markings_walls.glb.gz',
+      pos: [0, 0, 0], yaw: 0, owner: 'r98_survey', maxDist: 1000,
+      hideLabels: [
+        '路测43 · 虚线、两组振荡线与三处橡胶带',
+        '路测43 · 花岗岩路缘及分流岛',
+        '路测43 · 逐块砌石、白瓷砖和分段压顶',
+      ],
+    },
+    {
+      id: 'new_campus_lane_walk_junction', file: 'new_campus_lane_walk_junction.glb.gz',
+      pos: [0, 0, 0], yaw: 0, owner: 'r99_survey', maxDist: 1600,
+      hideLabels: [
+        '路网 · 车道 013',
+        '路网 · 步行道 082',
+      ],
+    },
+    {
+      id: 'memorial_octagon_pavilion', file: 'memorial_octagon_pavilion.glb.gz',
+      pos: [0, 0, 0], yaw: 0, owner: 'r100_survey', maxDist: 1850,
+      hideLabels: [
+        '后山纪念园 · 八角亭金色飞檐、屋脊和宝顶',
+      ],
+    },
+  ])
   const belt = specs.find(s => s.id === 'yangen_embankment_tree_belt')
   assert.ok(belt)
   assert.deepEqual(structuredClone(belt), {
@@ -420,7 +449,7 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
     assert.ok(instances.slice(1).every(s => s.hideLabels.length === 0))
   }
   const packages = Object.keys(hashes).filter(name => name.startsWith('landmarks/'))
-  assert.equal(packages.length, 195)
+  assert.equal(packages.length, 198)
   assert.deepEqual([...new Set(specs.map(s => 'landmarks/' + s.file))].sort(), packages)
   for (const [file, hash] of Object.entries(hashes)) {
     const data = readFileSync(root + file)
@@ -429,8 +458,8 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
   }
   // 两个入口的机器可读清单均需覆盖发布脚本中的全部对象。
   for (const entry of [page, south]) {
-    const release = entry.match(/\/\* campus-objects v8r79 (\[.*?\]) \*\//)
-    assert.ok(release, '缺少 v8r79 对象清单')
+    const release = entry.match(/\/\* campus-objects v8r80 (\[.*?\]) \*\//)
+    assert.ok(release, '缺少 v8r80 对象清单')
     assert.deepEqual(JSON.parse(release[1]!), Object.keys(hashes))
   }
   for (const script of ['scripts/optimize-campus-v8.mjs', 'scripts/warm-cdn.sh']) {
@@ -441,15 +470,15 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
 
 test('第 55 轮航拍、湖面、路网和南门使用同一不可变资源目录', () => {
   for (const folder of ['assets', 'south']) {
-    assert.ok(page.includes(`https://cdn.huiliyill.cn/campus-3d/v8r79/${folder}/`))
+    assert.ok(page.includes(`https://cdn.huiliyill.cn/campus-3d/v8r80/${folder}/`))
   }
   const hash = createHash('sha256').update(readFileSync(root + 'south/south.js')).digest('hex').slice(0, 12)
-  assert.ok(page.includes(`script.src = './south/south.js?v=v8r79-${hash}'`))
+  assert.ok(page.includes(`script.src = './south/south.js?v=v8r80-${hash}'`))
   assert.ok(page.includes("['outside','landscape','grade','street43','aerial55','lake55'].map(loadPack)"))
   assert.ok(page.includes('new Pr("aerial55",aerial)'))
   const aerial = inflateSync(readFileSync(root + 'assets/aerial55.bin'))
   assert.equal(JSON.parse(aerial.subarray(4, 4 + aerial.readUInt32LE()).toString()).uses.length, 43)
-  assert.ok(readFileSync(root + 'south/south.js', 'utf8').includes('v8r79'))
+  assert.ok(readFileSync(root + 'south/south.js', 'utf8').includes('v8r80'))
   assert.ok(page.includes('new Pr("street43",street)'))
   const street = inflateSync(readFileSync(root + 'assets/street43.bin'))
   const header = JSON.parse(street.subarray(4, 4 + street.readUInt32LE()).toString())
@@ -460,7 +489,7 @@ test('第 55 轮航拍、湖面、路网和南门使用同一不可变资源目�
   assert.ok(page.includes('fwidth(tUV.x)'))
   assert.ok(page.includes('this.environment44[t?0:1].texture'))
   assert.ok(page.includes('this.soft?1024:2048'))
-  assert.ok(page.includes('href="/lakeside.html?v=034"'))
+  assert.ok(page.includes('href="/lakeside.html?v=035"'))
   assert.match(header.uses[12][5], /树冠/)
   assert.match(header.uses[13][5], /斜纹灌木坡/)
   assert.ok(readFileSync('nuxt.config.ts', 'utf8').match(/globIgnores: \[[^\]]*'\*\*\/campus-3d\/\*\*'/))
