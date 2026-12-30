@@ -14,6 +14,10 @@ data = bundle / 'datas'
 data.mkdir(exist_ok=True)
 # 发布使用和资产一起验收的 Godot 工程，保留全部七套装备与实时材质。
 runtime = source / 'game'
+# 碰撞页按 world.bin 的网格顺序读取，剔除整块网格后必须重建索引。
+with (runtime/'assets/world.bin').open('rb') as world, (runtime/'assets/SandboxCells.bin').open('rb') as cells:
+    if world.read(4) != cells.read(4):
+        raise ValueError('碰撞索引与地图网格数不一致，请运行 game/sandbox/source/cells.py 后重新验收')
 game.mkdir(exist_ok=True)
 for path in runtime.iterdir():
     if path.is_file() and path.suffix in ('.gd', '.gdshader', '.gdshaderinc', '.godot', '.tscn', '.cfg', '.uid'):
@@ -57,7 +61,7 @@ for package in ('numpy','opencv-python','pyinstaller'):
     (notices/(package+'-LICENSE.txt')).write_text('\n\n'.join(license_text),encoding='utf8')
 shutil.copy2(Path(sys.base_prefix)/'LICENSE.txt',notices/'python-LICENSE.txt')
 readme=(source/'win64-0.11'/'使用说明.txt').read_text(encoding='utf8')
-readme=readme.replace('0.11','0.35',1)
+readme=readme.replace('0.11','0.36',1)
 readme=readme.replace('解压整个文件夹，双击 YEU-Lakeside.exe。','在开始菜单中打开「湖畔 · 仰恩」，也可在安装目录中双击 YEU-Lakeside.exe。')
 readme=readme.split('仅供本地非商业体验。')[0]+'仅供非商业体验。角色作者 lanlanyangyang，追逐音效由程序合成。详见许可说明目录。\n'
 readme+='\n破坏沙盒模式\n关闭地图后，按 Tab 在漫游与破坏沙盒之间切换，按 R 一键复原。\n'
