@@ -14,10 +14,10 @@ data = bundle / 'datas'
 data.mkdir(exist_ok=True)
 # 发布使用和资产一起验收的 Godot 工程，保留全部七套装备与实时材质。
 runtime = source / 'game'
-# 碰撞页按 world.bin 的网格顺序读取，剔除整块网格后必须重建索引。
+# Terrain.gd 将 world.bin 的第 358 块拆为主干路 021 和相邻物件，碰撞页按拆分后的顺序读取。
 with (runtime/'assets/world.bin').open('rb') as world, (runtime/'assets/SandboxCells.bin').open('rb') as cells:
-    if world.read(4) != cells.read(4):
-        raise ValueError('碰撞索引与地图网格数不一致，请运行 game/sandbox/source/cells.py 后重新验收')
+    if int.from_bytes(world.read(4),'little') + 1 != int.from_bytes(cells.read(4),'little'):
+        raise ValueError('碰撞索引与拆分后的地形网格数不一致，请运行 game/sandbox/source/cells.py 后重新验收')
 game.mkdir(exist_ok=True)
 for path in runtime.iterdir():
     if path.is_file() and path.suffix in ('.gd', '.gdshader', '.gdshaderinc', '.godot', '.tscn', '.cfg', '.uid'):
@@ -61,9 +61,9 @@ for package in ('numpy','opencv-python','pyinstaller'):
     (notices/(package+'-LICENSE.txt')).write_text('\n\n'.join(license_text),encoding='utf8')
 shutil.copy2(Path(sys.base_prefix)/'LICENSE.txt',notices/'python-LICENSE.txt')
 readme=(notes/'使用说明.txt').read_text(encoding='utf-8-sig')
-readme='湖畔 · 仰恩  0.38\n'+readme.split('\n',1)[1]
+readme='湖畔 · 仰恩  0.39\n'+readme.split('\n',1)[1]
 readme=readme.replace('解压整个文件夹，双击 YEU-Lakeside.exe。','在开始菜单中打开「湖畔 · 仰恩」，也可在安装目录中双击 YEU-Lakeside.exe。')
-readme=readme.split('范围与来源')[0]+'范围与来源\n校园包含 363 处精模，使用 207 份独立模型。地形和建筑依据照片与地图估建。\n'
+readme=readme.split('范围与来源')[0]+'范围与来源\n校园包含 366 处精模，使用 210 份独立模型。地形和建筑依据照片与地图估建。\n'
 readme+='仅供非商业体验。角色作者 lanlanyangyang，追逐音效由程序合成。详见许可说明目录。\n'
 readme+='\n破坏沙盒模式\n关闭地图后，按 Tab 在漫游与破坏沙盒之间切换，按 R 一键复原。\n'
 readme+='1 双翼背包，2 敞篷跑车，3 履带推土机，5 火箭筒，6 连发冲击炮，7 重力榴弹炮，8 夜鸢。\n'
