@@ -61,9 +61,9 @@ for package in ('numpy','opencv-python','pyinstaller'):
     (notices/(package+'-LICENSE.txt')).write_text('\n\n'.join(license_text),encoding='utf8')
 shutil.copy2(Path(sys.base_prefix)/'LICENSE.txt',notices/'python-LICENSE.txt')
 readme=(notes/'使用说明.txt').read_text(encoding='utf-8-sig')
-readme='湖畔 · 仰恩  0.37\n'+readme.split('\n',1)[1]
+readme='湖畔 · 仰恩  0.38\n'+readme.split('\n',1)[1]
 readme=readme.replace('解压整个文件夹，双击 YEU-Lakeside.exe。','在开始菜单中打开「湖畔 · 仰恩」，也可在安装目录中双击 YEU-Lakeside.exe。')
-readme=readme.split('范围与来源')[0]+'范围与来源\n校园包含 360 处精模，使用 204 份独立模型。地形和建筑依据照片与地图估建。\n'
+readme=readme.split('范围与来源')[0]+'范围与来源\n校园包含 363 处精模，使用 207 份独立模型。地形和建筑依据照片与地图估建。\n'
 readme+='仅供非商业体验。角色作者 lanlanyangyang，追逐音效由程序合成。详见许可说明目录。\n'
 readme+='\n破坏沙盒模式\n关闭地图后，按 Tab 在漫游与破坏沙盒之间切换，按 R 一键复原。\n'
 readme+='1 双翼背包，2 敞篷跑车，3 履带推土机，5 火箭筒，6 连发冲击炮，7 重力榴弹炮，8 夜鸢。\n'

@@ -22,15 +22,15 @@ test('游戏安装器、校验文件和安装向导共用版本号与文件名',
   const installer = readFileSync('desktop/windows/lakeside.iss', 'utf8')
   const name = installer.match(/^OutputBaseFilename=(.+)$/m)![1]
   const version = installer.match(/^AppVersion=(.+)$/m)![1]
-  assert.equal(version, '0.37')
+  assert.equal(version, '0.38')
   assert.equal(name, `YEU-Lakeside-${version}-Setup`)
   assert.ok(page.includes(`Windows x64 · ${version}`))
   assert.ok(page.includes(`https://github.com/lileikeji/yeu/releases/tag/lakeside-v${version}`))
   const bytes = Number(page.match(/class="download" title="([\d,]+) 字节"/)?.[1]?.replaceAll(',', ''))
-  assert.equal(bytes, 792_732_392)
-  const sha256 = '0338351f4d272e03fc9fe0a202c4d85a565c3bbb64601b70a43985f5dc9699d9'
+  assert.equal(bytes, 822_734_064)
+  const sha256 = 'c4adb0acc7799bf7b5a67883bb1f8acf58199edc3d286355fd6c8cec309e2b67'
   assert.ok(page.includes(`<code id="setup-sha256">${sha256}</code>`))
-  for (const claim of ['360 处校园精模', '破坏沙盒模式', '<kbd>Tab</kbd>', '7 套装备与载具', '<kbd>R</kbd>', '一键复原']) {
+  for (const claim of ['363 处校园精模', '破坏沙盒模式', '<kbd>Tab</kbd>', '7 套装备与载具', '<kbd>R</kbd>', '一键复原']) {
     assert.ok(page.includes(claim), claim)
   }
   assert.ok(page.includes(`下载 Windows 安装包 · ${Math.round(bytes / 1048576)} MiB`))

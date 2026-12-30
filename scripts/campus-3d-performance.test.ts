@@ -189,6 +189,7 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
     'landmarks/nanyang_hall.glb.gz': '7beb1716e96812fd31c410896e6b61a0e4d7f0b93950aeb92972227a85d81165',
     'landmarks/new_campus_lane_walk_junction.glb.gz': 'cbf8c96666d1a3322fa4d851a0467d520bf20e3bab79ed7b024eadaa334f4317',
     'landmarks/new_campus_south_lane_034.glb.gz': '5cc890205e021cdeefb0146e223e4ec387bd35da0147712195e88a662f317e5a',
+    'landmarks/new_campus_west_road_001.glb.gz': '3349b39d6c2631712bc23f2bde24d74d203ec1a57bfaa7ce11cb744d199d42eb',
     'landmarks/new_lakefront_boulevard.glb.gz': 'ee9fa26cf41c0c3f32c8866ca5816343da62c3e8e9af6b1b0bec07d2fe86c608',
     'landmarks/new_street_26_2f.glb.gz': 'e3caa8b4bc387fb3c1b43283cb2beb14784e60d5186f1873ec1151a81d33ee07',
     'landmarks/new_street_37_2f.glb.gz': '47fb75dcbbef786ad2f43bcec9441989af1290ae875e2372cbd1dc2a3e823f79',
@@ -204,6 +205,7 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
     'landmarks/north_track_field.glb.gz': '20f55a7491b2e28588dff9468e930a9325a71753332912f6160febaed6a7d5e8',
     'landmarks/north_track_wall_coping_shrubs.glb.gz': 'f264e69f336374a0e28b99fe417860e1d67167373e9a69f46488e84e866543fb',
     'landmarks/old_admin.glb.gz': 'efdb81e6602176f2f667e6f867790692d048a477e44f87b4fa8d6bc4de6426da',
+    'landmarks/old_campus_main_road_023.glb.gz': '6db2a9837b9ec52ff1f5ef8ffb016aeb70b7ac1da338f59cfd1060e61a7da4db',
     'landmarks/old_core_granite_walk.glb.gz': '8b0fc5bd45aab2fbb5c415d33ff9a477d61a1bf0169b95d66b6d0d1bc08f01ae',
     'landmarks/old_dorm_east.glb.gz': '545c7fe2d5e396f09f82a3c736a7b94cca26fc4f6cbc7bd8464d16aa796f166d',
     'landmarks/old_dorm_waterside.glb.gz': 'aaf9392a5b88d43aa9a31c4d00b913e43fe760e549dcbaf7691e72ac8f9d45ba',
@@ -289,6 +291,7 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
     'landmarks/west_strip_61.glb.gz': '29fc821bb5e04ff60dd9d2d0d7097e52f2151130d4eaa4ea73ce3789849ee37b',
     'landmarks/west_strip_80.glb.gz': '2b4ac29998151be6e9a307b8823ff482f67402ea2c8fb8f3a42ae7f923227335',
     'landmarks/west_strip_86.glb.gz': '70c863fa65553eb69d71e288625c1b29cf1d052f77ce326e68709a26ea7a5e86',
+    'landmarks/x304_bridge_and_abutments.glb.gz': 'e47d0215dfd294f04e284151e40f74ccfed54302a1726c25e8136fc92e496a0c',
     'landmarks/xiangxian_hall.glb.gz': '8e81d321b21040374e0a51e87cd08c6f0e519941822d68f1e218ef1dd2732bd9',
     'landmarks/xiangxian_road_bridge.glb.gz': 'e78bce18122680c7082e962353b06342032c926b2a2dc3619aa51ff0ba59a965',
     'landmarks/yangen_embankment_tree_belt.glb.gz': '26cb2828dfd79d93fb1acf1e8a5cdfc47377640c1e24b06f2b184bb1158ccbf7',
@@ -312,11 +315,11 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
     'south/lights.json': '2d4a57319854471a6c115356cfc450aa16d5a5e9596f2c8f4af49c9ecfc25ec8',
     'south/south.glb.gz': '4cd8a8373bf6aa25da22ba80502f2c3ba22b3d0f41d81da1cfb46d1a8374ee17'
   }
-  assert.equal(Object.keys(hashes).length, 218)
+  assert.equal(Object.keys(hashes).length, 221)
   const south = readFileSync(root + 'south/south.js', 'utf8')
   const specs = runInNewContext(south.split('const landmarkSpecs=')[1]!.split('\n  ]')[0] + ']') as { id: string, file: string, hideLabels: string[] }[]
-  assert.equal(specs.length, 360)
-  assert.equal(new Set(specs.map(s => s.id)).size, 360)
+  assert.equal(specs.length, 363)
+  assert.equal(new Set(specs.map(s => s.id)).size, 363)
   assert.deepEqual(structuredClone(specs.slice(341, 345)), [
     {
       id: 'south_uphill_fork_detail', file: 'south_uphill_fork_detail.glb.gz',
@@ -462,7 +465,7 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
       ],
     },
   ])
-  assert.deepEqual(structuredClone(specs.slice(357)), [
+  assert.deepEqual(structuredClone(specs.slice(357, 360)), [
     {
       id: 'new_campus_south_lane_034', file: 'new_campus_south_lane_034.glb.gz',
       pos: [0, 0, 0], yaw: 0, owner: 'r104_survey', maxDist: 320,
@@ -486,6 +489,25 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
       ],
     },
   ])
+  assert.deepEqual(structuredClone(specs.slice(360)), [
+    {
+      id: 'old_campus_main_road_023', file: 'old_campus_main_road_023.glb.gz', source: 'L1684',
+      pos: [1954, -553, 0], yaw: 0, owner: 'r107_survey', maxDist: 650, hideLabels: ['路网 · 主干路 023'],
+    },
+    {
+      id: 'new_campus_west_road_001', file: 'new_campus_west_road_001.glb.gz', source: 'L1664',
+      pos: [0, 0, 0], yaw: 0, owner: 'r108_survey', maxDist: 1350, hideLabels: ['路网 · 主干路 001'],
+    },
+    {
+      id: 'x304_bridge_and_abutments', file: 'x304_bridge_and_abutments.glb.gz', source_ids: ['S201', 'S409', 'S410'],
+      pos: [0, 0, 0], yaw: 0, owner: 'r109_survey', maxDist: 520, hideLabels: [], bindVisibility: 'south',
+      hideSouthNames: [
+        'R49 · X304 · 公交站、学生街和桥下统一的九米双车道',
+        'R49 · 沿车道斜交的薄壁桥台',
+        'R49 · 连续梁与南门楼梯开口',
+      ],
+    },
+  ])
   const belt = specs.find(s => s.id === 'yangen_embankment_tree_belt')
   assert.ok(belt)
   assert.deepEqual(structuredClone(belt), {
@@ -504,7 +526,7 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
     assert.ok(instances.slice(1).every(s => s.hideLabels.length === 0))
   }
   const packages = Object.keys(hashes).filter(name => name.startsWith('landmarks/'))
-  assert.equal(packages.length, 204)
+  assert.equal(packages.length, 207)
   assert.deepEqual([...new Set(specs.map(s => 'landmarks/' + s.file))].sort(), packages)
   for (const [file, hash] of Object.entries(hashes)) {
     const data = readFileSync(root + file)
@@ -513,8 +535,8 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
   }
   // 两个入口的机器可读清单均需覆盖发布脚本中的全部对象。
   for (const entry of [page, south]) {
-    const release = entry.match(/\/\* campus-objects v8r82 (\[.*?\]) \*\//)
-    assert.ok(release, '缺少 v8r82 对象清单')
+    const release = entry.match(/\/\* campus-objects v8r83 (\[.*?\]) \*\//)
+    assert.ok(release, '缺少 v8r83 对象清单')
     assert.deepEqual(JSON.parse(release[1]!), Object.keys(hashes))
   }
   for (const script of ['scripts/optimize-campus-v8.mjs', 'scripts/warm-cdn.sh']) {
@@ -525,15 +547,15 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
 
 test('第 55 轮航拍、湖面、路网和南门使用同一不可变资源目录', () => {
   for (const folder of ['assets', 'south']) {
-    assert.ok(page.includes(`https://cdn.huiliyill.cn/campus-3d/v8r82/${folder}/`))
+    assert.ok(page.includes(`https://cdn.huiliyill.cn/campus-3d/v8r83/${folder}/`))
   }
   const hash = createHash('sha256').update(readFileSync(root + 'south/south.js')).digest('hex').slice(0, 12)
-  assert.ok(page.includes(`script.src = './south/south.js?v=v8r82-${hash}'`))
+  assert.ok(page.includes(`script.src = './south/south.js?v=v8r83-${hash}'`))
   assert.ok(page.includes("['outside','landscape','grade','street43','aerial55','lake55'].map(loadPack)"))
   assert.ok(page.includes('new Pr("aerial55",aerial)'))
   const aerial = inflateSync(readFileSync(root + 'assets/aerial55.bin'))
   assert.equal(JSON.parse(aerial.subarray(4, 4 + aerial.readUInt32LE()).toString()).uses.length, 43)
-  assert.ok(readFileSync(root + 'south/south.js', 'utf8').includes('v8r82'))
+  assert.ok(readFileSync(root + 'south/south.js', 'utf8').includes('v8r83'))
   assert.ok(page.includes('new Pr("street43",street)'))
   const street = inflateSync(readFileSync(root + 'assets/street43.bin'))
   const header = JSON.parse(street.subarray(4, 4 + street.readUInt32LE()).toString())
@@ -544,7 +566,7 @@ test('第 55 轮航拍、湖面、路网和南门使用同一不可变资源目�
   assert.ok(page.includes('fwidth(tUV.x)'))
   assert.ok(page.includes('this.environment44[t?0:1].texture'))
   assert.ok(page.includes('this.soft?1024:2048'))
-  assert.ok(page.includes('href="/lakeside.html?v=037"'))
+  assert.ok(page.includes('href="/lakeside.html?v=038"'))
   assert.match(header.uses[12][5], /树冠/)
   assert.match(header.uses[13][5], /斜纹灌木坡/)
   assert.ok(readFileSync('nuxt.config.ts', 'utf8').match(/globIgnores: \[[^\]]*'\*\*\/campus-3d\/\*\*'/))
@@ -666,8 +688,33 @@ test('公交前场增补在南门层隐藏或超过 165 米时同步退出，独
       const show = runInNewContext([
         'const loadedLandmarks=[],group={},oldMeshes=[],shared=undefined',
         mount[0], 'const lm=loadedLandmarks[0]', select[0], 'show',
-      ].join('\n'), { ...context, spec })
+      ].join('\n'), { ...context, spec, southFallback: undefined })
       assert.equal(show, bound ? expected : distance < 165)
+    }
+  }
+})
+
+test('X304 在 520 米切换三件南门原件，不受整层 430 米和 275 米裁剪影响', () => {
+  const south = readFileSync(root + 'south/south.js', 'utf8')
+  const selection = south.match(/const (?:southView|visible)=\['ground'[\s\S]+?(?=\n    if\(!visible\|\|previous)/)
+  assert.ok(selection)
+  const center = new Vector3(1584, -712, 1)
+  const bounds = new Box3().setFromCenterAndSize(center, new Vector3(60, 90, 15))
+  const cam = new PerspectiveCamera(45, 16 / 9, 0.1, 2000)
+  const southFallback = { visible: true, children: Array.from({ length: 3 }, () => ({ visible: true })) }
+  const lm = { bindVisibility: 'south', center, bounds, maxDist: 520, group: { visible: false }, southFallback, hideMeshes: [] }
+  for (const view of ['ground', 'campus', 'overview', 'room']) {
+    for (const distance of [40, 430, 519.98, 520, 520.02, 612, 40]) {
+      cam.position.copy(center).add(new Vector3(0, 0, distance))
+      cam.lookAt(center)
+      cam.updateMatrixWorld()
+      const frustum = new Frustum().setFromProjectionMatrix(new Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse))
+      const h = { view, world: { visible: true }, canvas: { dataset: {} } }
+      runInNewContext(selection[0], { h, cam, frustum, bounds, center, root: {}, loadedLandmarks: [lm] })
+      assert.equal(lm.group.visible, view !== 'room' && distance < 520)
+      for (const child of southFallback.children) {
+        assert.equal(southFallback.visible && child.visible, view !== 'room' && distance >= 520)
+      }
     }
   }
 })
