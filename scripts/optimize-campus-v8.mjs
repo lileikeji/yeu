@@ -14,7 +14,7 @@ const southBytes = readFileSync(join(input, 'south/south.js'))
 const south = southBytes.toString('utf8').replaceAll('\r\n', '\n')
 
 if (existsSync(join(input, 'assets/street43.bin'))) {
-  const version = 'v8r84'
+  const version = 'v8r85'
   const objects = [
     'assets/aerial55.bin',
     'assets/atlas.texture',
@@ -51,6 +51,9 @@ if (existsSync(join(input, 'assets/street43.bin'))) {
     'landmarks/changchun_hall.glb.gz',
     'landmarks/chuangye_junction_stairs.glb.gz',
     'landmarks/court_29_30_walk.glb.gz',
+    'landmarks/cross_campus_road_005_mid.glb.gz',
+    'landmarks/cross_campus_road_005_north.glb.gz',
+    'landmarks/cross_campus_road_005_south.glb.gz',
     'landmarks/dorm_bay.glb.gz',
     'landmarks/dorm_new_68.glb.gz',
     'landmarks/dorm_new_70.glb.gz',
@@ -246,7 +249,7 @@ if (existsSync(join(input, 'assets/street43.bin'))) {
   for (const file of objects) {
     if (!existsSync(join(input, file))) throw Error('第 55 轮缺少分包 ' + file)
   }
-  for (const marker of ['href="/lakeside.html?v=039"', 'pack.shellGroups', 'new Pr("street43",street)', 'new Pr("aerial55",aerial)', "new Pr('lake55',bytes)", 'function lighting44(']) {
+  for (const marker of ['href="/lakeside.html?v=040"', 'pack.shellGroups', 'new Pr("street43",street)', 'new Pr("aerial55",aerial)', "new Pr('lake55',bytes)", 'function lighting44(']) {
     if (!html.includes(marker)) throw Error('第 55 轮入口缺少 ' + marker)
   }
   const southHash = createHash('sha256').update(southBytes).digest('hex').slice(0, 12)

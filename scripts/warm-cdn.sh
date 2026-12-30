@@ -86,6 +86,9 @@ list_static() {
     landmarks/changchun_hall.glb.gz
     landmarks/chuangye_junction_stairs.glb.gz
     landmarks/court_29_30_walk.glb.gz
+    landmarks/cross_campus_road_005_mid.glb.gz
+    landmarks/cross_campus_road_005_north.glb.gz
+    landmarks/cross_campus_road_005_south.glb.gz
     landmarks/dorm_bay.glb.gz
     landmarks/dorm_new_68.glb.gz
     landmarks/dorm_new_70.glb.gz
@@ -277,9 +280,9 @@ list_static() {
     south/south.glb.gz
   )
   cdn="$(grep -oE 'https://cdn\.huiliyill\.cn/campus-3d/v8r[0-9]+' "$dir/index.html" | sort -u)"
-  [[ "$cdn" == 'https://cdn.huiliyill.cn/campus-3d/v8r84' ]] || { echo '校园资源版本与 v8r84 不匹配' >&2; return 1; }
+  [[ "$cdn" == 'https://cdn.huiliyill.cn/campus-3d/v8r85' ]] || { echo '校园资源版本与 v8r85 不匹配' >&2; return 1; }
   for file in "${objects[@]}"; do
-    [[ -s "$dir/$file" ]] || { echo "缺少 v8r84 分包 $file" >&2; return 1; }
+    [[ -s "$dir/$file" ]] || { echo "缺少 v8r85 分包 $file" >&2; return 1; }
     printf '%s/%s\n' "$cdn" "$file"
   done
   grep -oE 'lakeside\.html\?v=[0-9]+' "$dir/index.html"
