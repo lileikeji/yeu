@@ -280,9 +280,9 @@ list_static() {
     south/south.glb.gz
   )
   cdn="$(grep -oE 'https://cdn\.huiliyill\.cn/campus-3d/v8r[0-9]+' "$dir/index.html" | sort -u)"
-  [[ "$cdn" == 'https://cdn.huiliyill.cn/campus-3d/v8r88' ]] || { echo '校园资源版本与 v8r88 不匹配' >&2; return 1; }
+  [[ "$cdn" == 'https://cdn.huiliyill.cn/campus-3d/v8r89' ]] || { echo '校园资源版本与 v8r89 不匹配' >&2; return 1; }
   for file in "${objects[@]}"; do
-    [[ -s "$dir/$file" ]] || { echo "缺少 v8r88 分包 $file" >&2; return 1; }
+    [[ -s "$dir/$file" ]] || { echo "缺少 v8r89 分包 $file" >&2; return 1; }
     printf '%s/%s\n' "$cdn" "$file"
   done
   grep -oE 'lakeside\.html\?v=[0-9]+-r[0-9]+' "$dir/index.html"
