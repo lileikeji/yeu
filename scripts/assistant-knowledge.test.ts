@@ -296,7 +296,8 @@ test('official 2026 dorm guide answers specific room, building and application w
   }
 })
 
-test('assistant indexes current campus scale and 2026 military-training facts', async () => {
+test('assistant indexes current campus scale and 2026 military-training facts', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-01T12:00:00+08:00') })
   const directory = mkdtempSync(join(tmpdir(), 'yeu-assistant-campus-facts-'))
   const databasePath = join(directory, 'test.sqlite')
   const client = getDatabase(databasePath)

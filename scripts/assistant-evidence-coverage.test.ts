@@ -100,14 +100,16 @@ test('garbage web results for unknown names stay rejected', () => {
   }), false)
 })
 
-test('tiered scholarship amount query answers the amount, not the competition entry', () => {
+test('tiered scholarship amount query answers the amount, not the competition entry', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-01T12:00:00+08:00') })
   const answer = studentRuleLocalAnswer('仰恩一等奖学金多少钱', [])
   assert.ok(answer, 'tiered scholarship query must be handled deterministically')
   assert.match(answer!.answer, /一等2000元/)
   assert.ok(!answer!.answer.includes('竞赛管理办法'), 'must not fall into the competition-regulation entry')
 })
 
-test('competition bonus wording is not hijacked by the scholarship branch', () => {
+test('competition bonus wording is not hijacked by the scholarship branch', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-01T12:00:00+08:00') })
   assert.equal(studentRuleLocalAnswer('省一能拿多少奖金', []), null)
   assert.equal(studentRuleLocalAnswer('数学建模省一等奖学金？', []), null, 'no fake scholarship name match without a real one')
 })

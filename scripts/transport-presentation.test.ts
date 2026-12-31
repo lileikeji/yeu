@@ -70,7 +70,8 @@ test('site search and local assistant retrieve transport facts and entry', () =>
   assert.ok(airportEvidence.some(item => item.url === '/transport' && item.text.includes('接近 3 小时')))
 })
 
-test('assistant answers common transport questions from local evidence', async () => {
+test('assistant answers common transport questions from local evidence', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-01T12:00:00+08:00') })
   const directory = mkdtempSync(join(tmpdir(), 'yeu-transport-answer-'))
   const databasePath = join(directory, 'test.sqlite')
   const client = getDatabase(databasePath)

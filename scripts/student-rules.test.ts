@@ -78,7 +78,8 @@ test('global RAG ranking ignores related web entries for identity questions', ()
   }
 })
 
-test('student rule questions use deterministic local answers', async () => {
+test('student rule questions use deterministic local answers', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-01T12:00:00+08:00') })
   const directory = mkdtempSync(join(tmpdir(), 'yeu-student-rules-'))
   const databasePath = join(directory, 'test.sqlite')
   const client = getDatabase(databasePath)

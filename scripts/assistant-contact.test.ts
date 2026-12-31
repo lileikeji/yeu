@@ -282,7 +282,8 @@ test('official procedure attachments answer locally without MCP web search', asy
   }
 })
 
-test('an exact scholarship question does not expand every unrelated scholarship', async () => {
+test('an exact scholarship question does not expand every unrelated scholarship', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-01T12:00:00+08:00') })
   const directory = mkdtempSync(join(tmpdir(), 'yeu-assistant-exact-scholarship-'))
   const databasePath = join(directory, 'test.sqlite')
   const client = getDatabase(databasePath)
@@ -466,6 +467,11 @@ test('evidence authority is explicit and hardcoded facts expire into retrieval',
     'openingSchedule2026',
     Date.parse('2026-10-01T00:00:00+08:00')
   ), false)
+  const expiry = Date.parse('2027-01-01T00:00:00+08:00')
+  for (const fact of ['studentRules', 'militarySchedule2026', 'transitFares'] as const) {
+    assert.equal(hardcodedAssistantFactIsCurrent(fact, expiry - 1), true, fact)
+    assert.equal(hardcodedAssistantFactIsCurrent(fact, expiry), false, fact)
+  }
 })
 
 test('handbook facts stay searchable without exposing the supplied PDF as a citation', () => {
