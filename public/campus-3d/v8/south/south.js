@@ -354,11 +354,6 @@ window.installCampusSouth = async h => {
         mat.uniforms.rough.value=p.roughnessFactor??1
         mat.uniforms.metal.value=p.metallicFactor??1
       }
-      // 图书馆远景下，台阶与校徽的折边会量化到相同的 D24 深度。按坡度分开相邻面。
-      if(file==='library.glb.gz'&&/^(06 G603 |24 Enamel )/.test(m.name)){
-        mat.polygonOffset=true
-        mat.polygonOffsetFactor=-1/48
-      }
       if(road005Asset){
         mat.defines.ROAD005=1
         mat.uniforms.roadNormal={value:texture(m.normalTexture)}
@@ -396,7 +391,16 @@ window.installCampusSouth = async h => {
         if(!geo.attributes.normal)geo.computeVertexNormals()
         if(!geo.attributes.uv)geo.setAttribute('uv',new T.BufferAttribute(new Float32Array(geo.attributes.position.count*2),2))
         geo.computeBoundingSphere()
-        parts.push({geometry:geo,material:materials[p.material]})
+        let material=materials[p.material]
+        // 远景下西入口台阶与校徽的折边会落入同一 D24 深度。独立设置坡度偏移，避免影响共用石材的东亭。
+        if(file==='library.glb.gz'&&(
+          (mesh.name.startsWith('04 ·')&&material.name.startsWith('06 G603 '))||
+          (mesh.name.startsWith('06 ·')&&material.name.startsWith('24 Enamel ')))){
+          const {name,side,defines,uniforms,defaultAttributeValues}=material
+          material=new T.ShaderMaterial({name,side,defines,uniforms,defaultAttributeValues,vertexShader,fragmentShader,
+            polygonOffset:true,polygonOffsetFactor:-1/48})
+        }
+        parts.push({geometry:geo,material})
         yield
       }
       meshes.push(parts)
