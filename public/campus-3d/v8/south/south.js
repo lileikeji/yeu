@@ -1,10 +1,10 @@
-/* campus-objects v8r85 ["assets/aerial55.bin","assets/atlas.texture","assets/fold29.texture","assets/grade.bin","assets/interior.bin","assets/lake55.bin","assets/landscape.bin","assets/outside.bin","assets/radar.webp","assets/road29.texture","assets/street43.bin","assets/survey28.texture","landmarks/admin_center.glb.gz","landmarks/basketball_compact.glb.gz","landmarks/basketball_school.glb.gz","landmarks/basketball_slate.glb.gz","landmarks/basketball_south.glb.gz","landmarks/bay_dorm_east.glb.gz","landmarks/beiyuan_canteen_stairs.glb.gz","landmarks/bike_shed_106.glb.gz","landmarks/bike_shed_67.glb.gz","landmarks/bike_shed_75.glb.gz","landmarks/bike_shed_82.glb.gz","landmarks/bike_shed_90.glb.gz","landmarks/bike_shed_98.glb.gz","landmarks/campus_crosswalks.glb.gz","landmarks/campus_gate.glb.gz","landmarks/campus_parking_fleet.glb.gz","landmarks/campus_street_furniture.glb.gz","landmarks/ceremonial_garden.glb.gz","landmarks/changan_hall.glb.gz","landmarks/changan_roof_windows_antennas.glb.gz","landmarks/changchun_hall.glb.gz","landmarks/chuangye_junction_stairs.glb.gz","landmarks/court_29_30_walk.glb.gz","landmarks/cross_campus_road_005_mid.glb.gz","landmarks/cross_campus_road_005_north.glb.gz","landmarks/cross_campus_road_005_south.glb.gz","landmarks/dorm_bay.glb.gz","landmarks/dorm_new_68.glb.gz","landmarks/dorm_new_70.glb.gz","landmarks/dorm_old_court_43.glb.gz","landmarks/dorm_old_court_52.glb.gz","landmarks/dorm_old_court_slope.glb.gz","landmarks/dorm_old_river.glb.gz","landmarks/east_beam_bridge.glb.gz","landmarks/east_block_court.glb.gz","landmarks/east_block_gable.glb.gz","landmarks/east_block_garden.glb.gz","landmarks/east_block_ridge.glb.gz","landmarks/east_block_tall.glb.gz","landmarks/east_block_terrace.glb.gz","landmarks/east_block_veranda.glb.gz","landmarks/east_canteen.glb.gz","landmarks/east_river_dorm_paths.glb.gz","landmarks/east_waterfront_road_029.glb.gz","landmarks/faculty_tower.glb.gz","landmarks/flag_plaza_terraces.glb.gz","landmarks/football_seven.glb.gz","landmarks/foundation_stadium.glb.gz","landmarks/gate_15.glb.gz","landmarks/girls_bay_courts.glb.gz","landmarks/girls_dorm_gatehouse.glb.gz","landmarks/gonghe_arc_wing_plaza.glb.gz","landmarks/gonghe_hall.glb.gz","landmarks/gonghe_playground_stairs_gallery.glb.gz","landmarks/gonghe_trackside_apron.glb.gz","landmarks/gonghe_west_wall_road.glb.gz","landmarks/hechang_bridge_stairs.glb.gz","landmarks/hechang_glazed_lobby.glb.gz","landmarks/hechang_junction_dropoff.glb.gz","landmarks/hechang_north.glb.gz","landmarks/hechang_parking_lanes.glb.gz","landmarks/hillside_archway_pavilions.glb.gz","landmarks/info_center.glb.gz","landmarks/info_center_lintel_steps.glb.gz","landmarks/jilong_eaves_beasts.glb.gz","landmarks/jilong_hall.glb.gz","landmarks/jilong_inner_windows_piers.glb.gz","landmarks/jilong_plaza_and_alleys.glb.gz","landmarks/jilong_roof_ridges_balustrade.glb.gz","landmarks/jilong_upper_road_corner.glb.gz","landmarks/lakeside_annex.glb.gz","landmarks/lakeside_forecourt.glb.gz","landmarks/lakeside_road_018.glb.gz","landmarks/lakeside_semicircle_plaza.glb.gz","landmarks/lakeside_theater.glb.gz","landmarks/library.glb.gz","landmarks/library_central_road_surface.glb.gz","landmarks/library_entry_stones.glb.gz","landmarks/library_parterre.glb.gz","landmarks/living_court_canopy.glb.gz","landmarks/main_hall_entry_stones.glb.gz","landmarks/main_plaza_bougainvillea.glb.gz","landmarks/memorial_octagon_pavilion.glb.gz","landmarks/nanyang_arc_track_details.glb.gz","landmarks/nanyang_hall.glb.gz","landmarks/new_campus_lane_walk_junction.glb.gz","landmarks/new_campus_south_lane_034.glb.gz","landmarks/new_campus_west_road_001.glb.gz","landmarks/new_lakefront_boulevard.glb.gz","landmarks/new_street_26_2f.glb.gz","landmarks/new_street_37_2f.glb.gz","landmarks/new_street_49_2f.glb.gz","landmarks/new_street_50_4f.glb.gz","landmarks/new_street_56_2f.glb.gz","landmarks/new_street_60_2f.glb.gz","landmarks/new_street_70_2f.glb.gz","landmarks/new_street_70_3f.glb.gz","landmarks/new_street_70_4f.glb.gz","landmarks/north_canteen.glb.gz","landmarks/north_track_battered_wall.glb.gz","landmarks/north_track_field.glb.gz","landmarks/north_track_wall_coping_shrubs.glb.gz","landmarks/old_admin.glb.gz","landmarks/old_campus_main_road_021.glb.gz","landmarks/old_campus_main_road_023.glb.gz","landmarks/old_core_granite_walk.glb.gz","landmarks/old_dorm_east.glb.gz","landmarks/old_dorm_waterside.glb.gz","landmarks/old_faculty_tower.glb.gz","landmarks/old_hechang_trefoil.glb.gz","landmarks/old_lakeside_drive.glb.gz","landmarks/old_library.glb.gz","landmarks/old_street_1_1.glb.gz","landmarks/old_street_1_2.glb.gz","landmarks/old_street_2_1.glb.gz","landmarks/old_street_3_1.glb.gz","landmarks/old_street_4_1.glb.gz","landmarks/old_street_4_2.glb.gz","landmarks/old_street_shops_arcades.glb.gz","landmarks/old_street_south.glb.gz","landmarks/old_track_apron_sandpits.glb.gz","landmarks/outer_hillside_road.glb.gz","landmarks/puzhao_admin_apron.glb.gz","landmarks/puzhao_auditorium.glb.gz","landmarks/puzhao_bridge.glb.gz","landmarks/puzhao_courtyard.glb.gz","landmarks/puzhao_courtyard_garden_mep.glb.gz","landmarks/puzhao_entry_stones.glb.gz","landmarks/rainbow_bridge.glb.gz","landmarks/residence_coaches.glb.gz","landmarks/river_pavilion.glb.gz","landmarks/roadshow_hall.glb.gz","landmarks/roadshow_recycling_hydrant.glb.gz","landmarks/roadshow_roadside_hedge.glb.gz","landmarks/school_blue_annex.glb.gz","landmarks/school_blue_gym.glb.gz","landmarks/school_court_gallery.glb.gz","landmarks/school_court_wing.glb.gz","landmarks/school_fence.glb.gz","landmarks/school_grove.glb.gz","landmarks/school_lake_42.glb.gz","landmarks/school_lake_48.glb.gz","landmarks/school_lake_56.glb.gz","landmarks/school_lake_white.glb.gz","landmarks/school_red_roof.glb.gz","landmarks/school_red_sidehall.glb.gz","landmarks/school_south_court_east.glb.gz","landmarks/school_south_court_gallery.glb.gz","landmarks/school_south_court_west.glb.gz","landmarks/school_track.glb.gz","landmarks/school_trefoil_hall.glb.gz","landmarks/school_twin_long.glb.gz","landmarks/school_twin_north.glb.gz","landmarks/school_twin_short.glb.gz","landmarks/school_twin_south.glb.gz","landmarks/security_office.glb.gz","landmarks/shunan_bend_stairs_wall.glb.gz","landmarks/shunan_hall.glb.gz","landmarks/south_bank_dorm.glb.gz","landmarks/south_bank_track.glb.gz","landmarks/south_gate_curbs_markings_walls.glb.gz","landmarks/south_gate_palm_refined.glb.gz","landmarks/south_gate_purple_shrubs.glb.gz","landmarks/south_gate_turnstile.glb.gz","landmarks/south_rear_5f.glb.gz","landmarks/south_stadium_bench_board.glb.gz","landmarks/south_street_6f.glb.gz","landmarks/south_street_7f.glb.gz","landmarks/south_uphill_fork_detail.glb.gz","landmarks/sports_center.glb.gz","landmarks/stadium_stands.glb.gz","landmarks/staff_turnover_dorm.glb.gz","landmarks/stand_top_curb_grates.glb.gz","landmarks/stand_top_nanyang_gutter.glb.gz","landmarks/student_bus_apron_infill.glb.gz","landmarks/student_street_slope_junction.glb.gz","landmarks/student_street_south_roads.glb.gz","landmarks/third_zone_signpost_slope.glb.gz","landmarks/west_bay_a.glb.gz","landmarks/west_bay_c.glb.gz","landmarks/west_bay_causeway.glb.gz","landmarks/west_bay_levee_path.glb.gz","landmarks/west_canteen.glb.gz","landmarks/west_canteen_gate16_island.glb.gz","landmarks/west_gate_street_paving.glb.gz","landmarks/west_living_lane_036.glb.gz","landmarks/west_pond_walk.glb.gz","landmarks/west_reservoir_walk.glb.gz","landmarks/west_strip_157.glb.gz","landmarks/west_strip_61.glb.gz","landmarks/west_strip_80.glb.gz","landmarks/west_strip_86.glb.gz","landmarks/x304_bridge_and_abutments.glb.gz","landmarks/xiangxian_hall.glb.gz","landmarks/xiangxian_road_bridge.glb.gz","landmarks/yangen_embankment_tree_belt.glb.gz","landmarks/yangen_lake_embankment.glb.gz","landmarks/yangen_lake_railings.glb.gz","landmarks/yangen_pavilion.glb.gz","landmarks/yangen_plinth_courts.glb.gz","landmarks/yangen_roof_ac_unit.glb.gz","landmarks/yangen_roof_mep_waterproof.glb.gz","landmarks/yangen_stadium_side_wings.glb.gz","landmarks/yangguang_mangu_wings.glb.gz","landmarks/yongan_hall.glb.gz","landmarks/yongfu_hall.glb.gz","landmarks/yongkang_steps_court_edge.glb.gz","landmarks/zechuan_center.glb.gz","landmarks/zechuan_double_column_portico.glb.gz","landmarks/zechuan_entry_stones.glb.gz","landmarks/zechuan_lake_pavilion.glb.gz","landmarks/zechuan_overlook.glb.gz","landmarks/zechuan_roof_machine_house.glb.gz","south/lights.json","south/south.glb.gz"] */
+/* campus-objects v8r86 ["assets/aerial55.bin","assets/atlas.texture","assets/fold29.texture","assets/grade.bin","assets/interior.bin","assets/lake55.bin","assets/landscape.bin","assets/outside.bin","assets/radar.webp","assets/road29.texture","assets/street43.bin","assets/survey28.texture","landmarks/admin_center.glb.gz","landmarks/basketball_compact.glb.gz","landmarks/basketball_school.glb.gz","landmarks/basketball_slate.glb.gz","landmarks/basketball_south.glb.gz","landmarks/bay_dorm_east.glb.gz","landmarks/beiyuan_canteen_stairs.glb.gz","landmarks/bike_shed_106.glb.gz","landmarks/bike_shed_67.glb.gz","landmarks/bike_shed_75.glb.gz","landmarks/bike_shed_82.glb.gz","landmarks/bike_shed_90.glb.gz","landmarks/bike_shed_98.glb.gz","landmarks/campus_crosswalks.glb.gz","landmarks/campus_gate.glb.gz","landmarks/campus_parking_fleet.glb.gz","landmarks/campus_street_furniture.glb.gz","landmarks/ceremonial_garden.glb.gz","landmarks/changan_hall.glb.gz","landmarks/changan_roof_windows_antennas.glb.gz","landmarks/changchun_hall.glb.gz","landmarks/chuangye_junction_stairs.glb.gz","landmarks/court_29_30_walk.glb.gz","landmarks/cross_campus_road_005_mid.glb.gz","landmarks/cross_campus_road_005_north.glb.gz","landmarks/cross_campus_road_005_south.glb.gz","landmarks/dorm_bay.glb.gz","landmarks/dorm_new_68.glb.gz","landmarks/dorm_new_70.glb.gz","landmarks/dorm_old_court_43.glb.gz","landmarks/dorm_old_court_52.glb.gz","landmarks/dorm_old_court_slope.glb.gz","landmarks/dorm_old_river.glb.gz","landmarks/east_beam_bridge.glb.gz","landmarks/east_block_court.glb.gz","landmarks/east_block_gable.glb.gz","landmarks/east_block_garden.glb.gz","landmarks/east_block_ridge.glb.gz","landmarks/east_block_tall.glb.gz","landmarks/east_block_terrace.glb.gz","landmarks/east_block_veranda.glb.gz","landmarks/east_canteen.glb.gz","landmarks/east_river_dorm_paths.glb.gz","landmarks/east_waterfront_road_029.glb.gz","landmarks/faculty_tower.glb.gz","landmarks/flag_plaza_terraces.glb.gz","landmarks/football_seven.glb.gz","landmarks/foundation_stadium.glb.gz","landmarks/gate_15.glb.gz","landmarks/girls_bay_courts.glb.gz","landmarks/girls_dorm_gatehouse.glb.gz","landmarks/gonghe_arc_wing_plaza.glb.gz","landmarks/gonghe_hall.glb.gz","landmarks/gonghe_playground_stairs_gallery.glb.gz","landmarks/gonghe_trackside_apron.glb.gz","landmarks/gonghe_west_wall_road.glb.gz","landmarks/hechang_bridge_stairs.glb.gz","landmarks/hechang_glazed_lobby.glb.gz","landmarks/hechang_junction_dropoff.glb.gz","landmarks/hechang_north.glb.gz","landmarks/hechang_parking_lanes.glb.gz","landmarks/hillside_archway_pavilions.glb.gz","landmarks/info_center.glb.gz","landmarks/info_center_lintel_steps.glb.gz","landmarks/jilong_eaves_beasts.glb.gz","landmarks/jilong_hall.glb.gz","landmarks/jilong_inner_windows_piers.glb.gz","landmarks/jilong_plaza_and_alleys.glb.gz","landmarks/jilong_roof_ridges_balustrade.glb.gz","landmarks/jilong_upper_road_corner.glb.gz","landmarks/lakeside_annex.glb.gz","landmarks/lakeside_forecourt.glb.gz","landmarks/lakeside_road_018.glb.gz","landmarks/lakeside_semicircle_plaza.glb.gz","landmarks/lakeside_theater.glb.gz","landmarks/library.glb.gz","landmarks/library_central_road_surface.glb.gz","landmarks/library_entry_stones.glb.gz","landmarks/library_parterre.glb.gz","landmarks/living_court_canopy.glb.gz","landmarks/main_hall_entry_stones.glb.gz","landmarks/main_plaza_bougainvillea.glb.gz","landmarks/memorial_octagon_pavilion.glb.gz","landmarks/nanyang_arc_track_details.glb.gz","landmarks/nanyang_hall.glb.gz","landmarks/new_campus_lane_walk_junction.glb.gz","landmarks/new_campus_south_lane_034.glb.gz","landmarks/new_campus_west_road_001.glb.gz","landmarks/new_lakefront_boulevard.glb.gz","landmarks/new_street_26_2f.glb.gz","landmarks/new_street_37_2f.glb.gz","landmarks/new_street_49_2f.glb.gz","landmarks/new_street_50_4f.glb.gz","landmarks/new_street_56_2f.glb.gz","landmarks/new_street_60_2f.glb.gz","landmarks/new_street_70_2f.glb.gz","landmarks/new_street_70_3f.glb.gz","landmarks/new_street_70_4f.glb.gz","landmarks/north_canteen.glb.gz","landmarks/north_track_battered_wall.glb.gz","landmarks/north_track_field.glb.gz","landmarks/north_track_wall_coping_shrubs.glb.gz","landmarks/old_admin.glb.gz","landmarks/old_campus_main_road_021.glb.gz","landmarks/old_campus_main_road_023.glb.gz","landmarks/old_core_granite_walk.glb.gz","landmarks/old_dorm_east.glb.gz","landmarks/old_dorm_waterside.glb.gz","landmarks/old_faculty_tower.glb.gz","landmarks/old_hechang_trefoil.glb.gz","landmarks/old_lakeside_drive.glb.gz","landmarks/old_library.glb.gz","landmarks/old_street_1_1.glb.gz","landmarks/old_street_1_2.glb.gz","landmarks/old_street_2_1.glb.gz","landmarks/old_street_3_1.glb.gz","landmarks/old_street_4_1.glb.gz","landmarks/old_street_4_2.glb.gz","landmarks/old_street_shops_arcades.glb.gz","landmarks/old_street_south.glb.gz","landmarks/old_track_apron_sandpits.glb.gz","landmarks/outer_hillside_road.glb.gz","landmarks/puzhao_admin_apron.glb.gz","landmarks/puzhao_auditorium.glb.gz","landmarks/puzhao_bridge.glb.gz","landmarks/puzhao_courtyard.glb.gz","landmarks/puzhao_courtyard_garden_mep.glb.gz","landmarks/puzhao_entry_stones.glb.gz","landmarks/rainbow_bridge.glb.gz","landmarks/residence_coaches.glb.gz","landmarks/river_pavilion.glb.gz","landmarks/roadshow_hall.glb.gz","landmarks/roadshow_recycling_hydrant.glb.gz","landmarks/roadshow_roadside_hedge.glb.gz","landmarks/school_blue_annex.glb.gz","landmarks/school_blue_gym.glb.gz","landmarks/school_court_gallery.glb.gz","landmarks/school_court_wing.glb.gz","landmarks/school_fence.glb.gz","landmarks/school_grove.glb.gz","landmarks/school_lake_42.glb.gz","landmarks/school_lake_48.glb.gz","landmarks/school_lake_56.glb.gz","landmarks/school_lake_white.glb.gz","landmarks/school_red_roof.glb.gz","landmarks/school_red_sidehall.glb.gz","landmarks/school_south_court_east.glb.gz","landmarks/school_south_court_gallery.glb.gz","landmarks/school_south_court_west.glb.gz","landmarks/school_track.glb.gz","landmarks/school_trefoil_hall.glb.gz","landmarks/school_twin_long.glb.gz","landmarks/school_twin_north.glb.gz","landmarks/school_twin_short.glb.gz","landmarks/school_twin_south.glb.gz","landmarks/security_office.glb.gz","landmarks/shunan_bend_stairs_wall.glb.gz","landmarks/shunan_hall.glb.gz","landmarks/south_bank_dorm.glb.gz","landmarks/south_bank_track.glb.gz","landmarks/south_gate_curbs_markings_walls.glb.gz","landmarks/south_gate_palm_refined.glb.gz","landmarks/south_gate_purple_shrubs.glb.gz","landmarks/south_gate_turnstile.glb.gz","landmarks/south_rear_5f.glb.gz","landmarks/south_stadium_bench_board.glb.gz","landmarks/south_street_6f.glb.gz","landmarks/south_street_7f.glb.gz","landmarks/south_uphill_fork_detail.glb.gz","landmarks/sports_center.glb.gz","landmarks/stadium_stands.glb.gz","landmarks/staff_turnover_dorm.glb.gz","landmarks/stand_top_curb_grates.glb.gz","landmarks/stand_top_nanyang_gutter.glb.gz","landmarks/student_bus_apron_infill.glb.gz","landmarks/student_street_slope_junction.glb.gz","landmarks/student_street_south_roads.glb.gz","landmarks/third_zone_signpost_slope.glb.gz","landmarks/west_bay_a.glb.gz","landmarks/west_bay_c.glb.gz","landmarks/west_bay_causeway.glb.gz","landmarks/west_bay_levee_path.glb.gz","landmarks/west_canteen.glb.gz","landmarks/west_canteen_gate16_island.glb.gz","landmarks/west_gate_street_paving.glb.gz","landmarks/west_living_lane_036.glb.gz","landmarks/west_pond_walk.glb.gz","landmarks/west_reservoir_walk.glb.gz","landmarks/west_strip_157.glb.gz","landmarks/west_strip_61.glb.gz","landmarks/west_strip_80.glb.gz","landmarks/west_strip_86.glb.gz","landmarks/x304_bridge_and_abutments.glb.gz","landmarks/xiangxian_hall.glb.gz","landmarks/xiangxian_road_bridge.glb.gz","landmarks/yangen_embankment_tree_belt.glb.gz","landmarks/yangen_lake_embankment.glb.gz","landmarks/yangen_lake_railings.glb.gz","landmarks/yangen_pavilion.glb.gz","landmarks/yangen_plinth_courts.glb.gz","landmarks/yangen_roof_ac_unit.glb.gz","landmarks/yangen_roof_mep_waterproof.glb.gz","landmarks/yangen_stadium_side_wings.glb.gz","landmarks/yangguang_mangu_wings.glb.gz","landmarks/yongan_hall.glb.gz","landmarks/yongfu_hall.glb.gz","landmarks/yongkang_steps_court_edge.glb.gz","landmarks/zechuan_center.glb.gz","landmarks/zechuan_double_column_portico.glb.gz","landmarks/zechuan_entry_stones.glb.gz","landmarks/zechuan_lake_pavilion.glb.gz","landmarks/zechuan_overlook.glb.gz","landmarks/zechuan_roof_machine_house.glb.gz","south/lights.json","south/south.glb.gz"] */
 // 南门与 Blender 写实地标包只含本地嵌入贴图、非交错顶点、三角面和 TRS 节点。格式由导出门禁校验。
 window.installCampusSouth = async h => {
   const T=window.__THREE__
   const base=window.CAMPUS_3D_ASSET_BASE
   const lmBase=base.replace(/south\/?$/,'landmarks/')
-  h.canvas.dataset.southVersion='v8r85'
+  h.canvas.dataset.southVersion='v8r86'
   const fetchGlb=async url=>{
     const response=await fetch(url)
     if(!response.ok)throw Error(url+' '+response.status)
@@ -17,7 +17,28 @@ window.installCampusSouth = async h => {
     fetchGlb(base+'south.glb.gz'),
     fetch(base+'lights.json').then(r=>{if(!r.ok)throw Error('lights.json '+r.status);return r.json()})
   ])
-  const frame=()=>new Promise(resolve=>requestAnimationFrame(resolve))
+  // 所有文件共用一个帧预算。每次只推进一个几何块或一次不可中断的 WebGL 上传。
+  const work=[]
+  let deadline=0
+  function drain(){
+    while(work.length&&performance.now()<deadline){
+      const job=work[0]
+      try{
+        const step=job.steps.next()
+        if(!step.done)continue
+        job.resolve(step.value)
+      }catch(error){job.reject(error)}
+      work.shift()
+    }
+    if(work.length)requestAnimationFrame(()=>{
+      deadline=performance.now()+4
+      drain()
+    })
+  }
+  const schedule=steps=>new Promise((resolve,reject)=>{
+    work.push({steps,resolve,reject})
+    if(work.length===1)drain()
+  })
   const white=new T.DataTexture(new Uint8Array([255,255,255,255]),1,1)
   white.needsUpdate=true
   const root=new T.Group()
@@ -45,9 +66,34 @@ window.installCampusSouth = async h => {
     varying vec2 st;
     varying vec3 pos,N,ink;
     varying vec4 lightSpace;
+    #ifdef HAS_NORMAL
+      attribute vec4 localTangent;
+      varying vec4 worldTangent;
+      #ifdef NORMAL_UV1
+        attribute vec2 detailUV;
+        varying vec2 normalUV;
+      #endif
+    #endif
     void main(){
-      vec4 w=modelMatrix*vec4(position,1.);
-      N=vec3(vec4(normalMatrix*normal,0.)*viewMatrix);
+      vec4 local=vec4(position,1.);
+      vec3 localNormal=normal;
+      #ifdef USE_INSTANCING
+        local=instanceMatrix*local;
+        mat3 basis=mat3(instanceMatrix);
+        localNormal=transpose(inverse(basis))*normal;
+      #endif
+      vec4 w=modelMatrix*local;
+      N=normalize(vec3(vec4(normalMatrix*localNormal,0.)*viewMatrix));
+      #ifdef HAS_NORMAL
+        mat3 linear=mat3(modelMatrix);
+        #ifdef USE_INSTANCING
+          linear*=basis;
+        #endif
+        worldTangent=vec4(linear*localTangent.xyz,localTangent.w*sign(determinant(linear)));
+        #ifdef NORMAL_UV1
+          normalUV=detailUV;
+        #endif
+      #endif
       pos=w.xyz;ink=hasPaint?paint.rgb:vec3(1.);st=uv;lightSpace=sunVP*w;
       #if defined(X304_APPROACH) || defined(ROAD005)
         gl_Position=projectionMatrix*(modelViewMatrix*vec4(position,1.));
@@ -56,10 +102,23 @@ window.installCampusSouth = async h => {
       #endif
     }`
   const fragmentShader=`
-    uniform vec3 lampPos[6],lampAim[6],lampRGB[6];
+    #ifdef SOUTH_LAMPS
+      uniform vec3 lampPos[6],lampAim[6],lampRGB[6];
+    #endif
     uniform vec3 colorBase,emissive,toSun,atmosphere,distanceFog;
-    uniform float rough,metal,cutoff,day,texel,shadowOK,nightOnly,useLamps,showTime,isAccent;
+    uniform float rough,metal,cutoff,opacityBase,day,texel,shadowOK,nightOnly,showTime,isAccent;
     uniform sampler2D baseMap,emissionMap,sunZ;
+    #ifdef HAS_NORMAL
+      uniform sampler2D normalMap;
+      uniform float normalScale;
+      varying vec4 worldTangent;
+      #ifdef NORMAL_UV1
+        varying vec2 normalUV;
+      #endif
+    #endif
+    #ifdef HAS_MR
+      uniform sampler2D mrMap;
+    #endif
     #ifdef ROAD005
       uniform sampler2D roadNormal,roadFinish,roadLamps;
       uniform float roadStrength;
@@ -98,10 +157,40 @@ window.installCampusSouth = async h => {
     }
     void main(){
       vec4 img=texture2D(baseMap,st);
-      if(img.a<cutoff)discard;
-      vec3 color=colorBase*ink*pow(img.rgb,vec3(2.2));
-      vec3 n=normalize(N)*(gl_FrontFacing?1.:-1.);
-      float finishRough=rough;
+      #ifdef ALPHA_MASK
+        if(img.a*opacityBase<cutoff)discard;
+      #endif
+      vec3 color=colorBase*ink*img.rgb;
+      vec3 n=normalize(N);
+      float finishRough=rough,finishMetal=metal;
+      #ifdef HAS_NORMAL
+        #ifndef NORMAL_UV1
+          vec2 normalUV=st;
+        #endif
+        vec3 detailN=texture2D(normalMap,normalUV).xyz*2.-1.;
+        detailN.xy*=normalScale;
+        vec3 t=worldTangent.xyz;
+        float hand=worldTangent.w;
+        if(hand==0.){
+          vec3 dx=dFdx(pos),dy=dFdy(pos);
+          vec2 u=dFdx(normalUV),v=dFdy(normalUV);
+          float orientation=sign(u.x*v.y-u.y*v.x);
+          t=(dx*v.y-dy*u.y)*orientation;
+          vec3 b=(dy*u.x-dx*v.x)*orientation;
+          hand=sign(dot(cross(n,t),b));
+        }
+        t-=n*dot(t,n);
+        if(hand!=0.&&dot(t,t)>1e-20){
+          t=normalize(t);
+          n=normalize(mat3(t,cross(n,t)*hand,n)*detailN);
+        }
+      #endif
+      n*=gl_FrontFacing?1.:-1.;
+      #ifdef HAS_MR
+        vec2 mr=texture2D(mrMap,st).gb;
+        finishRough*=mr.x;
+        finishMetal*=mr.y;
+      #endif
       #ifdef ROAD005
         vec3 qx=dFdx(pos),qy=dFdy(pos);
         vec2 du=dFdx(st),dv=dFdy(st);
@@ -114,18 +203,19 @@ window.installCampusSouth = async h => {
       vec3 delta=cameraPosition-pos;
       float dist=length(delta);
       vec3 V=delta/dist;
-      float sun=max(0.,dot(n,toSun))*direct(n);
+      float sun=max(0.,dot(n,toSun));
+      if(sun>0.)sun*=direct(n);
       float cloudy=atmosphere.x*atmosphere.x;
       float fresnel=pow(1.-clamp(dot(n,V),0.,1.),5.);
       float sheen=pow(max(0.,dot(n,normalize(V+toSun))),mix(136.,10.,finishRough));
       vec3 sky=mix(vec3(.08,.117,.082),vec3(.46,.65,.87),clamp(reflect(-V,n).z*1.8+.51,0.,1.));
       vec3 ambient=mix(vec3(.49,.485,.423),vec3(.72,.78,.86),.5+.5*n.z);
-      vec3 col=color*(ambient+vec3(.79,.74,.66)*sun*(1.-cloudy*.84))*(1.-.54*metal);
-      col+=sky*(.04+.63*metal+.31*fresnel)*(1.-finishRough)*(.29+.71*day);
-      col+=vec3(1.,.92,.76)*sheen*sun*(.052+.32*metal)*(1.-finishRough)*day;
+      vec3 col=color*(ambient+vec3(.79,.74,.66)*sun*(1.-cloudy*.84))*(1.-.54*finishMetal);
+      col+=sky*(.04+.63*finishMetal+.31*fresnel)*(1.-finishRough)*(.29+.71*day);
+      col+=vec3(1.,.92,.76)*sheen*sun*(.052+.32*finishMetal)*(1.-finishRough)*day;
       col*=mix(vec3(.073,.098,.16),vec3(1.),day);
       float emScale=mix(1.,1.-.96*day,nightOnly);
-      vec3 emBase=emissive*emScale*pow(texture2D(emissionMap,st).rgb,vec3(2.2));
+      vec3 emBase=emissive*emScale*texture2D(emissionMap,st).rgb;
       if(nightOnly>.5&&day<.65&&isAccent>.5){
         float nightW=smoothstep(.65,.12,day);
         float pulse=.86+.26*sin(showTime*.95+pos.x*.012-pos.y*.010);
@@ -136,21 +226,27 @@ window.installCampusSouth = async h => {
         float lux=texture2D(roadLamps,(pos.xy-vec2(502.,-888.))/vec2(1216.,832.)).r;
         col+=lux*(1.-day)*color*vec3(.82,.56,.29)*(.32+.68*max(n.z,0.));
       #endif
-      float lampWeight=1.;
-      #ifdef X304_APPROACH
-        // Dot product gives South local Y. The northern seam sits at Y = 10.98 m.
-        float localY=dot(pos.xy-vec2(1584.,-712.),vec2(-.81915204,.57357644));
-        lampWeight=smoothstep(0.,4.9,10.98-localY);
+      #ifdef SOUTH_LAMPS
+        float lampWeight=1.;
+        #ifdef X304_APPROACH
+          // Dot product gives South local Y. The northern seam sits at Y = 10.98 m.
+          float localY=dot(pos.xy-vec2(1584.,-712.),vec2(-.81915204,.57357644));
+          lampWeight=smoothstep(0.,4.9,10.98-localY);
+        #endif
+        if(dist<68.)for(int i=0;i<6;i++){
+          vec3 L=lampPos[i]-pos;
+          float d2=max(.35,dot(L,L));L*=inversesqrt(d2);
+          float cone=smoothstep(.25,.977,dot(-L,lampAim[i]));
+          col+=color*lampWeight*lampRGB[i]*max(0.,dot(n,L))*cone*mix(.31,.028,day)/d2;
+        }
       #endif
-      if(useLamps>.5&&dist<68.)for(int i=0;i<6;i++){
-        vec3 L=lampPos[i]-pos;
-        float d2=max(.35,dot(L,L));L*=inversesqrt(d2);
-        float cone=smoothstep(.25,.977,dot(-L,lampAim[i]));
-        col+=color*lampWeight*lampRGB[i]*max(0.,dot(n,L))*cone*mix(.31,.028,day)/d2;
-      }
       vec3 rgb=sRGBTransferOETF(vec4(max(col,vec3(0.)),1.)).rgb;
       float fog=smoothstep(distanceFog.x,distanceFog.y*(1.-atmosphere.y*.73),dist);
-      gl_FragColor=vec4(mix(rgb,mix(vec3(.236,.283,.423),vec3(.816,.899,.921),day),fog*distanceFog.z),1.);
+      float alpha=1.;
+      #ifdef ALPHA_BLEND
+        alpha=img.a*opacityBase;
+      #endif
+      gl_FragColor=vec4(mix(rgb,mix(vec3(.236,.283,.423),vec3(.816,.899,.921),day),fog*distanceFog.z),alpha);
     }`
   // Diffuse light from the actual R74 lanterns. One shared linear light map.
   const roadLights=document.createElement('canvas')
@@ -164,40 +260,100 @@ window.installCampusSouth = async h => {
   }
   const roadLamps=new T.Texture(roadLights)
   roadLamps.flipY=false;roadLamps.needsUpdate=true
-  const parseGlb=async(glbBin,root,isLandmark)=>{
+  const textures=new Map(),waiting=[]
+  let decoding=0
+  const anisotropy=Math.min(4,h.render.capabilities.getMaxAnisotropy())
+  const decode=async(data,mimeType)=>{
+    if(decoding===4)await new Promise(resolve=>waiting.push(resolve))
+    else decoding++
+    try{
+      return await createImageBitmap(new Blob([data],{type:mimeType}),{colorSpaceConversion:'none',premultiplyAlpha:'none'})
+    }finally{
+      if(waiting.length)waiting.shift()()
+      else decoding--
+    }
+  }
+  function* upload(bitmap,space,wrapS,wrapT,minFilter,magFilter){
+    const tex=new T.Texture(bitmap)
+    tex.flipY=false
+    tex.colorSpace=space
+    tex.wrapS=T.gltfWrap[wrapS]
+    tex.wrapT=T.gltfWrap[wrapT]
+    tex.minFilter=T.gltfFilter[minFilter]
+    tex.magFilter=T.gltfFilter[magFilter]
+    tex.anisotropy=anisotropy
+    tex.needsUpdate=true
+    h.render.initTexture(tex)
+    return tex
+  }
+  const loadTexture=async(data,mimeType,space,sampler={})=>{
+    const hash=new Uint8Array(await crypto.subtle.digest('SHA-256',data))
+    const {wrapS=10497,wrapT=10497,minFilter=9987,magFilter=9729}=sampler
+    const key=[hash,space,wrapS,wrapT,minFilter,magFilter].join('/')
+    if(!textures.has(key)){
+      textures.set(key,decode(data,mimeType).then(bitmap=>schedule(upload(bitmap,space,wrapS,wrapT,minFilter,magFilter))))
+    }
+    return textures.get(key)
+  }
+  const parseGlb=async(glbBin,file)=>{
     const header=new DataView(glbBin),size=header.getUint32(12,true)
     if(header.getUint32(0,true)!==0x46546c67||header.getUint32(8,true)!==glbBin.byteLength)throw Error('GLB 长度或文件头不符')
     const g=JSON.parse(new TextDecoder().decode(new Uint8Array(glbBin,20,size)))
     const bytes=28+size
-    const images=await Promise.all((g.images||[]).map(async image=>{
-      const v=g.bufferViews[image.bufferView]
-      const blob=new Blob([new Uint8Array(glbBin,bytes+v.byteOffset,v.byteLength)],{type:image.mimeType})
-      const bitmap=await createImageBitmap(blob,{colorSpaceConversion:'none'})
-      const tex=new T.Texture(bitmap)
-      tex.flipY=false
-      tex.wrapS=tex.wrapT=T.RepeatWrapping
-      tex.anisotropy=Math.min(4,h.render.capabilities.getMaxAnisotropy())
-      tex.needsUpdate=true
-      return tex
-    }))
-    const texture=ref=>ref?images[g.textures[ref.index].source]:white
-    const road005Asset=root.name.startsWith('blender-landmark-cross_campus_road_005_')
-    const x304=root.name==='blender-landmark-x304_bridge_and_abutments'
+    const images=new Map()
+    for(const m of g.materials){
+      const p=m.pbrMetallicRoughness||{}
+      for(const [ref,space] of [[p.baseColorTexture,T.SRGBColorSpace],[m.emissiveTexture,T.SRGBColorSpace],
+        [m.normalTexture,''],[p.metallicRoughnessTexture,'']]){
+        if(!ref)continue
+        const key=ref.index+space
+        if(images.has(key))continue
+        const {source,sampler}=g.textures[ref.index],image=g.images[source],v=g.bufferViews[image.bufferView]
+        images.set(key,loadTexture(new Uint8Array(glbBin,bytes+v.byteOffset,v.byteLength),image.mimeType,space,g.samplers?.[sampler]))
+      }
+    }
+    await Promise.all(Array.from(images,async([key,promise])=>images.set(key,await promise)))
+    return schedule(build(g,glbBin,bytes,file,images))
+  }
+  function* build(g,glbBin,bytes,file,images){
+    const isLandmark=file!=='south.glb.gz'
+    const road005Asset=file.startsWith('cross_campus_road_005_')
+    const x304=file==='x304_bridge_and_abutments.glb.gz'
+    const texture=(ref,space='')=>ref?images.get(ref.index+space):white
     const materials=(g.materials||[]).map(m=>{
       const p=m.pbrMetallicRoughness||{}
       const colorBase=new T.Vector3().fromArray(p.baseColorFactor||[1,1,1])
       const emissive=new T.Vector3().fromArray(m.emissiveFactor||[0,0,0])
       emissive.multiplyScalar(m.extensions?.KHR_materials_emissive_strength?.emissiveStrength||1)
-      let rough=p.roughnessFactor??.6,metal=p.metallicFactor??0,nightOnly=0,isAccent=0
+      let rough=p.roughnessFactor??(road005Asset?.6:1),metal=p.metallicFactor??(road005Asset?0:1),nightOnly=0,isAccent=0
       if(/翠色|花叶|绿化|树叶|棕榈|蒲葵|枝叶|crown|ENV_SHRUB/.test(m.name)){rough=.94;metal=0}
       else if(/玻璃|GLASS_/.test(m.name)){rough=.065;metal=.58;if(/NIGHTLIT|WARM/.test(m.name)){nightOnly=1;isAccent=.45;emissive.set(1.32,.95,.44)}}
       else if(/GLAZE_TILE|GLAZE_RIDGE/.test(m.name)){rough=.18;metal=.22}
       else if(/GLOW_/.test(m.name)){nightOnly=1;isAccent=1;rough=.2;metal=.05;if(emissive.lengthSq()<.01)emissive.copy(colorBase).multiplyScalar(1.8)}
       else if(/铁灰栏杆|拉丝铝|镀锌|METAL_/.test(m.name)){rough=Math.min(rough,.28);metal=Math.max(metal,.62)}
-      const mat=new T.ShaderMaterial({name:m.name,defines:x304?{X304_APPROACH:1}:{},side:isLandmark?0:T.DoubleSide,vertexShader,fragmentShader,
+      const blend=m.alphaMode==='BLEND'
+      const mat=new T.ShaderMaterial({name:m.name,defines:x304?{X304_APPROACH:1}:{},
+        side:!isLandmark||m.doubleSided?T.DoubleSide:0,transparent:blend,depthWrite:!blend,vertexShader,fragmentShader,
         uniforms:{...shared,hasPaint:{value:!isLandmark&&m.name.startsWith('街景 · ')},colorBase:{value:colorBase},emissive:{value:emissive},metal:{value:metal},
-         rough:{value:rough},cutoff:{value:m.alphaCutoff||0},nightOnly:{value:nightOnly},isAccent:{value:isAccent},useLamps:{value:isLandmark&&!x304?0:1},
-         baseMap:{value:texture(p.baseColorTexture)},emissionMap:{value:texture(m.emissiveTexture)}}})
+         rough:{value:rough},cutoff:{value:m.alphaMode==='MASK'?m.alphaCutoff??.5:0},opacityBase:{value:p.baseColorFactor?.[3]??1},
+         nightOnly:{value:nightOnly},isAccent:{value:isAccent},
+         baseMap:{value:texture(p.baseColorTexture,T.SRGBColorSpace)},emissionMap:{value:texture(m.emissiveTexture,T.SRGBColorSpace)}}})
+      if(!isLandmark||x304)mat.defines.SOUTH_LAMPS=1
+      if(blend)mat.defines.ALPHA_BLEND=1
+      if(m.alphaMode==='MASK')mat.defines.ALPHA_MASK=1
+      if(!road005Asset&&m.normalTexture){
+        mat.defines.HAS_NORMAL=1
+        if(m.normalTexture.texCoord===1)mat.defines.NORMAL_UV1=1
+        mat.uniforms.normalMap={value:texture(m.normalTexture)}
+        mat.uniforms.normalScale={value:m.normalTexture.scale??1}
+        mat.defaultAttributeValues.localTangent=[0,0,0,0]
+      }
+      if(!road005Asset&&p.metallicRoughnessTexture){
+        mat.defines.HAS_MR=1
+        mat.uniforms.mrMap={value:texture(p.metallicRoughnessTexture)}
+        mat.uniforms.rough.value=p.roughnessFactor??1
+        mat.uniforms.metal.value=p.metallicFactor??1
+      }
       if(road005Asset){
         mat.defines.ROAD005=1
         mat.uniforms.roadNormal={value:texture(m.normalTexture)}
@@ -219,14 +375,15 @@ window.installCampusSouth = async h => {
     const attributes=(g.accessors||[]).map(a=>{
       const v=g.bufferViews[a.bufferView],width={SCALAR:1,VEC2:2,VEC3:3,VEC4:4}[a.type]
       const data=new types[a.componentType](glbBin,bytes+v.byteOffset+(a.byteOffset||0),width*a.count)
-      return new T.BufferAttribute(data,width,!!a.normalized)
+      // 顶点数据独立持有，模板不保留包含全部内嵌图片的解压缓冲。
+      return new T.BufferAttribute(data.slice(),width,!!a.normalized)
     })
-    let time=performance.now()
     const meshes=[]
     for(const mesh of (g.meshes||[])){
-      meshes.push(mesh.primitives.map(p=>{
+      const parts=[]
+      for(const p of mesh.primitives){
         const geo=new T.BufferGeometry()
-        for(const [key,name] of [['POSITION','position'],['NORMAL','normal'],['TEXCOORD_0','uv'],['COLOR_0','paint']]){
+        for(const [key,name] of [['POSITION','position'],['NORMAL','normal'],['TEXCOORD_0','uv'],['TEXCOORD_1','detailUV'],['TANGENT','localTangent'],['COLOR_0','paint']]){
           const id=p.attributes[key]
           if(id!==undefined)geo.setAttribute(name,attributes[id])
         }
@@ -234,14 +391,31 @@ window.installCampusSouth = async h => {
         if(!geo.attributes.normal)geo.computeVertexNormals()
         if(!geo.attributes.uv)geo.setAttribute('uv',new T.BufferAttribute(new Float32Array(geo.attributes.position.count*2),2))
         geo.computeBoundingSphere()
-        return new T.Mesh(geo,materials[p.material])
-      }))
-      if(performance.now()-time>4){await frame();time=performance.now()}
+        parts.push({geometry:geo,material:materials[p.material]})
+        yield
+      }
+      meshes.push(parts)
     }
-    const nodes=(g.nodes||[]).map(n=>{
+    const parts=[],node=new T.Group()
+    function* visit(i,parent){
+      const n=g.nodes[i]
+      node.position.fromArray(n.translation||[0,0,0])
+      node.quaternion.fromArray(n.rotation||[0,0,0,1])
+      node.scale.fromArray(n.scale||[1,1,1])
+      node.updateMatrix()
+      const matrix=new T.Matrix4().multiplyMatrices(parent,node.matrix)
+      if(n.mesh!==undefined)for(const part of meshes[n.mesh])parts.push({...part,matrix,name:n.name||''})
+      yield
+      if(n.children)for(const j of n.children)yield* visit(j,matrix)
+    }
+    if(isLandmark){
+      for(const i of g.scenes[g.scene||0].nodes)yield* visit(i,new T.Matrix4())
+      return parts
+    }
+    const nodes=g.nodes.map(n=>{
       const parts=n.mesh===undefined?[]:meshes[n.mesh]
-      const obj=parts.length===1?parts[0].clone():new T.Group()
-      if(parts.length>1)for(const part of parts)obj.add(part.clone())
+      const obj=parts.length===1?new T.Mesh(parts[0].geometry,parts[0].material):new T.Group()
+      if(parts.length>1)for(const part of parts)obj.add(new T.Mesh(part.geometry,part.material))
       obj.name=n.name||''
       if(n.translation)obj.position.fromArray(n.translation)
       if(n.rotation)obj.quaternion.fromArray(n.rotation)
@@ -251,20 +425,37 @@ window.installCampusSouth = async h => {
     ;(g.nodes||[]).forEach((n,i)=>n.children?.forEach(j=>nodes[i].add(nodes[j])))
     for(const i of g.scenes[g.scene||0].nodes)root.add(nodes[i])
     root.updateMatrixWorld(true)
-    const ready=h.render.compileAsync(root,h.cam,h.scene)
-    for(const image of images){
-      h.render.initTexture(image)
-      await frame()
-    }
-    await ready
+    return h.render.compileAsync(root,h.cam,h.scene)
   }
-  await parseGlb(bin,root,false)
+  await parseGlb(bin,'south.glb.gz')
   h.loadHeights()
-  const bounds=new T.Box3().setFromObject(root,true)
+  // 和 setFromObject(...,true) 相同的逐顶点范围，保留原距离切换中心。
+  function* expandBounds(box,geometry,matrix){
+    const p=geometry.attributes.position.array,m=matrix.elements
+    const {min,max}=box
+    for(let i=0;i<p.length;i+=3){
+      const x=p[i],y=p[i+1],z=p[i+2]
+      const a=m[0]*x+m[4]*y+m[8]*z+m[12]
+      const b=m[1]*x+m[5]*y+m[9]*z+m[13]
+      const c=m[2]*x+m[6]*y+m[10]*z+m[14]
+      min.x=Math.min(min.x,a);min.y=Math.min(min.y,b);min.z=Math.min(min.z,c)
+      max.x=Math.max(max.x,a);max.y=Math.max(max.y,b);max.z=Math.max(max.z,c)
+      if((i&32767)===32767)yield
+    }
+  }
+  const bounds=new T.Box3()
+  const southMeshes=[]
+  root.traverse(node=>{if(node.isMesh)southMeshes.push(node)})
+  await schedule((function*(){
+    for(const mesh of southMeshes){
+      yield* expandBounds(bounds,mesh.geometry,mesh.matrixWorld)
+      yield
+    }
+  })())
   const frustum=new T.Frustum(),vp=new T.Matrix4()
   const center=bounds.getCenter(new T.Vector3()),previous=new T.Vector3(Infinity,0,0)
 
-  // 20 处官方 Blender 5.3 写实 PBR 地标配置（17 份 GLB，4 大校门复用 campus_gate.glb.gz，精准隐藏对应旧低模零穿模）
+  // 369 个点位共用 213 份地标包。每个点位分别保留原生回退和显示范围。
   const landmarkSpecs=[
     {id:'rainbow_bridge',file:'rainbow_bridge.glb.gz',pos:[1998,-741,-3.79],yaw:-48.447386,owner:'river',maxDist:1600,
      hideLabels:['彩虹桥  /  双肋与斜索']},
@@ -1153,13 +1344,79 @@ window.installCampusSouth = async h => {
   const loadedLandmarks=[]
   const road005=[]
   const road005Count=landmarkSpecs.filter(s=>s.syncGroup==='L1668').length
-  // 同一模板仅首条声明旧标签时，任一实例进入视野都要隐藏对应的旧网格。
-  const sharedOldMeshes=new Map(landmarkSpecs.filter(s=>!s.hideLabels.length&&!s.bindVisibility).map(s=>[s.file,[]]))
-  const select=h.selectLOD.bind(h)
+  // 保留原生记录和实例下标。共用标签的车棚、石径、花坛等只切换与点位同锚的原件。
+  const byLabel=new Map(),bySource=new Map(),nativeBatches=new Set()
+  for(const {mesh,native} of [...h.variants,...h.things]){
+    const batch=mesh.isInstancedMesh?{mesh,slots:[],drawn:[]}:null
+    for(const [index,[source,label,pos]] of native.entries()){
+      let target=mesh
+      if(batch){
+        const matrix=new T.Matrix4()
+        mesh.getMatrixAt(index,matrix)
+        target={batch,source,index,matrix,visible:true}
+        batch.slots.push(target)
+        batch.drawn.push(index)
+      }
+      const entry={source,label,pos,mesh,target}
+      bySource.set(source,entry)
+      if(!byLabel.has(label))byLabel.set(label,[])
+      byLabel.get(label).push(entry)
+    }
+  }
+  const aliases=new Map(landmarkSpecs.filter(s=>s.hideLabels.length).map(s=>[s.file,s.hideLabels]))
+  const nativeFor=spec=>{
+    if(spec.bindVisibility)return []
+    if(spec.source)return [bySource.get(spec.source)]
+    const labels=spec.id.endsWith('_entry_stones')?['铺地 · 楼前石径']:
+      spec.hideLabels.length?spec.hideLabels:aliases.get(spec.file)
+    return labels.flatMap(label=>{
+      const records=byLabel.get(label)
+      return records.length===1?records:records.filter(({pos})=>Math.hypot(pos[0]-spec.pos[0],pos[1]-spec.pos[1])<.01)
+    })
+  }
+  const applyNativeMasks=()=>{
+    for(const {mesh,slots,drawn} of nativeBatches){
+      let count=0,changed=false
+      for(const slot of slots){
+        if(slot.visible){
+          if(drawn[count]!==slot.index){
+            mesh.setMatrixAt(count,slot.matrix)
+            drawn[count]=slot.index
+            changed=true
+          }
+          count++
+        }
+        slot.visible=true
+      }
+      mesh.count=count
+      if(!count)mesh.visible=false
+      if(changed)mesh.instanceMatrix.needsUpdate=true
+    }
+  }
+  const batches=[]
+  const animationBounds=[...h.birds44.userData.flightBounds,...h.lakeTiles]
+  for(const {cx,cy,rx,ry,alt} of [...flocks,...boats]){
+    const pad=alt?30:10,z=alt??-2.48
+    animationBounds.push(new T.Box3(new T.Vector3(cx-rx-pad,cy-ry-pad,z-16),new T.Vector3(cx+rx+pad,cy+ry+pad,z+16)))
+  }
+  let inMotionView=true
+  const select=h.selectLOD.bind(h),sunView=new T.Frustum()
+  const lastCam=new T.Matrix4(),lastProjection=new T.Matrix4(),lastTarget=new T.Vector3()
+  let lastState,revision=0
   h.selectLOD=()=>{
+    const state=[h.view,h.world.visible,h.b?.id,h.f?.z,h.walking,h.soft,h.forceLow,loadedLandmarks.length,
+      document.body.classList.contains('playing')].join('/')
+    if(lastState===state&&lastCam.equals(h.cam.matrixWorld)&&lastProjection.equals(h.cam.projectionMatrix)&&
+      lastTarget.equals(h.ctl.target))return
     select()
+    lastState=state
+    lastCam.copy(h.cam.matrixWorld)
+    lastProjection.copy(h.cam.projectionMatrix)
+    lastTarget.copy(h.ctl.target)
+    revision++
     const cam=h.cam,here=h.view==='ground'?cam.position:h.ctl.target
     frustum.setFromProjectionMatrix(vp.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse))
+    if(h.lastLight)sunView.setFromProjectionMatrix(h.U.sunVP.value)
     const southView=['ground','campus','overview'].includes(h.view)
     const visible=southView&&cam.position.z<275&&
       cam.position.distanceToSquared(center)<430**2&&
@@ -1175,7 +1432,10 @@ window.installCampusSouth = async h => {
         (lm.bindVisibility!=='south'||(lm.southFallback?southView:visible))&&
         cam.position.distanceToSquared(lm.center)<lm.maxDist**2&&
         frustum.intersectsBox(lm.bounds)
-      if(lm.group.visible!==show){lm.group.visible=show;h.needDepth=true}
+      if(lm.group.visible!==show){
+        lm.group.visible=show
+        if(!h.lastLight||sunView.intersectsBox(lm.bounds)||sunView.intersectsBox(lm.nativeBounds))h.needDepth=true
+      }
       if(lm.southFallback){
         lm.southFallback.visible=h.world.visible&&southView&&!show
         for(const node of lm.southFallback.children)node.visible=!show
@@ -1184,6 +1444,9 @@ window.installCampusSouth = async h => {
         for(const mesh of lm.hideMeshes)mesh.visible=h.world.visible&&!show
       }else if(show){for(const oldMesh of lm.hideMeshes)oldMesh.visible=false}
     }
+    applyNativeMasks()
+    inMotionView=animationBounds.some(b=>frustum.intersectsBox(b))
+    ecoGroup.visible=h.world.visible&&southView
     if(!visible||previous.distanceToSquared(here)<16)return
     previous.copy(here)
     lamps.sort((a,b)=>a.pos.distanceToSquared(here)-b.pos.distanceToSquared(here))
@@ -1195,11 +1458,11 @@ window.installCampusSouth = async h => {
   }
   h.scene.add(root)
 
-  // 节流 24Hz 轻量级动画循环（驱动白鹭盘旋、游船巡航与 48 秒夜景灯光秀，页面切后台自动休眠）
+  // 按原 42 ms 节拍更新。水面、飞行和航行范围都在视锥外时，白天无需空画。
   let lastTick=0
   const tickEco=now=>{
     requestAnimationFrame(tickEco)
-    if(document.hidden||!h.world.visible||h.view==='room')return
+    if(document.hidden||!h.world.visible||h.view==='room'||(!inMotionView&&h.U.day.value>=.65))return
     if(now-lastTick<42)return
     lastTick=now
     const tSec=now*.001
@@ -1210,42 +1473,145 @@ window.installCampusSouth = async h => {
   updateEco(0)
   requestAnimationFrame(tickEco)
 
-  // 共享下载缓存：4 大校门共用同一份 campus_gate.glb.gz，零重复网络下载
-  const glbCache=new Map()
-  const loadCachedGlb=file=>{
-    if(!glbCache.has(file))glbCache.set(file,fetchGlb(lmBase+file))
-    return glbCache.get(file)
+  // 以原节点的世界球做逐件裁剪。光相机和主相机分别选取实例，静止主帧复用上次列表。
+  const passFrustum=new T.Frustum(),passVP=new T.Matrix4()
+  let mainRevision=-1
+  h.scene.onBeforeRender=(_,scene,cam)=>{
+    if(cam===h.cam&&mainRevision===revision)return
+    mainRevision=cam===h.cam?revision:-1
+    passFrustum.setFromProjectionMatrix(passVP.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse))
+    for(const {mesh,items} of batches){
+      const drawn=mesh.userData.instances
+      let count=0,changed=false
+      for(const item of items){
+        if(!item.group.visible||!passFrustum.intersectsSphere(item.sphere))continue
+        if(drawn[count]!==item.source){
+          drawn[count]=item.source
+          mesh.setMatrixAt(count,item.matrix)
+          changed=true
+        }
+        count++
+      }
+      mesh.visible=count>0
+      mesh.count=count
+      if(changed)mesh.instanceMatrix.needsUpdate=true
+    }
   }
 
-  // 异步并行挂载全部 369 处 Blender 5.3 写实 PBR 地标（不阻塞南门与首屏）
-  Promise.all(landmarkSpecs.map(async spec=>{
-    try{
-      const gbin=await loadCachedGlb(spec.file)
+  const glbCache=new Map()
+  const loadCachedGlb=file=>{
+    const url=lmBase+file
+    if(!glbCache.has(url))glbCache.set(url,fetchGlb(url).then(bin=>parseGlb(bin,file)))
+    return glbCache.get(url)
+  }
+  const files=new Map()
+  for(const spec of landmarkSpecs){
+    const native=nativeFor(spec)
+    const priorityBounds=new T.Box3()
+    for(const {mesh,target} of native){
+      if(target.batch)nativeBatches.add(target.batch)
+      const sphere=mesh.geometry.boundingSphere.clone().applyMatrix4(target.matrix)
+      priorityBounds.union(sphere.getBoundingBox(new T.Box3()))
+    }
+    if(!native.length)priorityBounds.copy(bounds)
+    if(!files.has(spec.file))files.set(spec.file,[])
+    files.get(spec.file).push({spec,priorityBounds,oldMeshes:native.map(e=>e.target)})
+  }
+  const pending=[...files.entries()]
+  const priorityView=new T.Frustum(),priorityVP=new T.Matrix4()
+  const nextFile=()=>{
+    const cam=h.cam
+    priorityView.setFromProjectionMatrix(priorityVP.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse))
+    let best=Infinity,index=0
+    for(let i=0;i<pending.length;i++){
+      for(const {spec,priorityBounds:box} of pending[i][1]){
+        const d=box.distanceToPoint(cam.position)
+        const near=d<spec.maxDist
+        const rank=near&&priorityView.intersectsBox(box)?0:near?1:2
+        const score=rank*1e5+d
+        if(score<best){best=score;index=i}
+      }
+    }
+    return pending.splice(index,1)[0]
+  }
+  const compiled=new Set()
+  function* place(file,placements,parts){
+    const bins=new Map(),ready=[],newBatches=[]
+    const sensitive=/^(cross_campus_road_005_|old_campus_main_road_021|x304_bridge_and_abutments|south_gate_turnstile|campus_gate)/.test(file)
+    for(const {spec,oldMeshes,priorityBounds} of placements){
       const group=new T.Group()
       group.name='blender-landmark-'+spec.id
-      group.position.set(spec.pos[0],spec.pos[1],spec.pos[2])
+      group.position.fromArray(spec.pos)
       group.rotation.set(Math.PI/2,0,spec.yaw*Math.PI/180,'ZXY')
-      await parseGlb(gbin,group,true)
-      const hideSet=new Set(spec.hideLabels)
-      // 四段同名石径需要按各自的锚点替换。
-      const entryStones=spec.id.endsWith('_entry_stones')
-      if(entryStones)hideSet.add('铺地 · 楼前石径')
-      const oldMeshes=[]
-      const shellRe=/入口 \/ 立面 \/ 屋顶|窗台与泛水|栏板 \/ 垂脊 \/ 竖牌|机房屋面|柱础与天台|双柱门廊与竖向窗带|门楣与台阶|通透门厅与石材饰面|临操场双梯塔与外廊|防水与建筑机电/
-      for(const v of [...(h.variants||[]),...(h.things||[])]){
-        const lb=v.mesh?.userData?.label||''
-        if(hideSet.has(lb)){
-          const m=v.mesh.matrix.elements
-          if(!entryStones||Math.hypot(m[12]-spec.pos[0],m[13]-spec.pos[1])<.01)oldMeshes.push(v.mesh)
-          continue
-        }
-        // 世界坐标地标没有局部锚点，只按标签替换，避免误选平移量为零的批量网格。
-        if(spec.syncGroup==='L1668'||(spec.pos[0]===0&&spec.pos[1]===0))continue
-        const mp=v.mesh?.position
-        if(mp&&Math.hypot(mp.x-spec.pos[0],mp.y-spec.pos[1])<1.5&&((v.k==='close'&&!lb)||shellRe.test(lb))){oldMeshes.push(v.mesh)}
+      group.updateMatrixWorld()
+      group.matrixAutoUpdate=false
+      group.visible=false
+      const b=new T.Box3()
+      const owner=spec.owner,label='Blender写实地标 · '+spec.id
+      for(const part of parts){
+        const {geometry,material,name}=part
+        const matrix=new T.Matrix4().multiplyMatrices(group.matrixWorld,part.matrix)
+        const sphere=geometry.boundingSphere.clone().applyMatrix4(matrix)
+        yield* expandBounds(b,geometry,matrix)
+        // MASK 在片元着色器按阈值丢弃，不混色。BLEND、镜像件和独立深度路径保持原件。
+        const single=sensitive||material.transparent||matrix.determinant()<=0
+        const key=single?Symbol():geometry.id+'/'+Math.floor(sphere.center.x/320)+'/'+Math.floor(sphere.center.y/320)
+        if(!bins.has(key))bins.set(key,[])
+        bins.get(key).push({group,part,matrix,sphere,source:{owner,label,name}})
+        yield
       }
-      group.traverse(o=>{if(o.isMesh)o.userData={owner:spec.owner,label:'Blender写实地标 · '+spec.id}})
-      const b=new T.Box3().setFromObject(group,true)
+      ready.push({spec,oldMeshes,group,b,nativeBounds:priorityBounds})
+    }
+    const programs=[],batchMaterials=new Map()
+    for(const items of bins.values()){
+      const {group,part,source}=items[0]
+      const {geometry,material}=part
+      let mesh
+      if(items.length===1){
+        mesh=new T.Mesh(geometry,material)
+        mesh.name=part.name
+        mesh.matrixAutoUpdate=false
+        mesh.matrix.copy(part.matrix)
+        mesh.matrixWorldAutoUpdate=false
+        mesh.matrixWorld.copy(items[0].matrix)
+        mesh.userData=source
+        group.add(mesh)
+      }else{
+        // 使用完整世界矩阵，避免局部浮点位移累加。每个分区独立保留包围球及拾取来源。
+        // r171 在普通件与实例件间交替使用同一材质会反复选择程序。两种程序共享全部纹理和 uniform。
+        if(!batchMaterials.has(material)){
+          const {name,side,defines,uniforms,defaultAttributeValues}=material
+          batchMaterials.set(material,new T.ShaderMaterial({name,side,defines,uniforms,defaultAttributeValues,vertexShader,fragmentShader}))
+        }
+        mesh=new T.InstancedMesh(geometry,batchMaterials.get(material),items.length)
+        mesh.matrixAutoUpdate=false
+        mesh.userData={owner:source.owner,label:source.label,instances:[]}
+        mesh.boundingSphere=items[0].sphere.clone()
+        mesh.boundingBox=new T.Box3()
+        if(!geometry.boundingBox)geometry.computeBoundingBox()
+        const box=new T.Box3()
+        for(const item of items){
+          mesh.boundingSphere.union(item.sphere)
+          mesh.boundingBox.union(box.copy(geometry.boundingBox).applyMatrix4(item.matrix))
+        }
+        mesh.visible=false
+        newBatches.push({mesh,items})
+      }
+      const variant=[Object.keys(material.defines),material.side,material.transparent,!!mesh.isInstancedMesh].join('/')
+      if(!compiled.has(variant)){
+        compiled.add(variant)
+        programs.push(h.render.compileAsync(mesh,h.cam,h.scene))
+      }
+      yield
+    }
+    return {ready,newBatches,programs}
+  }
+  function* register({ready,newBatches}){
+    for(const batch of newBatches){
+      batches.push(batch)
+      h.scene.add(batch.mesh)
+    }
+    for(const {spec,oldMeshes,group,b,nativeBounds} of ready){
       const c=b.getCenter(new T.Vector3())
       let southFallback
       if(spec.hideSouthNames){
@@ -1265,9 +1631,7 @@ window.installCampusSouth = async h => {
         group.visible=false
       }
       h.scene.add(group)
-      const shared=sharedOldMeshes.get(spec.file)
-      if(shared)shared.push(...oldMeshes)
-      const lm={id:spec.id,owner:spec.owner,group,bounds:b,center:c,maxDist:spec.maxDist,bindVisibility:spec.bindVisibility,southFallback,oldMeshes,hideMeshes:shared||oldMeshes}
+      const lm={id:spec.id,owner:spec.owner,group,bounds:b,center:c,maxDist:spec.maxDist,bindVisibility:spec.bindVisibility,southFallback,nativeBounds,hideMeshes:oldMeshes}
       if(spec.syncGroup==='L1668'){
         group.visible=false
         lm.syncGroup=spec.syncGroup
@@ -1279,12 +1643,25 @@ window.installCampusSouth = async h => {
           loadedLandmarks.push(...road005)
         }
       }else loadedLandmarks.push(lm)
-      h.canvas.dataset.landmarks=`${loadedLandmarks.length}/${landmarkSpecs.length}`
-      h.request(true)
-    }catch(err){
-      console.warn('地标精模加载失败，已保留基础模型:',spec.id,err)
     }
-  }))
+    h.canvas.dataset.landmarks=`${loadedLandmarks.length}/${landmarkSpecs.length}`
+    if(!pending.length||ready.some(({spec,b})=>spec.syncGroup||
+      (b.distanceToPoint(h.cam.position)<spec.maxDist&&frustum.intersectsBox(b))))h.request()
+  }
+  const loadNext=async()=>{
+    while(pending.length){
+      const [file,placements]=nextFile()
+      try{
+        const parts=await loadCachedGlb(file)
+        const built=await schedule(place(file,placements,parts))
+        await Promise.all(built.programs)
+        await schedule(register(built))
+      }catch(err){
+        console.warn('地标精模加载失败，已保留基础模型:',file,err)
+      }
+    }
+  }
+  for(let i=0;i<6;i++)loadNext()
   h.request(true)
   return root
 }

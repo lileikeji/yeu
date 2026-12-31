@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 
@@ -10,11 +11,18 @@ test('校园三维入口和重建脚本都保留 Windows 下载页', () => {
   }
 })
 
-test('下载页头图和 CDN 预热使用同一发行版本', () => {
+test('0.40 下载页和预热清单使用 r86 实机头图，安装包版本独立', () => {
   const version = readFileSync('desktop/windows/lakeside.iss', 'utf8').match(/^AppVersion=(.+)$/m)![1]!.replaceAll('.', '')
   const page = readFileSync('public/lakeside.html', 'utf8')
-  assert.equal(page.match(/<img src="([^"]+)"/)?.[1], `/lakeside/campus.webp?v=${version}`)
-  assert.ok(readFileSync('scripts/warm-cdn.sh', 'utf8').includes(String.raw`grep -oE 'lakeside/campus\.webp\?v=[0-9]+' lakeside.html`))
+  const image = `lakeside/campus.webp?v=${version}-r86`
+  assert.equal(page.match(/<img src="([^"]+)"/)?.[1], '/' + image)
+  const warm = readFileSync('scripts/warm-cdn.sh', 'utf8').match(/grep -oE '(lakeside\/campus[^']+)' lakeside.html/)
+  assert.ok(warm)
+  assert.deepEqual(page.match(new RegExp(warm[1]!, 'g')), [image])
+  const hero = readFileSync('public/lakeside/campus.webp')
+  assert.equal(hero.toString('ascii', 8, 16), 'WEBPVP8 ')
+  assert.deepEqual([hero.readUInt16LE(26), hero.readUInt16LE(28)], [1920, 1080])
+  assert.equal(createHash('sha256').update(hero).digest('hex'), 'e11da3c32c0544ab9d6acf301d08abff77630032d5eaf13893509a88edf4d19b')
 })
 
 test('游戏安装器、校验文件和安装向导共用版本号与文件名', () => {
@@ -37,5 +45,4 @@ test('游戏安装器、校验文件和安装向导共用版本号与文件名',
   const url = `https://github.com/lileikeji/yeu/releases/download/lakeside-v${version}/${name}.exe`
   for (const suffix of ['', '.sha256']) assert.ok(page.includes(`href="${url}${suffix}"`))
   assert.ok(page.includes('144') && page.includes('8 GB') && page.includes('回车'))
-  assert.ok(readFileSync('public/lakeside/campus.webp').length > 10000)
 })

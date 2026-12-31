@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { runInNewContext } from 'node:vm'
 import { inflateSync } from 'node:zlib'
-import { Box3, Frustum, Matrix4, PerspectiveCamera, Vector3 } from 'three'
+import { Box3, BufferAttribute, BufferGeometry, Frustum, Group, InstancedMesh, Matrix4, Mesh, PerspectiveCamera, Vector3 } from 'three'
 
 const root = 'public/campus-3d/v8/'
 const page = readFileSync(root + 'index.html', 'utf8')
@@ -157,7 +157,7 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
     'landmarks/girls_bay_courts.glb.gz': '34e4a4f4ec21aa09f390ccc538b332bc40139552e36efee380ca3c6240feeb96',
     'landmarks/girls_dorm_gatehouse.glb.gz': '4811feb2e412497e286ec40c53f62e48fbc216ce6f03181aeaa169f191c5af51',
     'landmarks/gonghe_arc_wing_plaza.glb.gz': '6a1525ffdd74145fb3ff0de8eacca6a5612af7f8cfd5bbad030cba5a79d4ead3',
-    'landmarks/gonghe_hall.glb.gz': '578e308ab632d99e08405d1bf02f57c567d3202d026397dba7d0283d2367bf39',
+    'landmarks/gonghe_hall.glb.gz': 'dd59690ef687e0024a336cde58c64f7120004ab6230a114759f8f08b7e3ac729',
     'landmarks/gonghe_playground_stairs_gallery.glb.gz': '9aaab21c9e3ab556f963a24f0e09d3a69bc453e420004d68415ab7f33476beb5',
     'landmarks/gonghe_trackside_apron.glb.gz': '338c7fa79e4bc4433237b1104e6d321910e234dca68fc6dbaf9f63bdbf395c67',
     'landmarks/gonghe_west_wall_road.glb.gz': 'de68d2f0faad7b3236e4ac2e4df798dc189be684e98ba4ecac81458d69dcbefb',
@@ -180,7 +180,7 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
     'landmarks/lakeside_road_018.glb.gz': 'be26f38dd0cf2ac887d808e6e09ea1cc47af4d925d390d4ea07cf3bbc372b9b4',
     'landmarks/lakeside_semicircle_plaza.glb.gz': 'cf811c3c3aca3e5d2be4c2372a5955476ba36dd4ab3c79d4fc46ca4d5cc8e33b',
     'landmarks/lakeside_theater.glb.gz': '062ab668cceed8611433b3c49fae3cd5a1786d372520c3c6288218756d260483',
-    'landmarks/library.glb.gz': '971135e05b679d8697573f0edcfff044b6942f28da657fd25f7da055f9578662',
+    'landmarks/library.glb.gz': 'f335b8075b7e49883a01b302b3d4eb82e1c5e10f8565f6810f72b32f39ba6b33',
     'landmarks/library_central_road_surface.glb.gz': 'aedcf176ef99feadde7d2b56d96f304705700b1bd4ae110af87c8fd30f186383',
     'landmarks/library_entry_stones.glb.gz': 'c6ebe37f33be89b38f60d1603bccbff3fd9305f7f93786bef5b58b2e96b796d7',
     'landmarks/library_parterre.glb.gz': '3bc8ff3793c90e92dbbcf943ec8d0d84d1a502b74da1d4ef2fb62bac6163d3ab',
@@ -189,7 +189,7 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
     'landmarks/main_plaza_bougainvillea.glb.gz': 'bb34f6e5ad4e7297933ab64b1dcbde3c21642e390ae2e7f2597cc28e686e5974',
     'landmarks/memorial_octagon_pavilion.glb.gz': '52a75a50b11f418c565ab1bbf46247fa5023ded965d4c0df5984b29707e17c6b',
     'landmarks/nanyang_arc_track_details.glb.gz': '15689f6712fa3ebc66ce43a20b6f140dd65c2a59e6fd9704b2e944e2b2994607',
-    'landmarks/nanyang_hall.glb.gz': '7beb1716e96812fd31c410896e6b61a0e4d7f0b93950aeb92972227a85d81165',
+    'landmarks/nanyang_hall.glb.gz': '26d759682dec2cb3ab3d3b5eee5caf318a16cfb6ca8eab082f461cb94d0b3747',
     'landmarks/new_campus_lane_walk_junction.glb.gz': 'cbf8c96666d1a3322fa4d851a0467d520bf20e3bab79ed7b024eadaa334f4317',
     'landmarks/new_campus_south_lane_034.glb.gz': '5cc890205e021cdeefb0146e223e4ec387bd35da0147712195e88a662f317e5a',
     'landmarks/new_campus_west_road_001.glb.gz': '3349b39d6c2631712bc23f2bde24d74d203ec1a57bfaa7ce11cb744d199d42eb',
@@ -569,8 +569,8 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
   }
   // 两个入口的机器可读清单均需覆盖发布脚本中的全部对象。
   for (const entry of [page, south]) {
-    const release = entry.match(/\/\* campus-objects v8r85 (\[.*?\]) \*\//)
-    assert.ok(release, '缺少 v8r85 对象清单')
+    const release = entry.match(/\/\* campus-objects v8r86 (\[.*?\]) \*\//)
+    assert.ok(release, '缺少 v8r86 对象清单')
     assert.deepEqual(JSON.parse(release[1]!), Object.keys(hashes))
   }
   for (const script of ['scripts/optimize-campus-v8.mjs', 'scripts/warm-cdn.sh']) {
@@ -581,15 +581,15 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
 
 test('第 55 轮航拍、湖面、路网和南门使用同一不可变资源目录', () => {
   for (const folder of ['assets', 'south']) {
-    assert.ok(page.includes(`https://cdn.huiliyill.cn/campus-3d/v8r85/${folder}/`))
+    assert.ok(page.includes(`https://cdn.huiliyill.cn/campus-3d/v8r86/${folder}/`))
   }
   const hash = createHash('sha256').update(readFileSync(root + 'south/south.js')).digest('hex').slice(0, 12)
-  assert.ok(page.includes(`script.src = './south/south.js?v=v8r85-${hash}'`))
+  assert.ok(page.includes(`script.src = './south/south.js?v=v8r86-${hash}'`))
   assert.ok(page.includes("['outside','landscape','grade','street43','aerial55','lake55'].map(loadPack)"))
   assert.ok(page.includes('new Pr("aerial55",aerial)'))
   const aerial = inflateSync(readFileSync(root + 'assets/aerial55.bin'))
   assert.equal(JSON.parse(aerial.subarray(4, 4 + aerial.readUInt32LE()).toString()).uses.length, 43)
-  assert.ok(readFileSync(root + 'south/south.js', 'utf8').includes('v8r85'))
+  assert.ok(readFileSync(root + 'south/south.js', 'utf8').includes('v8r86'))
   assert.ok(page.includes('new Pr("street43",street)'))
   const street = inflateSync(readFileSync(root + 'assets/street43.bin'))
   const header = JSON.parse(street.subarray(4, 4 + street.readUInt32LE()).toString())
@@ -702,8 +702,80 @@ test('航拍关系库按同一地点关联原图、三维控制点和机位', ()
   assert.ok(readFileSync('app/pages/campus-3d.vue', 'utf8').includes('/campus-3d/v8/?embed=1'))
 })
 
+test('原生合批逐实例让位并还原，覆盖附校、对岸和同名锚点', async () => {
+  const south = readFileSync(root + 'south/south.js', 'utf8')
+  const records = (file: string) => inflateSync(readFileSync(root + 'assets/' + file + '.bin'))
+  const pack = page.slice(page.indexOf('var Pr=class'), page.indexOf('function Os(i)'))
+  const grouping = page.slice(page.indexOf('const sourceIds='), page.indexOf('migration44(this)'))
+  const native = south.slice(south.indexOf('const byLabel='), south.indexOf('const batches=[]'))
+  const specs = runInNewContext(south.split('const landmarkSpecs=')[1]!.split('\n  ]')[0] + ']')
+  const check = await runInNewContext(`(async function(){
+    ${pack}
+    const yc=${page.split('yc=')[1]!.split(';//')[0]}
+    const e=new Pr('landscape',landscape),resume=Infinity
+    const variants=[]
+    for(const [prefix,data] of Object.entries(packs)){
+      const model=new Pr(prefix,data)
+      for(const [i,[n,owner,,,k,label,pos]] of model.records.entries()){
+        const mesh=Fs(this.site,model.read(n),undefined,[pos],{owner,k,label})
+        variants.push({mesh,native:[[prefix+i,label,pos]]})
+      }
+    }
+    const h=this
+    h.variants=variants
+    ${grouping}
+    ${native}
+    const sources={},items=new Map()
+    for(const spec of landmarkSpecs){
+      const refs=nativeFor(spec)
+      if(spec.bindVisibility)continue
+      sources[spec.id]=refs.map(x=>x.source)
+      for(const {target} of refs)if(target.batch)nativeBatches.add(target.batch)
+      items.set(spec.id,refs)
+    }
+    const mask=(sample,hide)=>{
+      for(const batch of nativeBatches)batch.mesh.visible=true
+      for(const name of hide)for(const {target} of items.get(name))target.visible=false
+      applyNativeMasks()
+      const {mesh}=items.get(sample)[0]
+      return Array.from({length:mesh.count},(_,i)=>{
+        const m=new ae()
+        mesh.getMatrixAt(i,m)
+        return Math.round(m.elements[12]*1000)
+      })
+    }
+    return {sources,mask,batches:h.things.length+variants.length}
+  }).call(viewer)`, {
+    landscape: records('landscape'), packs: { O: records('outside'), S: records('street43'), A: records('aerial55') },
+    viewer: { site: new Group(), details: new Group(), things: [], clickables: [], mats: {} },
+    landmarkSpecs: specs, od: new TextDecoder(), T: { Matrix4 }, ae: Matrix4, rn: BufferGeometry,
+    Te: BufferAttribute, hr: InstancedMesh, Ee: Mesh, ce: Math.PI / 180, performance, openHero: undefined,
+    isHero: () => false,
+  })
+  assert.equal(check.batches, 1197)
+  const sources = structuredClone(check.sources) as Record<string, string[]>
+  assert.equal(Object.keys(sources).length, 365)
+  for (const [id, refs] of Object.entries(sources)) assert.ok(refs.length && refs.every(Boolean), id)
+  assert.deepEqual(sources.library, ['O79', 'O80', 'O81'])
+  assert.deepEqual(sources.nanyang_hall, ['O95'])
+  assert.deepEqual(sources.gonghe_hall, ['O97'])
+  assert.deepEqual(sources.bike_shed_304, ['L304'])
+  assert.deepEqual(sources.school_l1798, ['L1798'])
+  assert.deepEqual(sources.south_rear_05, ['L1858'])
+  const active = (id: string, ...hidden: string[]) => Array.from(check.mask(id, hidden))
+  const court = (n: number) => 'school_basketball_0' + n
+  assert.deepEqual(active(court(1), court(5), court(6), court(7)), [872353, 880167, 887982, 895797, 999814])
+  assert.deepEqual(active(court(1), court(1)), [880167, 887982, 895797, 976370, 984184, 991999, 999814])
+  assert.deepEqual(active(court(1), ...Array.from({ length: 8 }, (_, i) => court(i + 1))), [])
+  assert.deepEqual(active(court(1)), [872353, 880167, 887982, 895797, 976370, 984184, 991999, 999814])
+  assert.deepEqual(active('school_l1797', 'school_l1798'), [684460])
+  assert.deepEqual(active('school_l1798', 'school_l1797'), [748194])
+  assert.equal(active('south_rear_01', 'south_rear_05').length, 4)
+  assert.equal(active('south_rear_05', 'south_rear_01').at(-1), 1062522)
+})
+
 function landmarkRegistration(south: string) {
-  const mount = south.match(/const lm=\{id:spec\.id,[\s\S]+?(?=\n      h\.canvas\.dataset\.landmarks=)/)
+  const mount = south.match(/const lm=\{id:spec\.id,[\s\S]+?(?=\n    }\n    h\.canvas\.dataset\.landmarks=)/)
   assert.ok(mount)
   return mount[0]
 }
@@ -726,7 +798,7 @@ test('公交前场增补在南门层隐藏或超过 165 米时同步退出，独
     for (const bound of [true, false]) {
       const spec = { maxDist: 165, owner: 'survey', bindVisibility: bound ? 'south' : undefined }
       const show = runInNewContext([
-        'const loadedLandmarks=[],group={},oldMeshes=[],shared=undefined',
+        'const loadedLandmarks=[],group={},oldMeshes=[],nativeBounds=b',
         '{', mount, '}', 'const lm=loadedLandmarks[0]', select[0], 'show',
       ].join('\n'), { ...context, spec, southFallback: undefined })
       assert.equal(show, bound ? expected : distance < 165)
@@ -737,7 +809,7 @@ test('公交前场增补在南门层隐藏或超过 165 米时同步退出，独
 test('主干路 005 等三段到齐，共用视锥和 1850 米阈值切回原路', () => {
   const south = readFileSync(root + 'south/south.js', 'utf8')
   const mount = landmarkRegistration(south)
-  const selection = south.match(/const southView=\['ground'[\s\S]+?(?=\n    if\(!visible\|\|previous)/)
+  const selection = south.match(/const southView=\['ground'[\s\S]+?(?=\n    applyNativeMasks\(\))/)
   assert.ok(selection)
   const center = new Vector3(1108, -475, 14)
   const bounds = new Box3().setFromCenterAndSize(center, new Vector3(4, 4, 1))
@@ -753,7 +825,7 @@ test('主干路 005 等三段到齐，共用视锥和 1850 米阈值切回原路
     const spec = { id: i, syncGroup: 'L1668', syncCenter: center.toArray(), maxDist: 1850 }
     runInNewContext(mount, {
       T: { Vector3, Box3 }, spec, b, c, group: groups[i], road005, road005Count: 3, loadedLandmarks,
-      oldMeshes: [native], shared: undefined, southFallback: undefined,
+      oldMeshes: [native], nativeBounds: b, southFallback: undefined,
     })
     assert.equal(loadedLandmarks.length, i === 1 ? 3 : 0)
     for (const distance of [40, 1849.999, 1850, 1850.001, 40]) {
@@ -771,7 +843,7 @@ test('主干路 005 等三段到齐，共用视锥和 1850 米阈值切回原路
 
 test('X304 在 520 米切换三件南门原件，不受整层 430 米和 275 米裁剪影响', () => {
   const south = readFileSync(root + 'south/south.js', 'utf8')
-  const selection = south.match(/const (?:southView|visible)=\['ground'[\s\S]+?(?=\n    if\(!visible\|\|previous)/)
+  const selection = south.match(/const southView=\['ground'[\s\S]+?(?=\n    applyNativeMasks\(\))/)
   assert.ok(selection)
   const center = new Vector3(1584, -712, 1)
   const bounds = new Box3().setFromCenterAndSize(center, new Vector3(60, 90, 15))

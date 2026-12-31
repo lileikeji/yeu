@@ -280,13 +280,13 @@ list_static() {
     south/south.glb.gz
   )
   cdn="$(grep -oE 'https://cdn\.huiliyill\.cn/campus-3d/v8r[0-9]+' "$dir/index.html" | sort -u)"
-  [[ "$cdn" == 'https://cdn.huiliyill.cn/campus-3d/v8r85' ]] || { echo '校园资源版本与 v8r85 不匹配' >&2; return 1; }
+  [[ "$cdn" == 'https://cdn.huiliyill.cn/campus-3d/v8r86' ]] || { echo '校园资源版本与 v8r86 不匹配' >&2; return 1; }
   for file in "${objects[@]}"; do
-    [[ -s "$dir/$file" ]] || { echo "缺少 v8r85 分包 $file" >&2; return 1; }
+    [[ -s "$dir/$file" ]] || { echo "缺少 v8r86 分包 $file" >&2; return 1; }
     printf '%s/%s\n' "$cdn" "$file"
   done
   grep -oE 'lakeside\.html\?v=[0-9]+' "$dir/index.html"
-  grep -oE 'lakeside/campus\.webp\?v=[0-9]+' lakeside.html
+  grep -oE 'lakeside/campus\.webp\?v=[0-9]+-r[0-9]+' lakeside.html
   printf '%s/south/south.js?v=%s-%.12s\n' "$dir" "${cdn##*/}" "$(sha256sum "$dir/south/south.js")"
 }
 
