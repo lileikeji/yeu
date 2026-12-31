@@ -38,7 +38,7 @@ async function seedAdmin() {
 
 function seedDraftContent() {
   const client = getDatabase(E2E_DATABASE_PATH)
-  const now = Date.parse('2026-07-15T00:00:00+08:00')
+  const now = Date.now()
   try {
     const source = client.sqlite.prepare(`
       SELECT id
@@ -58,8 +58,8 @@ function seedDraftContent() {
       category: 'e2e',
       audience: 'all',
       metadata: {
-        validFrom: '2026-07-01T00:00:00+08:00',
-        validUntil: '2026-12-31T23:59:59+08:00'
+        validFrom: new Date(now - 86_400_000).toISOString(),
+        validUntil: new Date(now + 86_400_000).toISOString()
       },
       isFeatured: false,
       lastVerifiedAt: new Date(now).toISOString(),
