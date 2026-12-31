@@ -3,11 +3,15 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 
-test('校园三维入口和重建脚本都保留 Windows 下载页', () => {
+test('校园三维入口、重建模板和预热清单使用同一下载页修订号', () => {
   const version = readFileSync('desktop/windows/lakeside.iss', 'utf8').match(/^AppVersion=(.+)$/m)![1]!.replaceAll('.', '')
+  const link = `lakeside.html?v=${version}-r86`
+  const warm = readFileSync('scripts/warm-cdn.sh', 'utf8').match(/grep -oE '(lakeside[^']+)' "\$dir\/index.html"/)
+  assert.ok(warm)
   for (const source of ['public/campus-3d/v8/index.html', 'scripts/campus-3d-src/v8-embed.js']) {
     const text = readFileSync(source, 'utf8')
-    assert.equal(text.split(`href="/lakeside.html?v=${version}"`).length - 1, 1, source)
+    assert.deepEqual(text.match(/href="\/lakeside\.html[^"]*"/g), [`href="/${link}"`], source)
+    assert.deepEqual(text.match(new RegExp(warm[1]!, 'g')), [link], source)
   }
 })
 

@@ -110,7 +110,7 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
     'landmarks/basketball_school.glb.gz': 'd537733ad8b709eb1ec2232a97f3b3bf86b27c114d0724fa8ebe140ed2f5ea41',
     'landmarks/basketball_slate.glb.gz': 'ba549a58e2dd9c6fd27eae8ff858ca17f74b0c30ae0089a03cb14cd6e4fa2c1b',
     'landmarks/basketball_south.glb.gz': '378989d0803f80d56d142ae379889ccad91b6ee9b7ef8cbdadf51b5365fc0e7f',
-    'landmarks/bay_dorm_east.glb.gz': 'fd5d62b5d78adefdc96e0f8b411aa151bd477b2e3d993b1baf798c6cdb940227',
+    'landmarks/bay_dorm_east.glb.gz': 'c235c3c80998f97fcc9778588921624e355b6ed64477e76fe7f70052bad96519',
     'landmarks/beiyuan_canteen_stairs.glb.gz': '83b6cd46cb30a8cd110fb622cfb1dfa1e3127597e8a7cfc1772c7920289c8873',
     'landmarks/bike_shed_106.glb.gz': '6117e70ef893aeaffb978c3ca759c30fe2a003bc6d3289d2604281f1d4cdd346',
     'landmarks/bike_shed_67.glb.gz': '3fe58b11f5800792daa1f451e792952eb6c087b2fb20f04baa0ad7c35b8122ad',
@@ -224,7 +224,7 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
     'landmarks/old_street_4_1.glb.gz': '4cb04c9950ea8308fc095ff0f2225ea61274f5607b7b6ba341ff8d01bec55117',
     'landmarks/old_street_4_2.glb.gz': '57e67e948f0fcccfc05acd2a877e3568dda8bddf40f6402a641126c0c4f2d176',
     'landmarks/old_street_shops_arcades.glb.gz': '309accd6deb9d45dc0899e12fccd2d07ea6f6410569895814d95e4dcfb0d5797',
-    'landmarks/old_street_south.glb.gz': 'a00e063bb0d126388e26d458b37ccd2db041d6551e636208bc86c0b653597361',
+    'landmarks/old_street_south.glb.gz': '2b474e849407942e3bd1d841210c2541c75772b7498baa1624267f902ccf6500',
     'landmarks/old_track_apron_sandpits.glb.gz': 'b4a711770660d591dfc83f87224648b5264fe63ad6915a802b73c9dc60a082cd',
     'landmarks/outer_hillside_road.glb.gz': '8e25b861bfac84e4a4cb85baf779302891b099c8315018e054eae343b7565afa',
     'landmarks/puzhao_admin_apron.glb.gz': '97cb13c7a5c188a02a3e90709563c29a2b5dc9b2f80740b22eb55341524c3f96',
@@ -569,8 +569,8 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
   }
   // 两个入口的机器可读清单均需覆盖发布脚本中的全部对象。
   for (const entry of [page, south]) {
-    const release = entry.match(/\/\* campus-objects v8r86 (\[.*?\]) \*\//)
-    assert.ok(release, '缺少 v8r86 对象清单')
+    const release = entry.match(/\/\* campus-objects v8r87 (\[.*?\]) \*\//)
+    assert.ok(release, '缺少 v8r87 对象清单')
     assert.deepEqual(JSON.parse(release[1]!), Object.keys(hashes))
   }
   for (const script of ['scripts/optimize-campus-v8.mjs', 'scripts/warm-cdn.sh']) {
@@ -581,15 +581,15 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
 
 test('第 55 轮航拍、湖面、路网和南门使用同一不可变资源目录', () => {
   for (const folder of ['assets', 'south']) {
-    assert.ok(page.includes(`https://cdn.huiliyill.cn/campus-3d/v8r86/${folder}/`))
+    assert.ok(page.includes(`https://cdn.huiliyill.cn/campus-3d/v8r87/${folder}/`))
   }
   const hash = createHash('sha256').update(readFileSync(root + 'south/south.js')).digest('hex').slice(0, 12)
-  assert.ok(page.includes(`script.src = './south/south.js?v=v8r86-${hash}'`))
+  assert.ok(page.includes(`script.src = './south/south.js?v=v8r87-${hash}'`))
   assert.ok(page.includes("['outside','landscape','grade','street43','aerial55','lake55'].map(loadPack)"))
   assert.ok(page.includes('new Pr("aerial55",aerial)'))
   const aerial = inflateSync(readFileSync(root + 'assets/aerial55.bin'))
   assert.equal(JSON.parse(aerial.subarray(4, 4 + aerial.readUInt32LE()).toString()).uses.length, 43)
-  assert.ok(readFileSync(root + 'south/south.js', 'utf8').includes('v8r86'))
+  assert.ok(readFileSync(root + 'south/south.js', 'utf8').includes("dataset.southVersion='v8r87'"))
   assert.ok(page.includes('new Pr("street43",street)'))
   const street = inflateSync(readFileSync(root + 'assets/street43.bin'))
   const header = JSON.parse(street.subarray(4, 4 + street.readUInt32LE()).toString())
@@ -600,7 +600,7 @@ test('第 55 轮航拍、湖面、路网和南门使用同一不可变资源目�
   assert.ok(page.includes('fwidth(tUV.x)'))
   assert.ok(page.includes('this.environment44[t?0:1].texture'))
   assert.ok(page.includes('this.soft?1024:2048'))
-  assert.ok(page.includes('href="/lakeside.html?v=040"'))
+  assert.ok(page.includes('href="/lakeside.html?v=040-r86"'))
   assert.match(header.uses[12][5], /树冠/)
   assert.match(header.uses[13][5], /斜纹灌木坡/)
   assert.ok(readFileSync('nuxt.config.ts', 'utf8').match(/globIgnores: \[[^\]]*'\*\*\/campus-3d\/\*\*'/))

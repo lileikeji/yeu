@@ -1,8 +1,8 @@
 # 湖畔 · 仰恩 0.40 破坏沙盒版
 
-[Windows 版下载与安装](https://yx.huiliyill.cn/lakeside.html?v=040)　·　[发布页](https://github.com/lileikeji/yeu/releases/tag/lakeside-v0.40)
+[Windows 版下载与安装](https://yx.huiliyill.cn/lakeside.html?v=040-r86)　·　[发布页](https://github.com/lileikeji/yeu/releases/tag/lakeside-v0.40)
 
-仓库中的 `desktop/game` 是早期工程快照。要体验包含 369 处校园精模的完整 0.40 版，请从 [GitHub Releases 下载 Windows 安装包](https://github.com/lileikeji/yeu/releases/download/lakeside-v0.40/YEU-Lakeside-0.40-Setup.exe)。下载页头图取自该版的 Vulkan 实机画面。Web v8r86 更新的三栋建筑仅用于网页三维地图。
+仓库中的 `desktop/game` 是早期工程快照。要体验包含 369 处校园精模的完整 0.40 版，请从 [GitHub Releases 下载 Windows 安装包](https://github.com/lileikeji/yeu/releases/download/lakeside-v0.40/YEU-Lakeside-0.40-Setup.exe)。下载页头图取自该版的 Vulkan 实机画面。v8r86 更新的三栋建筑和 v8r87 更新的女生公寓东侧楼、仰恩旧街南段仅用于网页三维地图。
 
 安装包为 841 MiB（881,722,644 字节）。Windows 10/11 x64，使用本机 Vulkan 显卡渲染。安装时在临时目录重建 144 个高清地表分区，再由安装程序写入游戏目录。临时目录和目标目录各预留 4 GB，同盘预留 8 GB。安装后从开始菜单打开游戏，按回车进入，按 F2 调整画质。可从 Windows 已安装的应用中卸载。
 
