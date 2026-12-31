@@ -354,6 +354,11 @@ window.installCampusSouth = async h => {
         mat.uniforms.rough.value=p.roughnessFactor??1
         mat.uniforms.metal.value=p.metallicFactor??1
       }
+      // 图书馆远景下，台阶与校徽的折边会量化到相同的 D24 深度。按坡度分开相邻面。
+      if(file==='library.glb.gz'&&/^(06 G603 |24 Enamel )/.test(m.name)){
+        mat.polygonOffset=true
+        mat.polygonOffsetFactor=-1/48
+      }
       if(road005Asset){
         mat.defines.ROAD005=1
         mat.uniforms.roadNormal={value:texture(m.normalTexture)}
