@@ -131,7 +131,7 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
     'landmarks/cross_campus_road_005_mid.glb.gz': '67a47338e0a1960cb8ec7168a02c3d2a423bcad9993f996f1b40e42bf8162196',
     'landmarks/cross_campus_road_005_north.glb.gz': '5ac4a2ff8aa0ff46752bc2000d26ad9dce98d506e959eb3e59e82fb1e3a1c0f7',
     'landmarks/cross_campus_road_005_south.glb.gz': '92a241d71762f0d616b9f04fdf3925c38cd8c275df58d85fa6baf93e2bed37f3',
-    'landmarks/dorm_bay.glb.gz': '0e8bfdce3bb36c59452e5c1d18d5f2da6d1e54659f3ee2836c05be64e8228fed',
+    'landmarks/dorm_bay.glb.gz': 'f2456c2b6566853be63283bae9b5ad93efe2334044c19843aac564047d19e4ca',
     'landmarks/dorm_new_68.glb.gz': '339b163c89f7f817894b65e433e6460edc2ed426bdd170e007fd370f63859a91',
     'landmarks/dorm_new_70.glb.gz': 'c9d3998ecbc25b483d57f647028d3d331d6423d4e2a14e5ad93507476b8ff107',
     'landmarks/dorm_old_court_43.glb.gz': '2f896dd29faf86abc57f0e5c901e3aaa0ce9874d4084e25d317f5991d0e2b635',
@@ -170,7 +170,7 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
     'landmarks/info_center.glb.gz': '78d140fd17456b942e3a6575b528cfa2fa645cb5a35866756457aad81171f75c',
     'landmarks/info_center_lintel_steps.glb.gz': '4839404494b73526173635638c3297c3e463e2f8cb40f909eac70b58edd7718e',
     'landmarks/jilong_eaves_beasts.glb.gz': '8c74fce1b2b85ec10760ea32662bd5488c7c47382ca645ecf694d2f1a8a5064d',
-    'landmarks/jilong_hall.glb.gz': '35e2cbc28bdd93f02c04c5769867b0a3f515b28769ff5b24ce945bffb3ba6b59',
+    'landmarks/jilong_hall.glb.gz': 'ee9b54fd81d922dd4c8b96de455d979ff0a0619f1cc549d0f80f279848bd5c99',
     'landmarks/jilong_inner_windows_piers.glb.gz': 'a2d9c7ff9ca93afaa7fb5657193826cd83f75cf91efde4813a3309c72f4029a9',
     'landmarks/jilong_plaza_and_alleys.glb.gz': '00b2b076954d3faaa69be807fc25fc4cc81b8605b69ebb2e8e54804d9d50a7c7',
     'landmarks/jilong_roof_ridges_balustrade.glb.gz': '35b0984c24299313a7860f44dbf748866b64fd2adf91e28d065a776acce00768',
@@ -233,7 +233,7 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
     'landmarks/puzhao_courtyard.glb.gz': '5d262af7f72fe8f31fc0a30ad26ef75a655c124c020dc951ef8d2baad984cfee',
     'landmarks/puzhao_courtyard_garden_mep.glb.gz': 'fdf5e3c59ea3514e103fe03e8bd21d01d0c434b34c618686656f89488f69e204',
     'landmarks/puzhao_entry_stones.glb.gz': 'f4fbfe6fdb1c10294efb7931944e004c2d7cc3aed5f418bc92c8fc9a0c1365cc',
-    'landmarks/rainbow_bridge.glb.gz': 'b4b6dd26344cecbcdf5a4cb5a9fa9ece14f246c6f7c30a19690b917931a425b7',
+    'landmarks/rainbow_bridge.glb.gz': '5bb455e8c3a303f7a786bc1c85fec092a884c889b91215b9867a32cef35438d3',
     'landmarks/residence_coaches.glb.gz': '9f7d58935ad07b8f847fdc46bbd42978939238d8548c9b6c63d1dd74bb8523d0',
     'landmarks/river_pavilion.glb.gz': 'a2ab623546fd34567393aab1cd42702d9ad42dccd993e03d0e24cb6fcc764c97',
     'landmarks/roadshow_hall.glb.gz': 'aedabaf2c1cfca5b6b11908eb6f3ab66dc47a214c81a8ae95f87c5b5a6ea2a24',
@@ -569,8 +569,8 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
   }
   // 两个入口的机器可读清单均需覆盖发布脚本中的全部对象。
   for (const entry of [page, south]) {
-    const release = entry.match(/\/\* campus-objects v8r87 (\[.*?\]) \*\//)
-    assert.ok(release, '缺少 v8r87 对象清单')
+    const release = entry.match(/\/\* campus-objects v8r88 (\[.*?\]) \*\//)
+    assert.ok(release, '缺少 v8r88 对象清单')
     assert.deepEqual(JSON.parse(release[1]!), Object.keys(hashes))
   }
   for (const script of ['scripts/optimize-campus-v8.mjs', 'scripts/warm-cdn.sh']) {
@@ -581,15 +581,15 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
 
 test('第 55 轮航拍、湖面、路网和南门使用同一不可变资源目录', () => {
   for (const folder of ['assets', 'south']) {
-    assert.ok(page.includes(`https://cdn.huiliyill.cn/campus-3d/v8r87/${folder}/`))
+    assert.ok(page.includes(`https://cdn.huiliyill.cn/campus-3d/v8r88/${folder}/`))
   }
   const hash = createHash('sha256').update(readFileSync(root + 'south/south.js')).digest('hex').slice(0, 12)
-  assert.ok(page.includes(`script.src = './south/south.js?v=v8r87-${hash}'`))
+  assert.ok(page.includes(`script.src = './south/south.js?v=v8r88-${hash}'`))
   assert.ok(page.includes("['outside','landscape','grade','street43','aerial55','lake55'].map(loadPack)"))
   assert.ok(page.includes('new Pr("aerial55",aerial)'))
   const aerial = inflateSync(readFileSync(root + 'assets/aerial55.bin'))
   assert.equal(JSON.parse(aerial.subarray(4, 4 + aerial.readUInt32LE()).toString()).uses.length, 43)
-  assert.ok(readFileSync(root + 'south/south.js', 'utf8').includes("dataset.southVersion='v8r87'"))
+  assert.ok(readFileSync(root + 'south/south.js', 'utf8').includes("dataset.southVersion='v8r88'"))
   assert.ok(page.includes('new Pr("street43",street)'))
   const street = inflateSync(readFileSync(root + 'assets/street43.bin'))
   const header = JSON.parse(street.subarray(4, 4 + street.readUInt32LE()).toString())
