@@ -149,7 +149,7 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
     'landmarks/east_canteen.glb.gz': '7c8be6285cb813d46de3c91269a05f8afb85dea4e2a0dc05c34d6435cb71952f',
     'landmarks/east_river_dorm_paths.glb.gz': '64416ce5f020b12c14e2b789a18205c46860853adf9dfe482f1c52d84a243942',
     'landmarks/east_waterfront_road_029.glb.gz': '82f95316ea3dfe72d02f24479ce27881e486c1e804d0f4dc19eb427debe3efcf',
-    'landmarks/faculty_tower.glb.gz': '881dd9bc2b3f46f9b3dc75b785322fa374b397e38c76a0c34ae9abcda7a3ddba',
+    'landmarks/faculty_tower.glb.gz': '1eb90cf2ec2e66784bd2e60aa0c5f90ead0112e12d8c10b78861eb4a02a5d0ce',
     'landmarks/flag_plaza_terraces.glb.gz': 'cc25dd3b8a594bc2c48e52e61c07783035475de814ecee525d1e55d6388dd0ce',
     'landmarks/football_seven.glb.gz': '432af975eec41980d5fa1980d3bc6febe2efdd1baecc4fc05083d504142377be',
     'landmarks/foundation_stadium.glb.gz': '165bdf4efd7e32240290b6cd041d1b6a49e3bc1ac18e179e1ef7fb61f9784b4c',
@@ -213,8 +213,8 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
     'landmarks/old_core_granite_walk.glb.gz': '8b0fc5bd45aab2fbb5c415d33ff9a477d61a1bf0169b95d66b6d0d1bc08f01ae',
     'landmarks/old_dorm_east.glb.gz': '545c7fe2d5e396f09f82a3c736a7b94cca26fc4f6cbc7bd8464d16aa796f166d',
     'landmarks/old_dorm_waterside.glb.gz': 'aaf9392a5b88d43aa9a31c4d00b913e43fe760e549dcbaf7691e72ac8f9d45ba',
-    'landmarks/old_faculty_tower.glb.gz': '86dce3c9c0e8b9a0564fdea4bbb86d3ec07751b2f9d9479fe858363983987f58',
-    'landmarks/old_hechang_trefoil.glb.gz': 'c3c1ed080aa45b00f71a25cdb029ba53be795e0033e60dc21759740d049e4926',
+    'landmarks/old_faculty_tower.glb.gz': '84ddde687e9abf15d6fe75a52f80cf29244ea709c2023f5ec55b789638bf9b14',
+    'landmarks/old_hechang_trefoil.glb.gz': '8e8542addf7979c557222f0919b71ac16b5d901d4e1b8e5ae0644643122bfea7',
     'landmarks/old_lakeside_drive.glb.gz': 'ff7b4da3b4cf6f6a37463399c17802f903c4e658a7ed69883a5bfbb6d62f92bc',
     'landmarks/old_library.glb.gz': '984444bafcf2d77be401a53e8181f6fc5729a1d3d99d557fce20c9f12aaf9b78',
     'landmarks/old_street_1_1.glb.gz': 'c1dfbf51d8b347eb111896ede537a4954a7db5181a0dc6c26c768fcc2d3532ed',
@@ -569,8 +569,8 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
   }
   // 两个入口的机器可读清单均需覆盖发布脚本中的全部对象。
   for (const entry of [page, south]) {
-    const release = entry.match(/\/\* campus-objects v8r91 (\[.*?\]) \*\//)
-    assert.ok(release, '缺少 v8r91 对象清单')
+    const release = entry.match(/\/\* campus-objects v8r92 (\[.*?\]) \*\//)
+    assert.ok(release, '缺少 v8r92 对象清单')
     assert.deepEqual(JSON.parse(release[1]!), Object.keys(hashes))
   }
   for (const script of ['scripts/optimize-campus-v8.mjs', 'scripts/warm-cdn.sh']) {
@@ -581,15 +581,15 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
 
 test('第 55 轮航拍、湖面、路网和南门使用同一不可变资源目录', () => {
   for (const folder of ['assets', 'south']) {
-    assert.ok(page.includes(`https://cdn.huiliyill.cn/campus-3d/v8r91/${folder}/`))
+    assert.ok(page.includes(`https://cdn.huiliyill.cn/campus-3d/v8r92/${folder}/`))
   }
   const hash = createHash('sha256').update(readFileSync(root + 'south/south.js')).digest('hex').slice(0, 12)
-  assert.ok(page.includes(`script.src = './south/south.js?v=v8r91-${hash}'`))
+  assert.ok(page.includes(`script.src = './south/south.js?v=v8r92-${hash}'`))
   assert.ok(page.includes("['outside','landscape','grade','street43','aerial55','lake55'].map(loadPack)"))
   assert.ok(page.includes('new Pr("aerial55",aerial)'))
   const aerial = inflateSync(readFileSync(root + 'assets/aerial55.bin'))
   assert.equal(JSON.parse(aerial.subarray(4, 4 + aerial.readUInt32LE()).toString()).uses.length, 43)
-  assert.ok(readFileSync(root + 'south/south.js', 'utf8').includes("dataset.southVersion='v8r91'"))
+  assert.ok(readFileSync(root + 'south/south.js', 'utf8').includes("dataset.southVersion='v8r92'"))
   assert.ok(page.includes('new Pr("street43",street)'))
   const street = inflateSync(readFileSync(root + 'assets/street43.bin'))
   const header = JSON.parse(street.subarray(4, 4 + street.readUInt32LE()).toString())
