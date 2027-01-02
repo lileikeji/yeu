@@ -248,7 +248,7 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
     'landmarks/school_lake_42.glb.gz': '190c418d215a2d0f23e24f65fca5bab07be15658fceb5cf32378f44101bec114',
     'landmarks/school_lake_48.glb.gz': '33560e4504db42ae5cc36ee64c9e3ab8cf3c73248b68c9af10565d6c18852610',
     'landmarks/school_lake_56.glb.gz': '75c30ad4f93ed81faa02dac64df618b76e4b484986d60e30b9cd6f53da7a4bd2',
-    'landmarks/school_lake_white.glb.gz': '812c7444369e6e92e1771de8c7eca1d344f07cedd86419922abf09f3ef1cc3de',
+    'landmarks/school_lake_white.glb.gz': '59fa75cad81687d899559699aa128a8464acbd571b8120fee9dc60127d73f7d8',
     'landmarks/school_red_roof.glb.gz': 'd50189587232581c33e045f55d8b07d60ad8771c883d175470ae7dba916d9791',
     'landmarks/school_red_sidehall.glb.gz': '631780c7af674025111d890c0984de4b3ecaca41e74c39901371205e1e40eb93',
     'landmarks/school_south_court_east.glb.gz': '46a521889b3b1f93fd3a9889b96f2936116081aad6217a2f996f8b4bb46f03eb',
@@ -257,9 +257,9 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
     'landmarks/school_track.glb.gz': '02b4d800844f170def9d653bf19a188a54cb780e34f93b9653a1e528fc49d393',
     'landmarks/school_trefoil_hall.glb.gz': '1db1922fcd7bae20c130b6a6ac513605c6c8fc2b2756cd8da867d45b078614b4',
     'landmarks/school_twin_long.glb.gz': 'b8ab0975a194f151e8b2c0e604172545b578ece2326c6b82b2b211155bc08f6b',
-    'landmarks/school_twin_north.glb.gz': 'c3c11cec63847e925d683477c685107f063e04d77a6ca20686c699f1fe58f107',
+    'landmarks/school_twin_north.glb.gz': '06e8588d4b3bad91507fb4140ac44433f554b787a75bfcce6759ce586f5c223c',
     'landmarks/school_twin_short.glb.gz': 'dc9be2196e856b2179293753f7d258a49e8a07bc42e10c7255a15cd0af3eaa69',
-    'landmarks/school_twin_south.glb.gz': '792d062466ac0dfcd3fba89754bc7abc7c1646b3efed06ca5b514c6649bfe69e',
+    'landmarks/school_twin_south.glb.gz': 'd970d6da8e72df256aad3a344498d9ab9890216bdd1cd725d6e03d4aed615637',
     'landmarks/security_office.glb.gz': '9c52c7d7f38e0f9dd37b0bab70d59b3f77225afdeb017519e0b7902f5f1dd64a',
     'landmarks/shunan_bend_stairs_wall.glb.gz': '8115c5c6e445a6567ecd7737b1e218cf97cd1731d2870ecf5646b4dc80cf2da3',
     'landmarks/shunan_hall.glb.gz': 'f20d3987f72c554b02f93a834bac14fb9a871fa3ae06b9852d53cb16845be567',
@@ -569,8 +569,8 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
   }
   // 两个入口的机器可读清单均需覆盖发布脚本中的全部对象。
   for (const entry of [page, south]) {
-    const release = entry.match(/\/\* campus-objects v8r103 (\[.*?\]) \*\//)
-    assert.ok(release, '缺少 v8r103 对象清单')
+    const release = entry.match(/\/\* campus-objects v8r104 (\[.*?\]) \*\//)
+    assert.ok(release, '缺少 v8r104 对象清单')
     assert.deepEqual(JSON.parse(release[1]!), Object.keys(hashes))
   }
   for (const script of ['scripts/optimize-campus-v8.mjs', 'scripts/warm-cdn.sh']) {
@@ -581,15 +581,15 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
 
 test('第 55 轮航拍、湖面、路网和南门使用同一不可变资源目录', () => {
   for (const folder of ['assets', 'south']) {
-    assert.ok(page.includes(`https://cdn.huiliyill.cn/campus-3d/v8r103/${folder}/`))
+    assert.ok(page.includes(`https://cdn.huiliyill.cn/campus-3d/v8r104/${folder}/`))
   }
   const hash = createHash('sha256').update(readFileSync(root + 'south/south.js')).digest('hex').slice(0, 12)
-  assert.ok(page.includes(`script.src = './south/south.js?v=v8r103-${hash}'`))
+  assert.ok(page.includes(`script.src = './south/south.js?v=v8r104-${hash}'`))
   assert.ok(page.includes("['outside','landscape','grade','street43','aerial55','lake55'].map(loadPack)"))
   assert.ok(page.includes('new Pr("aerial55",aerial)'))
   const aerial = inflateSync(readFileSync(root + 'assets/aerial55.bin'))
   assert.equal(JSON.parse(aerial.subarray(4, 4 + aerial.readUInt32LE()).toString()).uses.length, 43)
-  assert.ok(readFileSync(root + 'south/south.js', 'utf8').includes("dataset.southVersion='v8r103'"))
+  assert.ok(readFileSync(root + 'south/south.js', 'utf8').includes("dataset.southVersion='v8r104'"))
   assert.ok(page.includes('new Pr("street43",street)'))
   const street = inflateSync(readFileSync(root + 'assets/street43.bin'))
   const header = JSON.parse(street.subarray(4, 4 + street.readUInt32LE()).toString())
