@@ -251,9 +251,9 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
     'landmarks/school_lake_white.glb.gz': '812c7444369e6e92e1771de8c7eca1d344f07cedd86419922abf09f3ef1cc3de',
     'landmarks/school_red_roof.glb.gz': 'd50189587232581c33e045f55d8b07d60ad8771c883d175470ae7dba916d9791',
     'landmarks/school_red_sidehall.glb.gz': '631780c7af674025111d890c0984de4b3ecaca41e74c39901371205e1e40eb93',
-    'landmarks/school_south_court_east.glb.gz': '1ef70b1a410ce32621401c8a5cf97961dab83612b043f800892a04d2dea976c8',
-    'landmarks/school_south_court_gallery.glb.gz': 'e1756f48581794f1bd09320eb6b0852ac7ae6cd30acd329efc072b10ff895e8c',
-    'landmarks/school_south_court_west.glb.gz': 'b007edeb38320d394750c5c39c73ed572303c3de6734cdc9366211b10940f348',
+    'landmarks/school_south_court_east.glb.gz': '46a521889b3b1f93fd3a9889b96f2936116081aad6217a2f996f8b4bb46f03eb',
+    'landmarks/school_south_court_gallery.glb.gz': '44b391d874051c0a652c117b9ae0a59f412d843f8ed20998e63e02153378aaca',
+    'landmarks/school_south_court_west.glb.gz': 'eb1220af9f352226a4a886ba9d1278cce9e2467d24864be93775bbdb250e592d',
     'landmarks/school_track.glb.gz': '02b4d800844f170def9d653bf19a188a54cb780e34f93b9653a1e528fc49d393',
     'landmarks/school_trefoil_hall.glb.gz': '1db1922fcd7bae20c130b6a6ac513605c6c8fc2b2756cd8da867d45b078614b4',
     'landmarks/school_twin_long.glb.gz': 'b8ab0975a194f151e8b2c0e604172545b578ece2326c6b82b2b211155bc08f6b',
@@ -569,8 +569,8 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
   }
   // 两个入口的机器可读清单均需覆盖发布脚本中的全部对象。
   for (const entry of [page, south]) {
-    const release = entry.match(/\/\* campus-objects v8r102 (\[.*?\]) \*\//)
-    assert.ok(release, '缺少 v8r102 对象清单')
+    const release = entry.match(/\/\* campus-objects v8r103 (\[.*?\]) \*\//)
+    assert.ok(release, '缺少 v8r103 对象清单')
     assert.deepEqual(JSON.parse(release[1]!), Object.keys(hashes))
   }
   for (const script of ['scripts/optimize-campus-v8.mjs', 'scripts/warm-cdn.sh']) {
@@ -581,15 +581,15 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
 
 test('第 55 轮航拍、湖面、路网和南门使用同一不可变资源目录', () => {
   for (const folder of ['assets', 'south']) {
-    assert.ok(page.includes(`https://cdn.huiliyill.cn/campus-3d/v8r102/${folder}/`))
+    assert.ok(page.includes(`https://cdn.huiliyill.cn/campus-3d/v8r103/${folder}/`))
   }
   const hash = createHash('sha256').update(readFileSync(root + 'south/south.js')).digest('hex').slice(0, 12)
-  assert.ok(page.includes(`script.src = './south/south.js?v=v8r102-${hash}'`))
+  assert.ok(page.includes(`script.src = './south/south.js?v=v8r103-${hash}'`))
   assert.ok(page.includes("['outside','landscape','grade','street43','aerial55','lake55'].map(loadPack)"))
   assert.ok(page.includes('new Pr("aerial55",aerial)'))
   const aerial = inflateSync(readFileSync(root + 'assets/aerial55.bin'))
   assert.equal(JSON.parse(aerial.subarray(4, 4 + aerial.readUInt32LE()).toString()).uses.length, 43)
-  assert.ok(readFileSync(root + 'south/south.js', 'utf8').includes("dataset.southVersion='v8r102'"))
+  assert.ok(readFileSync(root + 'south/south.js', 'utf8').includes("dataset.southVersion='v8r103'"))
   assert.ok(page.includes('new Pr("street43",street)'))
   const street = inflateSync(readFileSync(root + 'assets/street43.bin'))
   const header = JSON.parse(street.subarray(4, 4 + street.readUInt32LE()).toString())
