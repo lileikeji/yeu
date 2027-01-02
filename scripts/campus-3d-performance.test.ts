@@ -247,7 +247,7 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
     'landmarks/school_grove.glb.gz': '6170807cb85a2228d65a99a67c62830c9f06ed9dd4c9286f056a03802c0f5e50',
     'landmarks/school_lake_42.glb.gz': '3efc1cce1706b1d20d3ceae39cc1ab91034f3703e1b12f1013662c7d66e9c747',
     'landmarks/school_lake_48.glb.gz': '33560e4504db42ae5cc36ee64c9e3ab8cf3c73248b68c9af10565d6c18852610',
-    'landmarks/school_lake_56.glb.gz': '123facfb207b29d42cf962d4b77895b7cc41ebccb387bb1be0547b661b999155',
+    'landmarks/school_lake_56.glb.gz': '75c30ad4f93ed81faa02dac64df618b76e4b484986d60e30b9cd6f53da7a4bd2',
     'landmarks/school_lake_white.glb.gz': '812c7444369e6e92e1771de8c7eca1d344f07cedd86419922abf09f3ef1cc3de',
     'landmarks/school_red_roof.glb.gz': '5e8229dcc231699e7fcfc87e2d87c3b383468e16036ebd24640731131b271147',
     'landmarks/school_red_sidehall.glb.gz': '631780c7af674025111d890c0984de4b3ecaca41e74c39901371205e1e40eb93',
@@ -269,10 +269,10 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
     'landmarks/south_gate_palm_refined.glb.gz': '81524322438711361c73f89c9957bb68742160f009b538de82c61b7a50d5d109',
     'landmarks/south_gate_purple_shrubs.glb.gz': '2011eff53591289f8138ed5201193030782f923e3f26fc7cd0db7da6790e714d',
     'landmarks/south_gate_turnstile.glb.gz': '3fbf754deadcd7d68b6abaedfc676e28fcc1ca17cd6cd04a8c8f36b947fc8cc2',
-    'landmarks/south_rear_5f.glb.gz': '20599cbdfa72360476870e659cae7657a6db56388ca73561adfc58a4289f681a',
+    'landmarks/south_rear_5f.glb.gz': '9f8f5fd0615ae2e25c0e7e6ef496656506c3af5d80e5fdb8795fab50109dc390',
     'landmarks/south_stadium_bench_board.glb.gz': '9a5c5979bf8b117bd04a81194eb6fa996c7e8e088f84181607c63442477a0b72',
     'landmarks/south_street_6f.glb.gz': '2c38daf69eddd4ff64033f5bdd03a432cb34374ecaff0e285ae84e2472718af6',
-    'landmarks/south_street_7f.glb.gz': '411015f80057a7112c8d218ee49a0d628081d7779ce061e52290bc51ec71cd6b',
+    'landmarks/south_street_7f.glb.gz': 'd969334bffb8f2eb8752a9eca617b39978d1f2ce8c5710ded57e1ef4756736f7',
     'landmarks/south_uphill_fork_detail.glb.gz': '7854ddf2c25368caf22c1c5fb919df48666c84e2d38117b7a11428fdfafb5f8a',
     'landmarks/sports_center.glb.gz': 'be3010e95e71c9b1543c2ac44b63bf17a382f807bc001133b1958307f06816ad',
     'landmarks/stadium_stands.glb.gz': '274eecf69edbd14af75affbb29a282bb285713d905557912d050b50d15fe3be0',
@@ -569,8 +569,8 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
   }
   // 两个入口的机器可读清单均需覆盖发布脚本中的全部对象。
   for (const entry of [page, south]) {
-    const release = entry.match(/\/\* campus-objects v8r97 (\[.*?\]) \*\//)
-    assert.ok(release, '缺少 v8r97 对象清单')
+    const release = entry.match(/\/\* campus-objects v8r98 (\[.*?\]) \*\//)
+    assert.ok(release, '缺少 v8r98 对象清单')
     assert.deepEqual(JSON.parse(release[1]!), Object.keys(hashes))
   }
   for (const script of ['scripts/optimize-campus-v8.mjs', 'scripts/warm-cdn.sh']) {
@@ -581,15 +581,15 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
 
 test('第 55 轮航拍、湖面、路网和南门使用同一不可变资源目录', () => {
   for (const folder of ['assets', 'south']) {
-    assert.ok(page.includes(`https://cdn.huiliyill.cn/campus-3d/v8r97/${folder}/`))
+    assert.ok(page.includes(`https://cdn.huiliyill.cn/campus-3d/v8r98/${folder}/`))
   }
   const hash = createHash('sha256').update(readFileSync(root + 'south/south.js')).digest('hex').slice(0, 12)
-  assert.ok(page.includes(`script.src = './south/south.js?v=v8r97-${hash}'`))
+  assert.ok(page.includes(`script.src = './south/south.js?v=v8r98-${hash}'`))
   assert.ok(page.includes("['outside','landscape','grade','street43','aerial55','lake55'].map(loadPack)"))
   assert.ok(page.includes('new Pr("aerial55",aerial)'))
   const aerial = inflateSync(readFileSync(root + 'assets/aerial55.bin'))
   assert.equal(JSON.parse(aerial.subarray(4, 4 + aerial.readUInt32LE()).toString()).uses.length, 43)
-  assert.ok(readFileSync(root + 'south/south.js', 'utf8').includes("dataset.southVersion='v8r97'"))
+  assert.ok(readFileSync(root + 'south/south.js', 'utf8').includes("dataset.southVersion='v8r98'"))
   assert.ok(page.includes('new Pr("street43",street)'))
   const street = inflateSync(readFileSync(root + 'assets/street43.bin'))
   const header = JSON.parse(street.subarray(4, 4 + street.readUInt32LE()).toString())
