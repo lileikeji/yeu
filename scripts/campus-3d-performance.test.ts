@@ -241,7 +241,7 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
     'landmarks/roadshow_roadside_hedge.glb.gz': 'c1e72b9d0ff598d946b8216ac4dadf4d14891c15e12b5374e1a59392be097017',
     'landmarks/school_blue_annex.glb.gz': 'b8d97a51b153f14e92ae9f79cff7f0b11c2d03e65e7f294b7386451e4ad8afff',
     'landmarks/school_blue_gym.glb.gz': '150e27aba634626dd36df33c745964bb20bd8042186dde5e23f8f59dea15a163',
-    'landmarks/school_court_gallery.glb.gz': '21e1c7f965be4ea8de1dec45fe6a30d4f41718ef6e6821fc88f33d69d5d492d2',
+    'landmarks/school_court_gallery.glb.gz': '5a3bf66c2f152cd0f0e631879ffca3f0a30dfa8333650fd16788e3f90c198e6b',
     'landmarks/school_court_wing.glb.gz': '3b5e027136f784c12bca81b46be6141f322a82382fd5fdbcf45d345d2f98dfa7',
     'landmarks/school_fence.glb.gz': '21bb751d3afcd22f8fdcb33384ee3a5f2089856ba25a6c11298a1013af2071f3',
     'landmarks/school_grove.glb.gz': '6170807cb85a2228d65a99a67c62830c9f06ed9dd4c9286f056a03802c0f5e50',
@@ -256,9 +256,9 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
     'landmarks/school_south_court_west.glb.gz': 'b007edeb38320d394750c5c39c73ed572303c3de6734cdc9366211b10940f348',
     'landmarks/school_track.glb.gz': '02b4d800844f170def9d653bf19a188a54cb780e34f93b9653a1e528fc49d393',
     'landmarks/school_trefoil_hall.glb.gz': '1db1922fcd7bae20c130b6a6ac513605c6c8fc2b2756cd8da867d45b078614b4',
-    'landmarks/school_twin_long.glb.gz': '83ce4a8c1251a8e823d78f7f773f1093cc50d47357a302602df5d6d86daf355e',
+    'landmarks/school_twin_long.glb.gz': 'b8ab0975a194f151e8b2c0e604172545b578ece2326c6b82b2b211155bc08f6b',
     'landmarks/school_twin_north.glb.gz': 'c3c11cec63847e925d683477c685107f063e04d77a6ca20686c699f1fe58f107',
-    'landmarks/school_twin_short.glb.gz': '22e30dd1c03e3a00f84246ef0ede6ac23c086ea319fbad6a900aa538928c38d1',
+    'landmarks/school_twin_short.glb.gz': 'dc9be2196e856b2179293753f7d258a49e8a07bc42e10c7255a15cd0af3eaa69',
     'landmarks/school_twin_south.glb.gz': '792d062466ac0dfcd3fba89754bc7abc7c1646b3efed06ca5b514c6649bfe69e',
     'landmarks/security_office.glb.gz': '9c52c7d7f38e0f9dd37b0bab70d59b3f77225afdeb017519e0b7902f5f1dd64a',
     'landmarks/shunan_bend_stairs_wall.glb.gz': '8115c5c6e445a6567ecd7737b1e218cf97cd1731d2870ecf5646b4dc80cf2da3',
@@ -569,8 +569,8 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
   }
   // 两个入口的机器可读清单均需覆盖发布脚本中的全部对象。
   for (const entry of [page, south]) {
-    const release = entry.match(/\/\* campus-objects v8r101 (\[.*?\]) \*\//)
-    assert.ok(release, '缺少 v8r101 对象清单')
+    const release = entry.match(/\/\* campus-objects v8r102 (\[.*?\]) \*\//)
+    assert.ok(release, '缺少 v8r102 对象清单')
     assert.deepEqual(JSON.parse(release[1]!), Object.keys(hashes))
   }
   for (const script of ['scripts/optimize-campus-v8.mjs', 'scripts/warm-cdn.sh']) {
@@ -581,15 +581,15 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
 
 test('第 55 轮航拍、湖面、路网和南门使用同一不可变资源目录', () => {
   for (const folder of ['assets', 'south']) {
-    assert.ok(page.includes(`https://cdn.huiliyill.cn/campus-3d/v8r101/${folder}/`))
+    assert.ok(page.includes(`https://cdn.huiliyill.cn/campus-3d/v8r102/${folder}/`))
   }
   const hash = createHash('sha256').update(readFileSync(root + 'south/south.js')).digest('hex').slice(0, 12)
-  assert.ok(page.includes(`script.src = './south/south.js?v=v8r101-${hash}'`))
+  assert.ok(page.includes(`script.src = './south/south.js?v=v8r102-${hash}'`))
   assert.ok(page.includes("['outside','landscape','grade','street43','aerial55','lake55'].map(loadPack)"))
   assert.ok(page.includes('new Pr("aerial55",aerial)'))
   const aerial = inflateSync(readFileSync(root + 'assets/aerial55.bin'))
   assert.equal(JSON.parse(aerial.subarray(4, 4 + aerial.readUInt32LE()).toString()).uses.length, 43)
-  assert.ok(readFileSync(root + 'south/south.js', 'utf8').includes("dataset.southVersion='v8r101'"))
+  assert.ok(readFileSync(root + 'south/south.js', 'utf8').includes("dataset.southVersion='v8r102'"))
   assert.ok(page.includes('new Pr("street43",street)'))
   const street = inflateSync(readFileSync(root + 'assets/street43.bin'))
   const header = JSON.parse(street.subarray(4, 4 + street.readUInt32LE()).toString())
