@@ -228,8 +228,8 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
     'landmarks/old_track_apron_sandpits.glb.gz': 'b4a711770660d591dfc83f87224648b5264fe63ad6915a802b73c9dc60a082cd',
     'landmarks/outer_hillside_road.glb.gz': '8e25b861bfac84e4a4cb85baf779302891b099c8315018e054eae343b7565afa',
     'landmarks/puzhao_admin_apron.glb.gz': '97cb13c7a5c188a02a3e90709563c29a2b5dc9b2f80740b22eb55341524c3f96',
-    'landmarks/puzhao_auditorium.glb.gz': '3d927afe77241d6003a6c51f669f287de1059066000fcc60d5f61e5d43aae039',
-    'landmarks/puzhao_bridge.glb.gz': '47e4de3d6aaaf40ef4cbfa5c64e24a42fb24ee5457195059c539267be578e9b5',
+    'landmarks/puzhao_auditorium.glb.gz': 'a45eb27edf9c1648cb8a4235fe0ff27cb704ddafc882bb7c954dc13ecbbaa5b9',
+    'landmarks/puzhao_bridge.glb.gz': 'e5f288178b8c3729a5103f87fc1b059ab727d0bdbfaa6fc1f826737498b404da',
     'landmarks/puzhao_courtyard.glb.gz': 'ee01728cd2fc3cefda69f824b0caa3c15006f379baee3800e9d00654fbbf8e92',
     'landmarks/puzhao_courtyard_garden_mep.glb.gz': 'fdf5e3c59ea3514e103fe03e8bd21d01d0c434b34c618686656f89488f69e204',
     'landmarks/puzhao_entry_stones.glb.gz': 'f4fbfe6fdb1c10294efb7931944e004c2d7cc3aed5f418bc92c8fc9a0c1365cc',
@@ -274,7 +274,7 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
     'landmarks/south_street_6f.glb.gz': '2c38daf69eddd4ff64033f5bdd03a432cb34374ecaff0e285ae84e2472718af6',
     'landmarks/south_street_7f.glb.gz': 'd969334bffb8f2eb8752a9eca617b39978d1f2ce8c5710ded57e1ef4756736f7',
     'landmarks/south_uphill_fork_detail.glb.gz': '7854ddf2c25368caf22c1c5fb919df48666c84e2d38117b7a11428fdfafb5f8a',
-    'landmarks/sports_center.glb.gz': 'be3010e95e71c9b1543c2ac44b63bf17a382f807bc001133b1958307f06816ad',
+    'landmarks/sports_center.glb.gz': '0a3f71c55374d557fefa3be1b66f76ece9920b5fb1397a52e4edebdb30fb963c',
     'landmarks/stadium_stands.glb.gz': '274eecf69edbd14af75affbb29a282bb285713d905557912d050b50d15fe3be0',
     'landmarks/staff_turnover_dorm.glb.gz': 'aa9ff1a4c62400300463a6ac79b2c0f285ec2028dad8adf2156ff50157d71d10',
     'landmarks/stand_top_curb_grates.glb.gz': 'cfed2fd19f1931b97ed14a14485434409926bf335834c55a519c02959acf23e6',
@@ -569,8 +569,8 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
   }
   // 两个入口的机器可读清单均需覆盖发布脚本中的全部对象。
   for (const entry of [page, south]) {
-    const release = entry.match(/\/\* campus-objects v8r98 (\[.*?\]) \*\//)
-    assert.ok(release, '缺少 v8r98 对象清单')
+    const release = entry.match(/\/\* campus-objects v8r99 (\[.*?\]) \*\//)
+    assert.ok(release, '缺少 v8r99 对象清单')
     assert.deepEqual(JSON.parse(release[1]!), Object.keys(hashes))
   }
   for (const script of ['scripts/optimize-campus-v8.mjs', 'scripts/warm-cdn.sh']) {
@@ -581,15 +581,15 @@ test('分包保留已验收的建筑、树木、路面高程、室内网格和�
 
 test('第 55 轮航拍、湖面、路网和南门使用同一不可变资源目录', () => {
   for (const folder of ['assets', 'south']) {
-    assert.ok(page.includes(`https://cdn.huiliyill.cn/campus-3d/v8r98/${folder}/`))
+    assert.ok(page.includes(`https://cdn.huiliyill.cn/campus-3d/v8r99/${folder}/`))
   }
   const hash = createHash('sha256').update(readFileSync(root + 'south/south.js')).digest('hex').slice(0, 12)
-  assert.ok(page.includes(`script.src = './south/south.js?v=v8r98-${hash}'`))
+  assert.ok(page.includes(`script.src = './south/south.js?v=v8r99-${hash}'`))
   assert.ok(page.includes("['outside','landscape','grade','street43','aerial55','lake55'].map(loadPack)"))
   assert.ok(page.includes('new Pr("aerial55",aerial)'))
   const aerial = inflateSync(readFileSync(root + 'assets/aerial55.bin'))
   assert.equal(JSON.parse(aerial.subarray(4, 4 + aerial.readUInt32LE()).toString()).uses.length, 43)
-  assert.ok(readFileSync(root + 'south/south.js', 'utf8').includes("dataset.southVersion='v8r98'"))
+  assert.ok(readFileSync(root + 'south/south.js', 'utf8').includes("dataset.southVersion='v8r99'"))
   assert.ok(page.includes('new Pr("street43",street)'))
   const street = inflateSync(readFileSync(root + 'assets/street43.bin'))
   const header = JSON.parse(street.subarray(4, 4 + street.readUInt32LE()).toString())
