@@ -14,7 +14,7 @@ const southBytes = readFileSync(join(input, 'south/south.js'))
 const south = southBytes.toString('utf8').replaceAll('\r\n', '\n')
 
 if (existsSync(join(input, 'assets/street43.bin'))) {
-  const version = 'v8r100'
+  const version = 'v8r101'
   const objects = [
     'assets/aerial55.bin',
     'assets/atlas.texture',
